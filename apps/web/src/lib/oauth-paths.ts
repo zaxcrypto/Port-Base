@@ -8,9 +8,13 @@ export function oauthCallbackPath(platform: Platform): string {
   return platform === "x" ? "/api/x/callback" : `/api/oauth/${platform}/callback`;
 }
 
-/** The Settings row's "Link" button: the user leaves for the platform's consent screen and comes back to Settings. */
-export function linkStartPath(platform: Platform): string {
-  return `/api/oauth/${platform}/start`;
+/**
+ * A "Connect" row for a signed-in user: the user leaves for the platform's consent screen and comes
+ * back to `returnPath` when one is given (the surface they started from), otherwise to Settings.
+ */
+export function linkStartPath(platform: Platform, returnPath?: string): string {
+  const base = `/api/oauth/${platform}/start`;
+  return returnPath ? `${base}?return=${encodeURIComponent(returnPath)}` : base;
 }
 
 /** "Sign in with <platform> to claim", coming back to /claim or /claim/<token>. */

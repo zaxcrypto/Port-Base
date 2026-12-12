@@ -30,6 +30,17 @@ describe("signing in on a platform this server isn't set up for", () => {
     expect(location(await startLink("discord"))).toBe("https://dots.example/settings?discord_error=unavailable");
   });
 
+  it("sends a link back to the claim surface it started from, never to a crafted URL", async () => {
+    // Regression: linking an account from the claim page's accounts sheet dropped the user on
+    // Settings after the consent round-trip, stranding them mid-claim. The return path is
+    // validated strictly because the callback builds new URL(path, site) with it.
+    expect(location(await startLink("discord", "/claim"))).toBe("https://dots.example/claim?discord_error=unavailable");
+    expect(location(await startLink("discord", `/claim/${"a".repeat(43)}`))).toBe(`https://dots.example/claim/${"a".repeat(43)}?discord_error=unavailable`);
+    expect(location(await startLink("discord", "https://evil.example"))).toBe("https://dots.example/settings?discord_error=unavailable");
+    expect(location(await startLink("discord", "//evil.example"))).toBe("https://dots.example/settings?discord_error=unavailable");
+    expect(location(await startLink("discord", "/wallet"))).toBe("https://dots.example/settings?discord_error=unavailable");
+  });
+
   it("sends a claim back to where it started, or to /claim for a return path Fazer wouldn't use", async () => {
     const token = "a".repeat(43);
     const start = (query: string) => startClaim(new NextRequest(`https://dots.example/api/oauth/discord/claim/start${query}`), "discord");

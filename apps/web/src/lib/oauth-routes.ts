@@ -7,7 +7,7 @@ import { CLAIM_SESSION_TTL_MS } from "./claim-sessions";
 import { clearFlowCookie, flowCookieName, setClaimCookie, setFlowCookie } from "./cookies";
 import { apiError } from "./http";
 import { log } from "./log";
-import { consumeOAuthFlow, finishOAuthClaim, finishOAuthLink, oauthPurposeFromState, startOAuthFlow, type OAuthProvider } from "./oauth";
+import { consumeOAuthFlow, finishOAuthClaim, finishOAuthLink, LINK_RETURN_PATHS, oauthPurposeFromState, startOAuthFlow, type OAuthProvider } from "./oauth";
 import { oauthProvider } from "./platform-services";
 import { type Platform } from "./platforms";
 import { clientIp, limitRequest } from "./rate-limit";
@@ -42,12 +42,15 @@ function unavailable(platform: Platform, path: string): Response {
   return NextResponse.redirect(target);
 }
 
-/** GET /api/oauth/[platform]/start: the Settings row's "Link" button. Needs a Google session. */
-export async function startLink(platform: Platform): Promise<Response> {
-  if (mockMode()) return NextResponse.redirect(new URL(`${LINK_RETURN_PATH}?${platform}=linked`, "http://localhost:3000"));
+/** GET /api/oauth/[platform]/start: a "Connect" row for a signed-in user. Needs a Google session. */
+export async function startLink(platform: Platform, returnPath?: string | null): Promise<Response> {
+  // Users start linking from the settings page or the claim surface's accounts sheet; sending them
+  // back where they started keeps the flow coherent. Anything outside those surfaces falls back to settings.
+  const validReturn = returnPath && LINK_RETURN_PATHS.test(returnPath) ? returnPath : LINK_RETURN_PATH;
+  if (mockMode()) return NextResponse.redirect(new URL(`${validReturn}?${platform}=linked`, "http://localhost:3000"));
   const provider = providerFor(platform);
   if (!provider) return notOAuth();
-  if (provider === "unavailable") return unavailable(platform, LINK_RETURN_PATH);
+  if (provider === "unavailable") return unavailable(platform, validReturn);
 
   const user = await requireUser();
   if (user instanceof Response) return user;
@@ -55,7 +58,7 @@ export async function startLink(platform: Platform): Promise<Response> {
   if (limited) return limited;
 
   const site = authEnv().BETTER_AUTH_URL;
-  const { flowToken, authorizeUrl } = await startOAuthFlow(db(), { platform, provider, purpose: "link", userId: user.id });
+  const { flowToken, authorizeUrl } = await startOAuthFlow(db(), { platform, provider, purpose: "link", userId: user.id, returnPath: validReturn });
   const res = NextResponse.redirect(authorizeUrl);
   setFlowCookie(res, site, platform, flowToken);
   return res;
@@ -117,7 +120,8 @@ export async function callback(request: NextRequest, platform: Platform): Promis
     const link = await consumeOAuthFlow(db(), { platform, flowToken, state, purpose: "link", now });
     const user = await currentUser();
     const result = link.ok ? await finishOAuthLink(db(), link.flow, { ...answer, sessionUserId: user?.id, provider }) : link;
-    const target = new URL(LINK_RETURN_PATH, site);
+    const flowReturn = link.ok && link.flow.returnPath && LINK_RETURN_PATHS.test(link.flow.returnPath) ? link.flow.returnPath : LINK_RETURN_PATH;
+    const target = new URL(flowReturn, site);
     if (result.ok) target.searchParams.set(platform, "linked");
     else target.searchParams.set(`${platform}_error`, result.reason);
     const res = NextResponse.redirect(target);

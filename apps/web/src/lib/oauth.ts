@@ -43,6 +43,12 @@ export type OAuthFlowFailure = "no_flow" | "already_used" | "expired" | "state_m
 
 const CLAIM_RETURN_PATH = /^\/(claim(\/[A-Za-z0-9_-]{43})?|instantclaim(\/[a-z]+)?)$/;
 
+/**
+ * Where linking an account may return: the surfaces that offer it. Same-site paths only, so a
+ * crafted `?return=` can never become an open redirect when the callback builds `new URL(path, site)`.
+ */
+export const LINK_RETURN_PATHS = /^\/(settings|claim(\/[A-Za-z0-9_-]{43})?|instantclaim(\/[a-z]+)?)$/;
+
 function sameString(a: string, b: string): boolean {
   const ab = Buffer.from(a);
   const bb = Buffer.from(b);
@@ -67,6 +73,9 @@ export async function startOAuthFlow(
   if (p.purpose === "claim" && !CLAIM_RETURN_PATH.test(p.returnPath ?? "")) {
     throw new Error("Claim flows return only to /claim or /claim/<token>");
   }
+  if (p.purpose === "link" && p.returnPath != null && !LINK_RETURN_PATHS.test(p.returnPath)) {
+    throw new Error("Link flows return only to settings or claim surfaces");
+  }
   const now = p.now ?? new Date();
   const flowToken = randomBytes(32).toString("base64url");
   // The prefix only routes a callback that arrives without its cookie to the right error page; the whole
@@ -81,7 +90,7 @@ export async function startOAuthFlow(
     codeVerifier: verifier,
     purpose: p.purpose,
     userId: p.purpose === "link" ? (p.userId ?? null) : null,
-    returnPath: p.purpose === "claim" ? (p.returnPath ?? null) : null,
+    returnPath: p.returnPath ?? null,
     createdAt: now,
     expiresAt: new Date(now.getTime() + OAUTH_FLOW_TTL_MS),
   });

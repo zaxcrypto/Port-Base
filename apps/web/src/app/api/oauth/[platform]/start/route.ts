@@ -11,5 +11,5 @@ export async function GET(_request: NextRequest, ctx: RouteContext<"/api/oauth/[
     const ipLimited = await limitRequest(`oauth-start-ip:${ip}`, 30);
     if (ipLimited) return ipLimited;
   const { platform } = await ctx.params;
-  return isPlatform(platform) ? startLink(platform) : apiError(404, "NOT_FOUND", "Fazer doesn't know that platform");
+  return isPlatform(platform) ? startLink(platform, _request.nextUrl.searchParams.get("return")) : apiError(404, "NOT_FOUND", "Fazer doesn't know that platform");
 }

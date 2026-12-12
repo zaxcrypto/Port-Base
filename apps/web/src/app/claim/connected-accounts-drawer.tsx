@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { PlatformAvatar } from "@/components/platform-avatar";
 import { useSession } from "@/components/session";
@@ -16,6 +17,9 @@ export function ConnectedAccountsDrawerContent({
   onClose?: () => void;
 }) {
   const { session } = useSession();
+  // Linking leaves for the platform's consent screen; coming back to the surface the user was
+  // on (claim, instantclaim) instead of Settings keeps the flow coherent.
+  const pathname = usePathname();
 
   // One batched read for every linked social identity (five parallel calls became one).
   const accountsRemote = useApi("/api/accounts", linkedAccountsResponse, { ttlMs: Infinity });
@@ -36,7 +40,7 @@ export function ConnectedAccountsDrawerContent({
       handle: account?.username ? `@${account.username}` : null,
       connected: Boolean(account?.username),
       connectHref:
-        PLATFORM_INFO[id].signIn === "oauth" ? linkStartPath(id) : "/settings#accounts",
+        PLATFORM_INFO[id].signIn === "oauth" ? linkStartPath(id, pathname ?? undefined) : "/settings#accounts",
     };
   };
 
