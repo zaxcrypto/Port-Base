@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Check, Info, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { DrawerPortal } from "@/components/drawer-shell";
 import {
   dismissEligibilityNotice,
@@ -50,15 +50,12 @@ export function LandingCompliancePill({ hidden = false }: { hidden?: boolean } =
       aria-label="Regional eligibility notice"
       className="pointer-events-none fixed inset-x-3 bottom-4 z-40 flex justify-center sm:inset-x-6 sm:bottom-5"
     >
-      <div className="pointer-events-auto flex w-full max-w-3xl flex-col gap-2.5 rounded-[22px] border border-border/80 bg-white/95 px-4 py-3 text-foreground shadow-[0_12px_36px_-10px_rgba(13,16,23,0.16)] backdrop-blur-xl dark:bg-card/95 dark:shadow-[0_16px_44px_-10px_rgba(0,0,0,0.6)] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:rounded-full sm:py-2.5 sm:pl-4 sm:pr-2.5">
-        <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
-          <Info className="mt-0.5 size-4 shrink-0 text-[#0052FF] dark:text-[#60a5fa] sm:mt-0" aria-hidden="true" />
-          <p className="text-[12.5px] leading-[1.45] text-foreground/85 sm:text-[13px]">
-            Fazer and Base tokenized stocks are currently unavailable to U.S. users. By continuing, you agree to our Terms &amp; Privacy Policy.
-          </p>
-        </div>
+      <div className="pointer-events-auto flex w-full max-w-3xl flex-col gap-2.5 rounded-[22px] border border-border/80 bg-white/95 px-4 py-3 text-foreground shadow-[0_12px_36px_-10px_rgba(13,16,23,0.16)] backdrop-blur-xl dark:bg-card/95 dark:shadow-[0_16px_44px_-10px_rgba(0,0,0,0.6)] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:rounded-full sm:py-2.5 sm:pl-5 sm:pr-2.5">
+        <p className="min-w-0 text-[12.5px] leading-[1.45] text-foreground/85 sm:text-[13px]">
+          Fazer and Base tokenized stocks are currently unavailable to U.S. users. By continuing, you agree to our Terms &amp; Privacy Policy.
+        </p>
 
-        <div className="flex shrink-0 items-center justify-end gap-3 pl-6 sm:pl-0">
+        <div className="flex shrink-0 items-center justify-end gap-3">
           <Link
             href="/docs"
             prefetch={false}
