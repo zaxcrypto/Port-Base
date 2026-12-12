@@ -207,8 +207,8 @@ describeDb("database schema", () => {
   it("will not delete a user who has payments", async () => {
     const sender = await user();
     await t.db.insert(payments).values(escrowPayment(sender));
-    // onDelete: "restrict" raises restrict_violation (23001), not foreign_key_violation - either way the delete is refused.
-    await rejects(t.db.delete(users).where(eq(users.id, sender)), "23001");
+    // onDelete: "restrict" is enforced immediately like no action: Postgres reports foreign_key_violation (23503).
+    await rejects(t.db.delete(users).where(eq(users.id, sender)), "23503");
   });
 
   // --- wallets -----------------------------------------------------------------------------------
