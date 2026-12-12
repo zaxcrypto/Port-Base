@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMotionValueEvent, useScroll } from "motion/react";
 import { useState } from "react";
+import { handleLandingStartClick } from "@/app/landing/eligibility-flow";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
@@ -54,7 +55,7 @@ export function SiteHeader() {
             </Link>
           </Button>
           <Button asChild size="sm" className="h-9 rounded-full bg-theme-btn px-4 text-[13.5px] font-semibold text-white shadow-none hover:opacity-95">
-            <Link href="/sign-in" prefetch={false}>
+            <Link href="/sign-in" prefetch={false} onClick={handleLandingStartClick}>
               Open Fazer
             </Link>
           </Button>

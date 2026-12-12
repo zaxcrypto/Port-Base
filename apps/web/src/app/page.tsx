@@ -11,6 +11,7 @@ import { hasSessionCookie } from "@/lib/landing-entry";
 import { requireAuthSessionAllowUnverifiedMfa } from "@/lib/session";
 import { Hero } from "./hero";
 import { CapabilityCards } from "./landing/capability-cards";
+import { LandingEligibilityShell } from "./landing/eligibility-flow";
 import { SecuritySection } from "./landing/security-section";
 import { TmaGate } from "./tma-gate";
 
@@ -104,6 +105,7 @@ export default async function Home() {
         </main>
 
         <SiteFooter />
+        <LandingEligibilityShell />
       </div>
     </TmaGate>
   );

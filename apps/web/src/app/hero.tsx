@@ -9,6 +9,7 @@ import type { DemoStatusMessage } from "@/features/landing-demo/runtime";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { IphoneFrame, MacBookFrame } from "./landing/device-frames";
+import { handleLandingStartClick } from "./landing/eligibility-flow";
 import { LiveScreen } from "./landing/live-screen";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -112,7 +113,7 @@ export function Hero() {
 
           <motion.div {...enter(0.12)} className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
             <Button asChild size="lg" className="h-11 rounded-full bg-theme-btn px-7 text-[14px] font-semibold text-white shadow-none hover:opacity-95">
-              <Link href="/sign-in" prefetch={false}>
+              <Link href="/sign-in" prefetch={false} onClick={handleLandingStartClick}>
                 Launch Fazer
               </Link>
             </Button>
