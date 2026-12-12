@@ -1,0 +1,36 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# web / next build artifacts
+.next/
+out/
+build/
+coverage/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# contracts
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+*.recovery.lock
+.circle-*
+
+# extension
+apps/extension/dist/
+apps/extension/release/
+apps/extension/store-assets/
+
+# root scratch dirs (not shipped)
+/tmp-shots/
+/scripts/
+
+.vercel
+.devin
+.claude
+email-previews.html
