@@ -137,7 +137,7 @@ export function EligibilityWizard({ isOpen, onClose }: { isOpen: boolean; onClos
 
         <div className="px-6 pt-4 pb-6 sm:px-7 sm:pb-7">
           <div className="flex items-center justify-between gap-3">
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0052FF] dark:text-[#60a5fa]">
+            <span className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
               Step {step} of 2
             </span>
             <button
