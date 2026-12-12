@@ -20,7 +20,7 @@ describe("Chat bootstrap + inbox reliability structure", () => {
   );
 
   it("dedupes the bootstrap through a single in-flight run, a nav can never strand it", () => {
-    expect(ensure).toContain("if (e2eeInitRef.current) return e2eeInitRef.current");
+    expect(ensure).toContain("return e2eeInitRef.current");
     expect(ensure).toContain("e2eeInitRef.current = null");
     // The stranded state re-enters: "loading" is retryable when no init is in flight.
     expect(ensure).toContain('curStatus === "loading"');
@@ -112,6 +112,14 @@ describe("Chat bootstrap + inbox reliability structure", () => {
     expect(src).not.toContain("if (attempt > 4) return");
     // Retries belong to the open surface alone: leaving chat stops them, re-entering re-arms.
     expect(src).toContain("isChatSurfaceOpenRef.current");
+  });
+
+  it("drops a wedged bootstrap run past the watchdog so retries can never rejoin a dead promise", () => {
+    // Mobile WebViews can strand IndexedDB or crypto promises with no settlement at all; without
+    // the watchdog every retry would rejoin the same dead run and the surface would never recover.
+    expect(src).toContain("e2eeInitStartedAtRef");
+    expect(src).toContain("if (Date.now() - e2eeInitStartedAtRef.current < 45_000) return e2eeInitRef.current;");
+    expect(src).toContain("e2eeInitRef.current = null;");
   });
 
   it("bounds the decryption checkpoint and the first-page pipeline so dedupe slots always free", () => {

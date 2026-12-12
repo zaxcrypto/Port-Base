@@ -326,6 +326,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const refreshInflightRef = useRef<Promise<void> | null>(null);
   const refreshQueuedRef = useRef(false);
   const e2eeInitRef = useRef<Promise<void> | null>(null);
+  const e2eeInitStartedAtRef = useRef(0);
   const e2eeRetryCountRef = useRef(0);
   const e2eeRetryTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pendingConvCreationsRef = useRef<Map<string, Promise<ChatConversation | null>>>(new Map());
@@ -1019,7 +1020,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const ensureE2eeBootstrap = useCallback((): Promise<void> => {
-    if (e2eeInitRef.current) return e2eeInitRef.current;
+    if (e2eeInitRef.current) {
+      // A bootstrap whose network legs are all time-bounded still cannot wedge the dedupe
+      // forever: mobile WebViews can strand IndexedDB or crypto promises with no settlement
+      // at all, and every retry would otherwise rejoin the same dead run. Past the watchdog
+      // the slot is dropped so the next retry starts fresh; if the abandoned run ever does
+      // settle, its outcome converges to the same server state on its own.
+      if (Date.now() - e2eeInitStartedAtRef.current < 45_000) return e2eeInitRef.current;
+      e2eeInitRef.current = null;
+    }
     const curStatus = e2eeStatusRef.current;
     const retryable =
       curStatus === "idle" ||
@@ -1177,6 +1186,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       }
     })();
     e2eeInitRef.current = run;
+    e2eeInitStartedAtRef.current = Date.now();
     return run;
   }, [pathname, refreshConversations, refreshSettingsAndBlocks, scheduleE2eeRetry]);
 
