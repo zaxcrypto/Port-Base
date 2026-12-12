@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronUp,
-  ExternalLink,
   MessageCircle,
   Phone,
   Send,
@@ -360,16 +359,8 @@ function ChatStage({ reduced }: { reduced: boolean }) {
                   </div>
                 ) : null}
                 {"amount" in msg ? (
-                  <div className="w-[215px] rounded-[20px] rounded-br-[6px] border border-border/80 bg-card p-3 text-left text-foreground shadow-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[10.5px] font-semibold text-muted-foreground">
-                        {msg.amount} {msg.token} Sent
-                      </span>
-                      <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-primary">
-                        Explorer <ExternalLink className="size-2.5" aria-hidden="true" />
-                      </span>
-                    </div>
-                    <div className="my-2 flex items-center gap-2">
+                  <div className="w-[196px] rounded-[20px] rounded-br-[6px] border border-border/80 bg-card px-3.5 py-2.5 text-left text-foreground shadow-xs">
+                    <div className="flex items-center gap-2">
                       <Image
                         src={getInlineTokenIcon("USDC", "/tokens/usdc.svg")}
                         alt="USDC"
@@ -383,8 +374,8 @@ function ChatStage({ reduced }: { reduced: boolean }) {
                         <span className="font-sans text-[12px] font-semibold text-muted-foreground">{msg.token}</span>
                       </span>
                     </div>
-                    <div className="flex items-center justify-between border-t fazer-hairline pt-1.5 text-[10px] text-muted-foreground">
-                      <span className="font-medium text-foreground/80">Claimed · Base</span>
+                    <div className="mt-2 flex items-center justify-between border-t fazer-hairline pt-1.5 text-[10px] text-muted-foreground">
+                      <span className="font-medium text-foreground/80">Sent · Base</span>
                       <span className="inline-flex items-center gap-1">
                         {msg.time}
                         <CheckCheck className="size-3 text-primary stroke-[2.2]" aria-hidden="true" />
