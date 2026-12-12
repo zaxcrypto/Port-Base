@@ -360,24 +360,34 @@ function ChatStage({ reduced }: { reduced: boolean }) {
                   </div>
                 ) : null}
                 {"amount" in msg ? (
-                  <div className="w-[215px] space-y-1.5 rounded-2xl border border-border/80 bg-slate-900 p-3 text-white shadow-xs">
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
-                      <span className="inline-flex items-center gap-1 font-semibold text-success">
-                        <CheckCircle2 className="size-3 fill-success text-slate-900 stroke-[2]" aria-hidden="true" />
-                        Claimed - Base
+                  <div className="w-[215px] rounded-[20px] rounded-br-[6px] border border-border/80 bg-card p-3 text-left text-foreground shadow-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[10.5px] font-semibold text-muted-foreground">
+                        {msg.amount} {msg.token} Sent
                       </span>
-                      <span className="inline-flex items-center gap-0.5 text-[9.5px] text-slate-400">
+                      <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-primary">
                         Explorer <ExternalLink className="size-2.5" aria-hidden="true" />
                       </span>
                     </div>
-                    <p className="text-[14.5px] font-bold tracking-tight text-white">
-                      {msg.amount} {msg.token} Sent
-                    </p>
-                    <div className="flex items-center justify-between border-t border-slate-800 pt-1 text-[9.5px] text-slate-400">
-                      <span className="font-mono">{msg.tx}</span>
+                    <div className="my-2 flex items-center gap-2">
+                      <Image
+                        src={getInlineTokenIcon("USDC", "/tokens/usdc.svg")}
+                        alt="USDC"
+                        width={20}
+                        height={20}
+                        unoptimized
+                        className="size-5 shrink-0 rounded-full"
+                      />
+                      <span className="font-mono text-[17px] font-bold leading-none tracking-tight tabular-nums text-foreground">
+                        {msg.amount}{" "}
+                        <span className="font-sans text-[12px] font-semibold text-muted-foreground">{msg.token}</span>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between border-t fazer-hairline pt-1.5 text-[10px] text-muted-foreground">
+                      <span className="font-medium text-foreground/80">Claimed · Base</span>
                       <span className="inline-flex items-center gap-1">
                         {msg.time}
-                        <CheckCheck className="size-3 text-[#38bdf8] stroke-[2.5]" aria-hidden="true" />
+                        <CheckCheck className="size-3 text-primary stroke-[2.2]" aria-hidden="true" />
                       </span>
                     </div>
                   </div>
