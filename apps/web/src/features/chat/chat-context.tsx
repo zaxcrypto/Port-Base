@@ -248,6 +248,8 @@ interface ChatContextType {
   changeE2eePin: (newPin: string) => Promise<{ ok: boolean; error?: string }>;
   resetE2eePin: (newPin: string) => Promise<{ ok: boolean; error?: string }>;
   getSafetyNumber: (friend: ChatFriend) => Promise<string | null>;
+  /** Registers an embedded chat surface (e.g. ChatDrawer on /wallet) so E2EE bootstrap runs outside /chat. */
+  registerChatSurface: () => () => void;
 }
 
 const ChatContext = createContext<ChatContextType | null>(null);
@@ -255,12 +257,17 @@ const ChatContext = createContext<ChatContextType | null>(null);
 export function ChatProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
+  const [mountedSurfaceCount, setMountedSurfaceCount] = useState(0);
+  const registerChatSurface = useCallback(() => {
+    setMountedSurfaceCount((n) => n + 1);
+    return () => setMountedSurfaceCount((n) => Math.max(0, n - 1));
+  }, []);
   // Chat networking (E2EE bootstrap, inbox refresh, settings/blocks, ICE prewarm) is gated on
   // the user actually opening a chat surface: the provider mounts at the app root, so firing
   // these on cold open cost a burst of /api/chat/* requests on every visit before the user
-  // ever touched Messages. Incoming rings already depend on the chat SSE, which has always
-  // been gated on this same condition, so nothing user-visible changes outside chat.
-  const isChatSurfaceOpen = Boolean(pathname?.startsWith("/chat") || isOpen);
+  // ever touched Messages. Embedded drawers (ChatDrawer on /wallet or MobileMoreDrawer) live
+  // on non-/chat routes, so they register via registerChatSurface() on mount.
+  const isChatSurfaceOpen = Boolean(pathname?.startsWith("/chat") || isOpen || mountedSurfaceCount > 0);
   const isChatSurfaceOpenRef = useRef(isChatSurfaceOpen);
   useEffect(() => {
     isChatSurfaceOpenRef.current = isChatSurfaceOpen;
@@ -2703,6 +2710,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         changeE2eePin,
         resetE2eePin,
         getSafetyNumber,
+        registerChatSurface,
       }}
     >
       {children}

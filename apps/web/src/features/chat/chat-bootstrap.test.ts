@@ -122,6 +122,15 @@ describe("Chat bootstrap + inbox reliability structure", () => {
     expect(src).toContain("e2eeInitRef.current = null;");
   });
 
+  it("boots E2EE when ChatPageView mounts inside a drawer on non-/chat routes like /wallet", () => {
+    // ChatDrawer opens from Quick Start (/wallet) and MobileMoreDrawer without navigating to /chat.
+    // Without registering the mounted surface, isChatSurfaceOpen stayed false and the strict PIN
+    // gate stranded the drawer on the neutral skeleton forever.
+    expect(src).toContain("mountedSurfaceCount > 0");
+    expect(src).toContain("registerChatSurface");
+    expect(pageView).toContain("useEffect(() => registerChatSurface(), [registerChatSurface])");
+  });
+
   it("bounds the decryption checkpoint and the first-page pipeline so dedupe slots always free", () => {
     expect(src).toContain("withTimeout(");
     expect(src).toContain('MESSAGE_PIPELINE_TIMEOUT_MS');

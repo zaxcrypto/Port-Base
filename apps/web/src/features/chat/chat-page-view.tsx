@@ -159,8 +159,13 @@ export function ChatPageView({
     setIsBottomNavVisibleInChat,
     retryThreadLoad,
     loadOlderMessages,
+    registerChatSurface,
   } = useChat();
   const { startCall } = useCall();
+
+  // Embedded drawers (ChatDrawer on /wallet or MobileMoreDrawer) mount on non-/chat routes;
+  // registering on mount ensures ChatProvider boots E2EE and opens the PIN unlock prompt.
+  useEffect(() => registerChatSurface(), [registerChatSurface]);
 
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const [isPayOpen, setIsPayOpen] = useState(false);
