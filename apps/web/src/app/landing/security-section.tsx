@@ -134,8 +134,8 @@ export function SecuritySection() {
                     <p className="truncate text-[11px] text-white/45 sm:text-[11.5px]">Passkey-only edits</p>
                   </div>
                 </div>
-                <span className="grid size-7 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-white/55" aria-label="Locked">
-                  <Lock className="size-3.5" aria-hidden="true" />
+                <span className="grid size-7 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-white/55" aria-hidden="true" title="Locked">
+                  <Lock className="size-3.5" />
                 </span>
               </div>
             </div>
