@@ -139,12 +139,18 @@ export async function submitRefunds(
 const message = (error: unknown) => (error instanceof Error ? error.message.slice(0, 500) : "Unknown error");
 
 /** Follow relayed claims and refunds to their on-chain result. */
-export async function syncRelays(db: Database, deps: TrackingDeps, inputMode?: NetworkMode): Promise<number> {
-  const mode = inputMode ? parseNetworkMode(inputMode) : null;
+export async function syncRelays(db: Database, deps: TrackingDeps, mode: NetworkMode, opts?: { paymentId?: string }): Promise<number> {
   const rows = await db
     .select()
     .from(payments)
-    .where(and(eq(payments.status, "held"), or(isNotNull(payments.claimCircleTxId), isNotNull(payments.refundCircleTxId)), ...(mode ? [eq(payments.networkMode, mode)] : [])));
+    .where(
+      and(
+        eq(payments.status, "held"),
+        or(isNotNull(payments.claimCircleTxId), isNotNull(payments.refundCircleTxId)),
+        eq(payments.networkMode, parseNetworkMode(mode)),
+        ...(opts?.paymentId ? [eq(payments.id, opts.paymentId)] : []),
+      ),
+    );
 
   for (const row of rows) {
     try {
@@ -225,7 +231,10 @@ async function syncRefund(db: Database, row: PaymentRow, deps: TrackingDeps) {
       .where(and(eq(payments.id, row.id), eq(payments.status, "held")));
     return;
   }
-  const [sender] = await db.select({ address: wallets.address }).from(wallets).where(eq(wallets.userId, row.senderUserId));
+  const [sender] = await db
+    .select({ address: wallets.address })
+    .from(wallets)
+    .where(and(eq(wallets.userId, row.senderUserId), eq(wallets.networkMode, row.networkMode)));
   const ok = outcome.events.some((e) => e.eventName === "Refunded" && e.args.depositId === row.escrowDepositId && same(e.args.sender, sender?.address));
   if (!ok) {
     await db.update(payments).set({ failureReason: "No matching on-chain Refunded event" }).where(eq(payments.id, row.id));
@@ -256,7 +265,7 @@ export interface RelayReport {
 }
 
 /** One relayer pass, run by the payment cron: submit claims, submit due refunds, follow both. */
-export async function runRelayWorker(db: Database, p: { rail: RelayRail; tracking: TrackingDeps; now?: Date; networkMode?: NetworkMode }): Promise<RelayReport> {
+export async function runRelayWorker(db: Database, p: { rail: RelayRail; tracking: TrackingDeps; now?: Date; networkMode: NetworkMode }): Promise<RelayReport> {
   const now = p.now ?? new Date();
   const claimsSubmitted = await submitClaims(db, p.rail, p.tracking, now, p.networkMode);
   const refundsSubmitted = await submitRefunds(db, p.rail, p.tracking, now, { networkMode: p.networkMode });

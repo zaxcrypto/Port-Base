@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { encodeAbiParameters, encodeEventTopics, type Address, type Hex } from "viem";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { escrowEvents, indexerCursors, payments, users, wallets } from "@/db/schema";
+import { escrowEvents, indexerCursors, notifications, payments, users, wallets } from "@/db/schema";
 import { describeDb, freshDatabase } from "@/db/testing";
 import { USDC_ADDRESS, usdcAddressForMode } from "./chain";
 import { escrowAbi, recipientKey } from "./escrow";
@@ -96,7 +96,7 @@ describeDb("escrow indexer and reconciliation", () => {
     return { c, ranges };
   }
 
-  const opts = { escrow: ESCROW, startBlock: 100n, maxRange: 50n };
+  const opts = { escrow: ESCROW, startBlock: 100n, maxRange: 50n, networkMode: "mainnet" as const };
   const reload = async (id: string) => (await t.db.select().from(payments).where(eq(payments.id, id)))[0];
 
   it("indexes our events in bounded ranges, advances its cursor, and re-indexing changes nothing", async () => {
@@ -187,7 +187,7 @@ describeDb("escrow indexer and reconciliation", () => {
 
   it("keeps a previous escrow's deposits apart, as deposit IDs restart in every escrow", async () => {
     const NEW = "0x00000000000000000000000000000000000e5c21" as Address;
-    const next = { escrow: NEW, previousEscrow: ESCROW, startBlock: 100n, maxRange: 50n };
+    const next = { escrow: NEW, previousEscrow: ESCROW, startBlock: 100n, maxRange: 50n, networkMode: "mainnet" as const };
     // Deposit 7 in the old escrow, still held there, and deposit 7 in the new one.
     const old = await escrowPayment({ escrowDepositId: 7n });
     const fresh = await escrowPayment({ escrowAddress: NEW, escrowDepositId: 7n });
@@ -203,8 +203,8 @@ describeDb("escrow indexer and reconciliation", () => {
 
   it("keeps one indexer cursor per escrow contract", async () => {
     const NEW = "0x00000000000000000000000000000000000e5c22" as Address;
-    await indexEscrow(t.db, chain([], 110n).c, { escrow: ESCROW, startBlock: 100n, maxRange: 50n });
-    await indexEscrow(t.db, chain([], 210n).c, { escrow: NEW, previousEscrow: ESCROW, startBlock: 200n, maxRange: 50n });
+    await indexEscrow(t.db, chain([], 110n).c, { escrow: ESCROW, startBlock: 100n, maxRange: 50n, networkMode: "mainnet" });
+    await indexEscrow(t.db, chain([], 210n).c, { escrow: NEW, previousEscrow: ESCROW, startBlock: 200n, maxRange: 50n, networkMode: "mainnet" });
     const cursors = await t.db.select({ name: indexerCursors.name }).from(indexerCursors);
     expect(new Set(cursors.map((c) => c.name))).toEqual(
       new Set([`escrow:mainnet:${ESCROW.toLowerCase()}`, `escrow:mainnet:${NEW.toLowerCase()}`]),
@@ -274,5 +274,108 @@ describeDb("escrow indexer and reconciliation", () => {
     expect(phantom?.held).toBe(100_000_000n);
     // The USDC bucket is unaffected: its own check still ran and still passes.
     expect(r.balance).toMatchObject({ ok: true, held: 25_000_000n });
+  });
+  it("settles a Claimed or Refunded event only on the payment's own network", async () => {
+    for (const mode of ["testnet", "mainnet"] as const) {
+      const other = mode === "testnet" ? "mainnet" : "testnet";
+      const depositId = 880_000n + BigInt(n++);
+      const onMode = await escrowPayment({ networkMode: mode, escrowDepositId: depositId });
+      const onOther = await escrowPayment({ networkMode: other, escrowDepositId: depositId });
+
+      await t.db.delete(indexerCursors);
+      await indexEscrow(t.db, chain([claimed(110n, depositId, DEST)], 120n).c, { ...opts, networkMode: mode });
+      expect(await reload(onMode.row.id), mode).toMatchObject({ status: "claimed", claimedTo: DEST });
+      expect(await reload(onOther.row.id), mode).toMatchObject({ status: "held" });
+
+      const afterRefund = await escrowPayment({ networkMode: mode, escrowDepositId: depositId + 1n });
+      const stillHeld = await escrowPayment({ networkMode: other, escrowDepositId: depositId + 1n });
+      await indexEscrow(t.db, chain([refunded(115n, depositId + 1n, stillHeld.sender.address)], 120n).c, { ...opts, networkMode: other });
+      expect(await reload(stillHeld.row.id)).toMatchObject({ status: "refunded" });
+      expect(await reload(afterRefund.row.id)).toMatchObject({ status: "held" });
+    }
+  });
+
+  it("keeps legacy null-address payments on separate networks apart, notification included", async () => {
+    const depositId = 881_000n + BigInt(n++);
+    // Legacy rows predate escrow_address: NULL counts as the current escrow on each network.
+    const testnetRow = await escrowPayment({ networkMode: "testnet", escrowAddress: null, escrowDepositId: depositId });
+    const mainnetRow = await escrowPayment({ networkMode: "mainnet", escrowAddress: null, escrowDepositId: depositId });
+
+    await indexEscrow(t.db, chain([claimed(110n, depositId, DEST)], 120n).c, { ...opts, networkMode: "testnet" });
+    expect(await reload(testnetRow.row.id)).toMatchObject({ status: "claimed" });
+    expect(await reload(mainnetRow.row.id)).toMatchObject({ status: "held" });
+
+    const notified = await t.db.select({ dedupeKey: notifications.dedupeKey }).from(notifications);
+    const keys = notified.map((r) => r.dedupeKey);
+    expect(keys).toContain(`payment:claimed:${testnetRow.row.id}`);
+    expect(keys).not.toContain(`payment:claimed:${mainnetRow.row.id}`);
+  });
+
+  it("reports an orphan only on the network the deposit event came from", async () => {
+    const depositId = 882_000n + BigInt(n++);
+    // A payment exists only on testnet; a Deposited event arrives on mainnet for the same escrow and id.
+    await escrowPayment({ networkMode: "testnet", escrowDepositId: depositId });
+    await t.db.insert(escrowEvents).values({
+      networkMode: "mainnet",
+      txHash: `0x${(++logIndex).toString(16).padStart(64, "0")}`,
+      logIndex,
+      blockNumber: 105n,
+      event: "Deposited",
+      escrowAddress: ESCROW.toLowerCase(),
+      depositId,
+      args: {},
+      indexedAt: GRACE_AGO,
+    });
+    const mainnet = await reconcileEscrow(t.db, chain([], 106n, 0n).c, { ...opts, networkMode: "mainnet" });
+    expect(mainnet.orphanDeposits).toEqual([depositId]);
+    // On testnet the same-network payment accounts for the deposit id, so nothing is an orphan there.
+    await t.db.insert(escrowEvents).values({
+      networkMode: "testnet",
+      txHash: `0x${(++logIndex).toString(16).padStart(64, "0")}`,
+      logIndex,
+      blockNumber: 105n,
+      event: "Deposited",
+      escrowAddress: ESCROW.toLowerCase(),
+      depositId,
+      args: {},
+      indexedAt: GRACE_AGO,
+    });
+    const testnet = await reconcileEscrow(t.db, chain([], 106n, 0n).c, { ...opts, networkMode: "testnet" });
+    expect(testnet.orphanDeposits).toEqual([]);
+  });
+
+  it("reconciles the network it is given, not the configured default", async () => {
+    const saved = process.env.NEXT_PUBLIC_DEFAULT_NETWORK_MODE;
+    try {
+      const seenTokens: string[] = [];
+      const counting = (balance: bigint): EscrowChain => ({
+        latestBlock: async () => 1n,
+        logs: async () => [],
+        escrowBalance: async () => balance,
+        escrowAssetBalance: async (token) => (seenTokens.push(token.toLowerCase()), balance),
+        heldTotal: async () => null,
+      });
+      const trackingLike = { escrow: ESCROW, previousEscrow: undefined as Address | undefined };
+
+      // Default env unset (mainnet) but the pass targets testnet: testnet rows and testnet USDC.
+      delete process.env.NEXT_PUBLIC_DEFAULT_NETWORK_MODE;
+      const tP = await escrowPayment({ networkMode: "testnet", escrowDepositId: 883_000n + BigInt(n++) });
+      const r1 = await reconcileEscrow(t.db, counting(25_000_000n), { ...trackingLike, networkMode: "testnet" });
+      expect(seenTokens).toContain(usdcAddressForMode("testnet").toLowerCase());
+      expect(r1.balance).toMatchObject({ ok: true, held: 25_000_000n });
+      expect(tP.row.networkMode).toBe("testnet");
+
+      // And the mirror: env defaults to testnet but the pass targets mainnet.
+      process.env.NEXT_PUBLIC_DEFAULT_NETWORK_MODE = "testnet";
+      seenTokens.length = 0;
+      const mP = await escrowPayment({ networkMode: "mainnet", escrowDepositId: 884_000n + BigInt(n++) });
+      const r2 = await reconcileEscrow(t.db, counting(25_000_000n), { ...trackingLike, networkMode: "mainnet" });
+      expect(seenTokens).toContain(usdcAddressForMode("mainnet").toLowerCase());
+      expect(r2.balance).toMatchObject({ ok: true, held: 25_000_000n });
+      expect(mP.row.networkMode).toBe("mainnet");
+    } finally {
+      if (saved === undefined) delete process.env.NEXT_PUBLIC_DEFAULT_NETWORK_MODE;
+      else process.env.NEXT_PUBLIC_DEFAULT_NETWORK_MODE = saved;
+    }
   });
 });

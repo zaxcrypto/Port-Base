@@ -339,12 +339,16 @@ describeDb("social escrow protection & cross-chain claims", () => {
       .update(payments)
       .set({ claimCircleTxId: "failed-circle-relay-id" })
       .where(eq(payments.id, noProfPriv.payment.id));
-    await syncRelays(t.db, {
-      escrow: ESCROW,
-      circleTx: async () => ({ state: "FAILED", errorReason: "simulated failure" }),
-      receipt: async () => null,
-      blockTime: async () => NOW,
-    });
+    await syncRelays(
+      t.db,
+      {
+        escrow: ESCROW,
+        circleTx: async () => ({ state: "FAILED", errorReason: "simulated failure" }),
+        receipt: async () => null,
+        blockTime: async () => NOW,
+      },
+      "mainnet",
+    );
     const [afterReset] = await t.db.select().from(payments).where(eq(payments.id, noProfPriv.payment.id));
     expect(afterReset.claimSignature).toBeNull();
     expect(afterReset.claimedTo).toBeNull();

@@ -135,7 +135,7 @@ async function handleGet(request: Request) {
       });
       return { legacy: legacyPass, current };
     });
-    const reconciliation = await runPhase(() => reconcileEscrow(database, chain, tracking));
+    const reconciliation = await runPhase(() => reconcileEscrow(database, chain, { ...tracking, networkMode: mode }));
 
     return { payments, claimMentions, replyClaims, relay, claimReplies, index, reconciliation };
   }

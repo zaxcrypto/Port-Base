@@ -34,11 +34,11 @@ export interface EscrowChain {
 }
 
 /** Each escrow has its own cursor scoped by network mode, so identical CREATE2 addresses never collide. */
-const cursorName = (escrow: Address, networkMode: NetworkMode = "mainnet") =>
+const cursorName = (escrow: Address, networkMode: NetworkMode) =>
   `escrow:${networkMode}:${escrow.toLowerCase()}`;
 
 export interface IndexOptions extends Escrows {
-  networkMode?: NetworkMode;
+  networkMode: NetworkMode;
   /** The escrow to index (the current one). */
   escrow: Address;
   /** The escrow's deployment block: where a fresh index starts. */
@@ -118,6 +118,7 @@ export async function indexEscrow(db: Database, chain: EscrowChain, opts: IndexO
  */
 async function repair(db: Database, e: Decoded, escrows: IndexOptions) {
   const here = inCurrentEscrow(escrows);
+  const mode = parseNetworkMode(escrows.networkMode);
   const txHash = e.log.txHash.toLowerCase();
   if (e.eventName === "Deposited") {
     // The recipient key is unique per payment (fresh salt), so it identifies the payment exactly.
@@ -169,7 +170,7 @@ async function repair(db: Database, e: Decoded, escrows: IndexOptions) {
     const [claimed] = await db
       .update(payments)
       .set({ status: "claimed", claimedTo: e.args.to.toLowerCase(), claimTxHash: txHash, claimSignature: null, claimDeadline: null })
-      .where(and(here, eq(payments.escrowDepositId, e.args.depositId), eq(payments.status, "held")))
+      .where(and(here, eq(payments.networkMode, mode), eq(payments.escrowDepositId, e.args.depositId), eq(payments.status, "held")))
       .returning();
     if (claimed) {
       await notifySafe(db, {
@@ -185,7 +186,7 @@ async function repair(db: Database, e: Decoded, escrows: IndexOptions) {
     const [refunded] = await db
       .update(payments)
       .set({ status: "refunded", refundTxHash: txHash })
-      .where(and(here, eq(payments.escrowDepositId, e.args.depositId), eq(payments.status, "held")))
+      .where(and(here, eq(payments.networkMode, mode), eq(payments.escrowDepositId, e.args.depositId), eq(payments.status, "held")))
       .returning();
     if (refunded) {
       await notifySenderRefunded(db, refunded);
@@ -206,7 +207,7 @@ export interface Reconciliation {
 }
 
 /** Checks the current escrow against the payments whose deposits are in it, asset by asset. */
-export async function reconcileEscrow(db: Database, chain: EscrowChain, escrows: Escrows & { networkMode?: NetworkMode }, now: Date = new Date()): Promise<Reconciliation> {
+export async function reconcileEscrow(db: Database, chain: EscrowChain, escrows: Escrows & { networkMode: NetworkMode }, now: Date = new Date()): Promise<Reconciliation> {
   const mode = parseNetworkMode(escrows.networkMode);
   const here = inCurrentEscrow(escrows);
   const current = escrows.escrow.toLowerCase();
@@ -217,7 +218,7 @@ export async function reconcileEscrow(db: Database, chain: EscrowChain, escrows:
   const orphans = await db
     .select({ depositId: escrowEvents.depositId })
     .from(escrowEvents)
-    .leftJoin(payments, and(eq(payments.escrowDepositId, escrowEvents.depositId), here))
+    .leftJoin(payments, and(eq(payments.networkMode, mode), eq(payments.escrowDepositId, escrowEvents.depositId), here))
     .where(
       and(eq(escrowEvents.networkMode, mode), eq(escrowEvents.event, "Deposited"), fromHere, isNull(payments.id), lt(escrowEvents.indexedAt, new Date(now.getTime() - ORPHAN_GRACE_MS))),
     );

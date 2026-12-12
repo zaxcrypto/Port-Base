@@ -113,7 +113,7 @@ export async function submitAndSettleClaim(database: Database, paymentId: string
 
   if (submitted?.status === "held" && submitted.claimCircleTxId) {
     await waitForCircleTxConfirmed(submitted.claimCircleTxId, 90_000, submitted.networkMode);
-    await syncRelays(database, trackingDeps(submitted.networkMode));
+    await syncRelays(database, trackingDeps(submitted.networkMode), submitted.networkMode, { paymentId });
   }
 
   await bridgeClaimedEscrowUsdcIfNeeded(database, paymentId);
@@ -376,7 +376,7 @@ export async function submitAndSettleRefund(
         }
       }
 
-      await syncRelays(database, trackingDeps(mode), mode);
+      await syncRelays(database, trackingDeps(mode), mode, paymentId ? { paymentId } : undefined);
     }
   } catch (err) {
     log.error("submitAndSettleRefund failed", {

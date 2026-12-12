@@ -151,7 +151,7 @@ describeDb("relayer and refund keeper", () => {
   it("marks the payment claimed once Circle confirms and the escrow emitted Claimed for this deposit and destination", async () => {
     const { row } = await claimed();
     await submitClaims(t.db, rail().r, ESCROWS);
-    await syncRelays(t.db, tracking("COMPLETE", [claimedLog(row.escrowDepositId!, DEST)]));
+    await syncRelays(t.db, tracking("COMPLETE", [claimedLog(row.escrowDepositId!, DEST)]), "mainnet");
     expect(await reload(row.id)).toMatchObject({ status: "claimed", claimTxHash: HASH, claimedTo: DEST });
   });
 
@@ -163,7 +163,7 @@ describeDb("relayer and refund keeper", () => {
       claimedLog(row.escrowDepositId! + 1000n, DEST),
       claimedLog(row.escrowDepositId!, DEST, "0x0000000000000000000000000000000000000bad"),
     ]) {
-      await syncRelays(t.db, tracking("COMPLETE", [log]));
+      await syncRelays(t.db, tracking("COMPLETE", [log]), "mainnet");
       expect((await reload(row.id)).status).toBe("held");
     }
   });
@@ -171,7 +171,7 @@ describeDb("relayer and refund keeper", () => {
   it("clears a claim Circle failed, so the owner can claim again", async () => {
     const { row } = await claimed();
     await submitClaims(t.db, rail().r, ESCROWS);
-    await syncRelays(t.db, tracking("FAILED"));
+    await syncRelays(t.db, tracking("FAILED"), "mainnet");
     expect(await reload(row.id)).toMatchObject({ status: "held", claimSignature: null, claimCircleTxId: null, claimedTo: null });
   });
 
@@ -202,7 +202,7 @@ describeDb("relayer and refund keeper", () => {
   it("marks the payment refunded once the escrow emitted Refunded to the sender", async () => {
     const { row, senderAddress } = await held({ expiresAt: new Date(Date.now() - 2 * 60 * 1000) });
     await submitRefunds(t.db, rail().r, ESCROWS);
-    await syncRelays(t.db, tracking("COMPLETE", [refundedLog(row.escrowDepositId!, senderAddress)]));
+    await syncRelays(t.db, tracking("COMPLETE", [refundedLog(row.escrowDepositId!, senderAddress)]), "mainnet");
     expect(await reload(row.id)).toMatchObject({ status: "refunded", refundTxHash: HASH });
   });
 
@@ -210,7 +210,7 @@ describeDb("relayer and refund keeper", () => {
     const { row, senderAddress } = await held({ expiresAt: new Date(Date.now() - 2 * 60 * 1000) });
     await submitRefunds(t.db, rail().r, ESCROWS);
     for (const log of [refundedLog(row.escrowDepositId!, "0x000000000000000000000000000000000000dEaD"), refundedLog(row.escrowDepositId! + 1000n, senderAddress)]) {
-      await syncRelays(t.db, tracking("COMPLETE", [log]));
+      await syncRelays(t.db, tracking("COMPLETE", [log]), "mainnet");
       expect((await reload(row.id)).status).toBe("held");
     }
   });
@@ -219,7 +219,7 @@ describeDb("relayer and refund keeper", () => {
     const { row } = await held({ expiresAt: new Date(Date.now() - 2 * 60 * 1000) });
     const first = rail();
     await submitRefunds(t.db, first.r, ESCROWS);
-    await syncRelays(t.db, tracking("FAILED"));
+    await syncRelays(t.db, tracking("FAILED"), "mainnet");
     expect(await reload(row.id)).toMatchObject({ status: "held", refundCircleTxId: null, refundAttempts: 1 });
     const again = rail();
     await submitRefunds(t.db, again.r, ESCROWS);
@@ -250,7 +250,7 @@ describeDb("relayer and refund keeper", () => {
 
   it("runs a full relay pass", async () => {
     const { row } = await claimed();
-    const report = await runRelayWorker(t.db, { rail: rail().r, tracking: tracking("SENT") });
+    const report = await runRelayWorker(t.db, { rail: rail().r, tracking: tracking("SENT"), networkMode: "mainnet" });
     expect(report.claimsSubmitted).toBeGreaterThanOrEqual(1);
     expect((await reload(row.id)).claimCircleTxId).toBeTruthy();
   });
@@ -266,5 +266,56 @@ describeDb("relayer and refund keeper", () => {
     expect(calls.find((c) => c.kind === "claim" && c.args.depositId === old.row.escrowDepositId)?.args.escrow).toBe(ESCROW.toLowerCase());
     expect(calls.find((c) => c.kind === "refund" && c.args.depositId === due.row.escrowDepositId)?.args.escrow).toBe(NEW);
   });
+  it("syncs relays only on the given network, and only for one payment when scoped", async () => {
+    const queried: string[] = [];
+    const counting = (state: string, logs: ChainLog[] = []): TrackingDeps => ({
+      escrow: ESCROW,
+      circleTx: async (txId: string) => (queried.push(txId), { state, txHash: HASH }),
+      receipt: async () => ({ status: "success" as const, logs, blockNumber: 1n }),
+      blockTime: async () => new Date(),
+    });
 
+    const main = await held({ claimCircleTxId: "claim-main" });
+    const test = await held({ networkMode: "testnet", claimCircleTxId: "claim-test" });
+    await syncRelays(t.db, counting("FAILED"), "mainnet");
+    expect(queried).toContain("claim-main");
+    expect(queried).not.toContain("claim-test");
+    expect(await reload(test.row.id)).toMatchObject({ status: "held", claimCircleTxId: "claim-test" });
+    expect(await reload(main.row.id)).toMatchObject({ status: "held", claimCircleTxId: null });
+
+    queried.length = 0;
+    await syncRelays(t.db, counting("FAILED"), "testnet");
+    expect(queried).toEqual(["claim-test"]);
+    expect(await reload(test.row.id)).toMatchObject({ status: "held", claimCircleTxId: null });
+
+    queried.length = 0;
+    const a = await held({ refundCircleTxId: "refund-a" });
+    const b = await held({ refundCircleTxId: "refund-b" });
+    await syncRelays(t.db, counting("FAILED"), "mainnet", { paymentId: a.row.id });
+    expect(queried).toEqual(["refund-a"]);
+    expect(await reload(a.row.id)).toMatchObject({ refundCircleTxId: null });
+    expect(await reload(b.row.id)).toMatchObject({ refundCircleTxId: "refund-b" });
+  });
+
+  it("matches a refund's sender to the wallet on the payment's own network", async () => {
+    const { row, senderAddress } = await held({ expiresAt: new Date(Date.now() - 2 * 60 * 1000) });
+    // The same user also holds a testnet wallet at a different address.
+    const testnetAddress = `0x${(n++).toString(16).padStart(40, "0")}` as Address;
+    await t.db.insert(wallets).values({
+      userId: row.senderUserId!,
+      networkMode: "testnet",
+      circleWalletId: randomUUID(),
+      circleIdempotencyKey: randomUUID(),
+      address: testnetAddress,
+      blockchain: "ARC-TESTNET",
+    });
+    await submitRefunds(t.db, rail().r, ESCROWS);
+
+    // A Refunded event paying the testnet wallet is not this mainnet payment's refund.
+    await syncRelays(t.db, tracking("COMPLETE", [refundedLog(row.escrowDepositId!, testnetAddress)]), "mainnet");
+    expect(await reload(row.id)).toMatchObject({ status: "held" });
+
+    await syncRelays(t.db, tracking("COMPLETE", [refundedLog(row.escrowDepositId!, senderAddress)]), "mainnet");
+    expect(await reload(row.id)).toMatchObject({ status: "refunded", refundTxHash: HASH });
+  });
 });
