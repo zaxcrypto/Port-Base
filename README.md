@@ -63,7 +63,7 @@ Testnet USDC on Arc uses the ERC-20 view at `0x360000000000000000000000000000000
 ### Accounts and authentication
 
 - **Sign-in:** Google OAuth or 6-digit email code (Resend). Sessions live in Postgres; the browser holds a signed httpOnly cookie (Better Auth).
-- **Wallets:** each user gets a Circle developer-controlled wallet per network mode, created on first sign-in. Neither the user nor Fazer ever handles a raw private key: Circle signs every transaction server-side, gated by Fazer's own policy checks.
+- **Wallets:** each user gets a wallet per network mode, created on first sign-in: a Coinbase CDP smart account on Base for mainnet (`apps/web/src/lib/cdp.ts`), a Circle developer-controlled wallet on Arc testnet for testnet. Neither the user nor Fazer ever handles a raw private key: the provider signs every transaction server-side, gated by Fazer's own policy checks.
 - **Passkeys** (WebAuthn) and a **password** act as approvals for risky actions: payments above the user's threshold, loosening settings, changing passkeys or the password itself (`apps/web/src/lib/approvals.ts`). The password is stored only as Better Auth's scrypt hash, never signs anyone in, and locks exponentially after 5 wrong guesses. A forgotten password is reset with a passkey, or with a recent Google sign-in plus a 24-hour delay that every page shows and the user can cancel.
 - **2FA (TOTP):** enrolling locks out the riskier autonomous payment paths (pay-from-X-replies, Telegram bot payments) atomically, since a reply cannot answer a step-up prompt.
 - **App lock:** an optional PIN/biometric gate in front of the wallet UI, verified server-side.
@@ -147,7 +147,7 @@ Invariants enforced at multiple layers (route, service, database constraint, and
 - Money is integer base units everywhere. USDC has 6 decimals.
 - Payments become final only when the matching event is indexed on-chain; the indexer can repair the database from the chain, never the reverse.
 - The escrow recipient-key encoding is pinned by shared test vectors between `apps/web/src/lib/escrow.ts` and `contracts/test` so the web app and contract can never drift apart silently.
-- The escrow's fee cap (`MAX_FEE_BPS` = 100) is enforced in the contract itself; a deposit with a higher fee is unpayable on-chain.
+- The escrow's fee cap (`MAX_FEE_BPS` = 100) is enforced in the contract itself; a deposit with a higher fee is unpayable on-chain. Authorized calls (`payWithAuthorization`) get an extra flat gas-recovery allowance of 100,000 token base units (0.10 USDC at 6 decimals, since it is denominated in the token's own base units) on top of the 1% cap, still kept below the total amount paid.
 - Daily spending limits and passkey thresholds are checked before Circle is ever asked to sign.
 
 ## Security model
@@ -238,7 +238,7 @@ Honest list, current as of December 2026:
 3. **RPC capacity.** Mainnet indexing currently shares a free-tier Alchemy key, which rate-limits bursts; reconciliation and indexing need either retry/backoff hardening or a paid RPC tier before real mainnet volume.
 4. **Testnet reconciliation asset mismatch.** The reconciliation sweep can query a token contract on a chain where it is not deployed (a `balanceOf` no-data error) when historical rows carry cross-chain asset addresses. Impact is limited to the monitoring sweep itself; refunds and settlement do not depend on it.
 5. **X reply claim search is disabled** (`legacy_search_disabled`) because X pricing changed; claims by reply in the original thread still work through the mention stream.
-6. **Circle live mainnet credentials are not yet configured** (`CIRCLE_LIVE_*` empty): mainnet-mode wallets cannot be created until Circle production onboarding completes.
+6. **Wallet providers differ per network.** Testnet wallets are Circle developer-controlled wallets on Arc (`CIRCLE_API_KEY`, `CIRCLE_ENTITY_SECRET`, `CIRCLE_WALLET_SET_ID`). Mainnet wallets are Coinbase CDP smart accounts on Base (`CDP_API_KEY_ID`, `CDP_API_KEY_SECRET`, `CDP_WALLET_SECRET`, plus `CDP_PAYMASTER_URL` for sponsored gas): without the CDP credentials configured, mainnet-mode wallets cannot be created.
 7. **External audit still outstanding** for the escrow contracts (Circle audit funding requested).
 
 ## Development setup
