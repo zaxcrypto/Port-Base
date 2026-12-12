@@ -1,0 +1,22 @@
+{
+  "name": "@fazer/extension",
+  "version": "0.2.3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:production": "node build.mjs --production",
+    "package": "node build.mjs --production && node scripts/zip.mjs",
+    "icons": "node scripts/icons.mjs",
+    "typecheck": "tsc --noEmit",
+    "pretest": "node build.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.4",
+    "@types/node": "^22.20.5",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  },
+  "description": "Fazer Chrome extension: a Pay button on X, GitHub and Farcaster profiles that opens the Fazer Send Wizard right on the page, and a wallet button on X."
+}
