@@ -334,13 +334,13 @@ export async function bridgeClaimedEscrowUsdcIfNeeded(database: Database, paymen
   }
 }
 
+/** The refund job caps its Circle confirmation wait here so it always finishes inside its 60s runtime. */
+export const REFUND_JOB_CONFIRM_WAIT_MS = 30_000;
+
 /**
  * Submits any due escrow refunds via Circle Relayer, waits for Circle confirmation when targeting a
  * specific payment, and syncs the on-chain `Refunded` event so expired funds return without waiting for cron.
  */
-/** How long a direct refund call waits on Circle before syncing state; jobs pass a tighter cap. */
-export const REFUND_JOB_CONFIRM_WAIT_MS = 30_000;
-
 export async function submitAndSettleRefund(
   database: Database,
   paymentId?: string,

@@ -9,13 +9,15 @@ set -eu
 
 body_file=$(mktemp)
 trap 'rm -f "$body_file"' EXIT
+curl_status=0
 curl --silent --show-error --fail-with-body --max-time 240 \
   --header "Authorization: Bearer ${CRON_SECRET}" \
   --write-out '\nworker answered %{http_code} in %{time_total}s\n' \
   --output "$body_file" \
-  "$CRON_URL"
+  "$CRON_URL" || curl_status=$?
 cat "$body_file"
 printf '\n'
+[ "$curl_status" -eq 0 ] || exit "$curl_status"
 
 cron_ok=0
 if grep -q '^{"ok":false' "$body_file"; then
