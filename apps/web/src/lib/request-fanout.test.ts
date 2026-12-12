@@ -28,7 +28,7 @@ describe("cold-open request discipline", () => {
   });
 
   it("chat networking is gated on an open chat surface, not app boot", () => {
-    expect(chatContextSrc).toContain('const isChatSurfaceOpen = Boolean(pathname?.startsWith("/chat") || isOpen);');
+    expect(chatContextSrc).toContain('const isChatSurfaceOpen = Boolean(pathname?.startsWith("/chat") || isOpen || mountedSurfaceCount > 0);');
     const mountBootstrap = chatContextSrc.slice(chatContextSrc.indexOf("Fire the bootstrap when a chat surface"));
     expect(mountBootstrap.slice(0, 400)).toContain("if (!isChatSurfaceOpen) return;");
   });
