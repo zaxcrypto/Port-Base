@@ -13,11 +13,11 @@ import { CallIsland } from "@/features/chat/calls/call-island";
 import { SessionProvider } from "@/components/session";
 import { TelegramWebAppProvider } from "@/lib/telegram-context";
 import { PushPermissionBanner } from "@/components/push-notifications";
+import { pushBannerAllowedOn } from "@/lib/push-banner-paths";
 import { TopProgressBar } from "@/components/top-progress-bar";
 import { DynamicIslandToastProvider } from "@/components/dynamic-island-toast";
 import { QuickSettingsProvider } from "@/components/quick-settings-drawer";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { isLandingDemoPath } from "@/features/landing-demo/paths";
 
 type Theme = "light" | "dark";
 
@@ -36,10 +36,10 @@ export function useForcedTheme(theme: Theme | null) {
   }, [theme, force]);
 }
 
-/** Push prompts and service-worker maintenance belong to the real app, never to a static demo document. */
+/** Push prompts belong inside the real app once onboarding is done - never mid-setup or on a static demo document. */
 function AppPushPermissionBanner() {
   const pathname = usePathname();
-  if (isLandingDemoPath(pathname ?? "")) return null;
+  if (!pushBannerAllowedOn(pathname ?? "")) return null;
   return <PushPermissionBanner />;
 }
 
