@@ -59,9 +59,21 @@ describe("evaluateSendQuote relayer gating and Fazer fee", () => {
     expect(q.totalFeeUnits).toBe("0");
   });
 
-  it("crypto and fazer sends still need the relayer, with a clean user-facing message", async () => {
+  it("crypto and fazer sends on Base mainnet never consult the relayer or a router (CDP paymaster path)", async () => {
     for (const mode of ["crypto", "fazer"] as const) {
+      checkRelayerHealth.mockClear();
       const q = await evaluateSendQuote({ ...base, mode, chain: "base", networkMode: "mainnet" });
+      expect(checkRelayerHealth).not.toHaveBeenCalled();
+      expect(q.canExecute).toBe(true);
+      expect(q.blockCode).toBeUndefined();
+      expect(q.blockMessage).toBeUndefined();
+    }
+  });
+
+  it("crypto and fazer sends on testnet still need the relayer, with a clean user-facing message", async () => {
+    for (const mode of ["crypto", "fazer"] as const) {
+      checkRelayerHealth.mockClear();
+      const q = await evaluateSendQuote({ ...base, mode, chain: "base", networkMode: "testnet" });
       expect(checkRelayerHealth).toHaveBeenCalled();
       expect(q.canExecute).toBe(false);
       expect(q.blockCode).toBe("SPONSOR_UNAVAILABLE");
@@ -70,8 +82,7 @@ describe("evaluateSendQuote relayer gating and Fazer fee", () => {
     }
   });
 
-  it("crypto on Base mainnet charges the 5 bps fee plus recovered gas when the relayer is healthy", async () => {
-    checkRelayerHealth.mockResolvedValue({ healthy: true });
+  it("crypto on Base mainnet charges the 5 bps fee plus recovered gas", async () => {
     const q = await evaluateSendQuote({ ...base, mode: "crypto", chain: "base", networkMode: "mainnet" });
     expect(q.platformFeeUnits).toBe("25");
     expect(q.sourceGasFeeUnits).toBe("2592");

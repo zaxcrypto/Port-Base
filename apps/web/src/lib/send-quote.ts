@@ -16,6 +16,7 @@ import {
   formatFeeUsdcExact,
   signActionQuoteToken,
 } from "./gas-oracle";
+import { isCdpSponsoredSend } from "./cdp-sponsored-send";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
 import { checkRelayerHealth, type RelayerHealthStatus } from "./relayer-engine";
 import { buildDummyGaslessSendCalldata } from "./usdc-auth";
@@ -160,9 +161,12 @@ export async function evaluateSendQuote(params: {
   // Mainnet payment-link gas is sponsored by Fazer's paymaster and is not recoverable on-chain
   // (the deposit fee is capped at 1% of the amount), so the quote charges only the platform fee.
   const mainnetSocialSponsored = params.mode === "social" && networkMode === "mainnet";
+  // Base Mainnet crypto/fazer sends execute through the CDP smart account with a paymaster, so
+  // they need neither the bridge relayer wallet nor a gasless router.
+  const cdpSponsored = params.mode !== "social" && isCdpSponsoredSend(networkMode, params.chain);
 
   const relayerHealth =
-    params.mode === "social"
+    params.mode === "social" || cdpSponsored
       ? { healthy: true, reason: undefined }
       : await checkRelayerHealth(params.chain, estimatedRelayerGasWei, db(), networkMode);
 
@@ -178,7 +182,7 @@ export async function evaluateSendQuote(params: {
 
   const treasuryAddress = resolveBridgeTreasuryAddress(params.chain, policySnapshot.settings, networkMode);
   const treasuryMissing = policy.fazerTotalFeeUnits > 0n && cfg.isSolana && !treasuryAddress;
-  const routerMissing = !cfg.isSolana && params.mode !== "social" && !cfg.gaslessRouter;
+  const routerMissing = !cfg.isSolana && params.mode !== "social" && !cdpSponsored && !cfg.gaslessRouter;
 
   let canExecute = policy.canExecute && relayerHealth.healthy && !treasuryMissing && !routerMissing;
   let blockCode: string | undefined = policy.blockCode;

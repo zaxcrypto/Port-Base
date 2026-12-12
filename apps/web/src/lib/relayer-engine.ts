@@ -16,6 +16,7 @@ import {
   rpcTransportFor,
   type CctpChainId,
 } from "./cctp";
+import { CDP_SPONSORED_RESERVATION, isCdpSponsoredReservation } from "./cdp-sponsored-send";
 import { log } from "./log";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
 import {
@@ -271,6 +272,11 @@ export async function reserveRelayerGas(
   if (input.reservedWei <= 0n) {
     return { ok: false, reason: "Reserved gas must be positive" };
   }
+  // Base Mainnet crypto/fazer sends are paymaster-sponsored through the CDP smart account, so
+  // there is no relayer capacity to reserve and the relayer wallet must not gate them.
+  if (isCdpSponsoredReservation(mode, input.chainId, input.kind)) {
+    return { ok: true, reservationId: CDP_SPONSORED_RESERVATION };
+  }
 
   // Capacity accounting must be serialized across every serverless worker. The health snapshot a
   // quote produced seconds earlier is only a UI preflight, never the reservation decision: a batch
@@ -345,6 +351,7 @@ export async function consumeRelayerGas(
   actual: { actualWei?: bigint; actualCostCents?: number } = {},
   database: Database = db(),
 ): Promise<void> {
+  if (reservationId === CDP_SPONSORED_RESERVATION) return;
   await database
     .update(relayerGasReservations)
     .set({
@@ -360,6 +367,7 @@ export async function releaseRelayerGas(
   reservationId: string,
   database: Database = db(),
 ): Promise<void> {
+  if (reservationId === CDP_SPONSORED_RESERVATION) return;
   await database
     .update(relayerGasReservations)
     .set({ status: "released", updatedAt: new Date() })
