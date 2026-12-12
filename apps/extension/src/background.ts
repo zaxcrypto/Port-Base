@@ -2591,7 +2591,18 @@ const activeCallPoller = createActiveCallPoller({
   async clearWorkerRinging(callId) {
     // A previously live ringing row disappearing from /active is terminal for a ring the worker
     // itself introduced. Ledger it through the same shared path as notification-observed endings.
+    callPushDiscoveryUntil = 0;
     await markCallsEnded([callId]);
+    kickPollLoop();
+  },
+  async onAuthoritativeEmpty() {
+    // A push-delivered incoming-call toast can outlive a caller hangup when the call-ended push
+    // is delayed or coalesced by FCM. Once /active authoritatively confirms call: null during the
+    // push-discovery window, dismiss any lingering call toast on orb tabs immediately.
+    if (callPushDiscoveryUntil <= 0) return;
+    callPushDiscoveryUntil = 0;
+    kickPollLoop();
+    await sendCallEndedToOrbTabs(null);
   },
   async syncLiveCall(live) {
     await endedCallIdsReady;

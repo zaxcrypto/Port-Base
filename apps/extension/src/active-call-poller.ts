@@ -32,6 +32,8 @@ export interface ActiveCallPollerDeps {
   publishRinging: (state: CallIslandState) => Promise<boolean>;
   /** Handles the authoritative disappearance of a worker-owned incoming ring. */
   clearWorkerRinging: (callId: string) => Promise<void>;
+  /** Fires when the server authoritatively confirms no live call exists while worker state is idle, so lingering push-delivered call toasts are cleared. */
+  onAuthoritativeEmpty?: () => Promise<void> | void;
   /** Heals a locally ringing state when another surface already accepted the same call. */
   syncLiveCall?: (state: CallIslandState) => Promise<void>;
   onUnauthorized?: () => Promise<void> | void;
@@ -155,6 +157,9 @@ export function createActiveCallPoller(deps: ActiveCallPollerDeps) {
     ) {
       await deps.clearWorkerRinging(current.state.callId);
       return { polled: true, status: response.status, ring: "none", cleared: true, reason: "empty" };
+    }
+    if (authoritativeEmpty && !current.state) {
+      await deps.onAuthoritativeEmpty?.();
     }
     return {
       polled: true,

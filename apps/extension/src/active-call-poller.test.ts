@@ -196,6 +196,26 @@ test("active-call poller clears only an unowned incoming ring when the server au
   assert.deepEqual(cleared, ["call-1"], "a Fazer-tab-owned ring belongs to the web ownership pipeline");
 });
 
+test("active-call poller fires onAuthoritativeEmpty when idle so lingering push call toasts clear on hangup", async () => {
+  let emptyCallbacks = 0;
+  const poller = createActiveCallPoller({
+    webOrigin: "https://fazer.pro",
+    fetchFn: (async () => new Response(JSON.stringify({ call: null, peer: null }), { status: 200 })) as typeof fetch,
+    getCurrentCall: () => ({ state: null, ownerTabId: null }),
+    isCallEnded: () => false,
+    publishRinging: async () => true,
+    clearWorkerRinging: async () => undefined,
+    onAuthoritativeEmpty: async () => {
+      emptyCallbacks += 1;
+    },
+    now: () => 20_000,
+  });
+  const result = await poller.poll();
+  assert.equal(result.polled, true);
+  assert.equal("reason" in result && result.reason, "empty");
+  assert.equal(emptyCallbacks, 1, "authoritative empty clears lingering push-delivered call toasts");
+});
+
 test("active-call poller backs off unauthorized responses for 30s and invokes the sign-out hook once per response", async () => {
   let clock = 20_000;
   let fetches = 0;

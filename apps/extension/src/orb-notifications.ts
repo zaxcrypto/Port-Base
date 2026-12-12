@@ -947,6 +947,8 @@ export interface OrbNotificationPillDom {
   clearCall: () => void;
 }
 
+let nextOrbAvatarGradId = 0;
+
 /**
  * Creates a single reusable, zero-network-fetch Shadow DOM notification pill using
  * inline Fazer orb avatar SVGs, official USDC + chain mini-badges, and compact
@@ -957,6 +959,9 @@ export function createOrbNotificationPillDom(
   callbacks?: OrbNotificationPillDomCallbacks,
 ): OrbNotificationPillDom {
   let latestPresentation: OrbPillPresentation | null = null;
+  const gradSeq = ++nextOrbAvatarGradId;
+  const bgGradId = `fazer-orb-bg-${gradSeq}`;
+  const spGradId = `fazer-orb-sp-${gradSeq}`;
 
   const pill = doc.createElement("div");
   pill.className = "notify-pill";
@@ -969,14 +974,17 @@ export function createOrbNotificationPillDom(
   visual.setAttribute("aria-hidden", "true");
 
   // 1. Pre-mounted inline Fazer orb avatar SVG (mutated in-place per preset stop colors).
+  // Each pill gets unique gradient IDs: in Chromium, url(#id) resolves to the first matching
+  // element in the ShadowRoot, so duplicate IDs caused toast rows to reference the hidden
+  // (display: none) call row's <defs> and render completely transparent avatars.
   const bgStop0 = svgEl(doc, "stop", { offset: "0%", "stop-color": "#0000cc" });
   const bgStop1 = svgEl(doc, "stop", { offset: "100%", "stop-color": "#000066" });
-  const bgGrad = svgEl(doc, "radialGradient", { id: "fazer-orb-bg", cx: "50%", cy: "50%", r: "70%" }, bgStop0, bgStop1);
+  const bgGrad = svgEl(doc, "radialGradient", { id: bgGradId, cx: "50%", cy: "50%", r: "70%" }, bgStop0, bgStop1);
   const spStop0 = svgEl(doc, "stop", { offset: "0%", "stop-color": "#dbdbfe" });
   const spStop1 = svgEl(doc, "stop", { offset: "55%", "stop-color": "#4d4dff" });
   const spStop2 = svgEl(doc, "stop", { offset: "85%", "stop-color": "#0000ff" });
   const spStop3 = svgEl(doc, "stop", { offset: "100%", "stop-color": "#0000a8" });
-  const spGrad = svgEl(doc, "radialGradient", { id: "fazer-orb-sp", cx: "38%", cy: "42%", r: "62%" }, spStop0, spStop1, spStop2, spStop3);
+  const spGrad = svgEl(doc, "radialGradient", { id: spGradId, cx: "38%", cy: "42%", r: "62%" }, spStop0, spStop1, spStop2, spStop3);
   const eyeLeft = svgEl(doc, "rect", { x: "75", y: "145", width: "46", height: "98", rx: "23", fill: "#ffffff" });
   const eyeRight = svgEl(doc, "rect", { x: "155", y: "115", width: "46", height: "92", rx: "23", fill: "#ffffff" });
   const avatarSvg = svgEl(
@@ -984,8 +992,8 @@ export function createOrbNotificationPillDom(
     "svg",
     { viewBox: "0 0 400 400", class: "notify-avatar", fill: "none" },
     svgEl(doc, "defs", {}, bgGrad, spGrad),
-    svgEl(doc, "rect", { width: "400", height: "400", fill: "url(#fazer-orb-bg)" }),
-    svgEl(doc, "circle", { cx: "160", cy: "275", r: "235", fill: "url(#fazer-orb-sp)" }),
+    svgEl(doc, "rect", { width: "400", height: "400", fill: `url(#${bgGradId})` }),
+    svgEl(doc, "circle", { cx: "160", cy: "275", r: "235", fill: `url(#${spGradId})` }),
     svgEl(doc, "g", { transform: "rotate(35 150 200)" }, eyeLeft, eyeRight),
   );
 

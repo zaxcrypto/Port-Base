@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "@/components/dynamic-island-toast";
+import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
 import { isExactAppLockExemptPath } from "@/lib/app-lock-state";
 import { callSignalAad, decryptCallSignal, encryptCallSignal, type CallSignalPayload } from "@/lib/chat-crypto";
 import { useOnAnotherSite } from "@/lib/on-another-site";
@@ -374,7 +375,7 @@ interface SignalRow {
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
   const {
-    currentUserId,
+    currentUserId: chatUserId,
     e2eeStatus,
     myKeyVersion,
     conversations,
@@ -383,6 +384,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     subscribeChatEvents,
     activeConversationId,
   } = useChat();
+  const activeSessionUserId = useSyncExternalStore(onActiveUserChange, getActiveUserId, () => null);
+  // ChatProvider only bootstraps E2EE (and populates chatUserId) once a chat surface opens, and
+  // CallProvider mounts above SessionProvider in Providers. Falling back to the active-user store
+  // keeps incoming call sync, push wakeups, and CallIsland live on /wallet before opening /chat.
+  const currentUserId = chatUserId ?? activeSessionUserId;
   const onAnotherSite = useOnAnotherSite();
 
   const [phase, setPhase] = useState<CallPhase>("idle");

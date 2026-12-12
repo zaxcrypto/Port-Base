@@ -2083,6 +2083,21 @@ test("orb pill morphs into live-call mode with handle, live timer, mute and soli
   assert.ok(NOTIFY_PILL_STYLE.includes('.notify-pill[data-mode="live-call"][data-connected] .notify-action-mute { display: grid; }'));
   assert.ok(NOTIFY_PILL_STYLE.includes('.notify-pill[data-mode="live-call"] .notify-action-accept { display: none; }'));
   assert.ok(!NOTIFY_PILL_STYLE.includes("border-left"));
+
+  // Unique SVG gradient IDs per pill instance: when multiple pills share one ShadowRoot
+  // (hidden call row + visible toast rows), duplicate IDs resolve to the display:none row in
+  // Chromium and render transparent/black avatars.
+  const domA = createOrbNotificationPillDom(doc);
+  const domB = createOrbNotificationPillDom(doc);
+  const idsOf = (root: HTMLElement) =>
+    collectNodes(root as unknown as { tagName: string; getAttribute: (k: string) => string | null; children: unknown[] })
+      .map((n) => n.getAttribute("id"))
+      .filter((id): id is string => Boolean(id && id.startsWith("fazer-orb-")));
+  const idsA = idsOf(domA.pill);
+  const idsB = idsOf(domB.pill);
+  assert.equal(idsA.length, 2);
+  assert.equal(idsB.length, 2);
+  assert.ok(idsA.every((id) => !idsB.includes(id)), "sibling pills must never share SVG gradient IDs");
 });
 
 test("orb call pill controller morphs through connecting to active to ended and pauses notifications", () => {
