@@ -248,7 +248,8 @@ describeDb("escrow indexer and reconciliation", () => {
     const usdc = usdcAddressForMode("mainnet").toLowerCase() as Address;
     // A payment row carrying a token contract that does not exist on this chain (for example a
     // foreign-chain address written by a bug or a migration) reverts its balanceOf read.
-    const PHANTOM = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" as Address;
+    // Deliberately not the mode's USDC address: a contract that was never deployed on this chain.
+    const PHANTOM = "0x000000000000000000000000000000000000dead" as Address;
     await escrowPayment({ tokenAddress: usdc, tokenSymbol: "USDC", tokenDecimals: 6, amountUnits: 25_000_000n });
     await escrowPayment({ tokenAddress: PHANTOM, tokenSymbol: "WSTK", tokenDecimals: 8, amountUnits: 100_000_000n });
 
