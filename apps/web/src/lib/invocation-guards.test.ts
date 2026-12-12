@@ -71,7 +71,7 @@ describe("proxy matcher and vercel config", () => {
 
   it("vercel.json keeps crons+redirects, caps fast reads at 10s, pins hnd1", () => {
     const cfg = JSON.parse(readFileSync(join(__dirname, "..", "..", "vercel.json"), "utf8"));
-    expect(cfg.crons.length).toBe(4);
+    expect(cfg.crons.length).toBe(2);
     expect(cfg.redirects.length).toBe(2);
     expect(cfg.regions).toEqual(["hnd1"]);
     for (const key of [

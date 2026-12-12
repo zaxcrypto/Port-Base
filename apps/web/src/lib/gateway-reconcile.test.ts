@@ -79,8 +79,10 @@ describe("gateway reconciliation invariants", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const vercel = JSON.parse(readFileSync(resolve(process.cwd(), "vercel.json"), "utf8")) as { crons: { path: string }[] };
-    expect(vercel.crons.some((c) => c.path === "/api/cron/gateway-sync")).toBe(true);
+    // The Hobby plan caps a project at two cron entries, so the gateway sweep is not cron-registered
+    // on testnet; the endpoint stays wired to the shared sweep for external or manual triggering.
     expect(vercel.crons.some((c) => c.path === "/api/cron/payments")).toBe(true);
+    expect(vercel.crons.length).toBeLessThanOrEqual(2);
     const cronSrc = readFileSync(resolve(process.cwd(), "src/app/api/cron/gateway-sync/route.ts"), "utf8");
     expect(cronSrc).toContain("sweepPendingGatewayRows");
   });
