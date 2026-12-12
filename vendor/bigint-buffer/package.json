@@ -1,0 +1,8 @@
+{
+  "name": "bigint-buffer",
+  "version": "1.1.5",
+  "description": "Pure-JS replacement for bigint-buffer: the upstream Node entry probes an optional node-gyp native binding at import time and warns on every serverless cold start (the repo disables its build via allowBuilds anyway). Semantics are identical to upstream's JavaScript fallback.",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "license": "MIT"
+}
