@@ -261,6 +261,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   // ever touched Messages. Incoming rings already depend on the chat SSE, which has always
   // been gated on this same condition, so nothing user-visible changes outside chat.
   const isChatSurfaceOpen = Boolean(pathname?.startsWith("/chat") || isOpen);
+  const isChatSurfaceOpenRef = useRef(isChatSurfaceOpen);
+  useEffect(() => {
+    isChatSurfaceOpenRef.current = isChatSurfaceOpen;
+  }, [isChatSurfaceOpen]);
   const [isMinimized, setIsMinimized] = useState(false);
   const [activeConversationId, setActiveConversationIdRaw] = useState<string | null>(null);
   const [isBottomNavVisibleInChat, setIsBottomNavVisibleInChat] = useState(false);
@@ -988,19 +992,26 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
    * `e2eeStatus` on "loading" again, that was the infinite-skeleton bug.
    */
   /**
-   * Bounded self-recovery for transient bootstrap failures (cold popup networks, dropped
-   * sockets): without it a failed run stranded `e2eeStatus` on "idle" with no uid ever
-   * resolving, so thread loads bailed silently and skeletons never cleared. Backoff retries
-   * re-enter through the dedupe, and the count resets the moment any 200 lands.
+   * Self-recovery for transient bootstrap failures (cold popup networks, dropped sockets,
+   * a flaky cellular moment right as chat opens): without it a failed run stranded
+   * `e2eeStatus` on "idle" with no uid ever resolving, so thread loads bailed silently and
+   * skeletons never cleared. Retries re-enter through the dedupe with capped exponential
+   * backoff, and they NEVER stop while a chat surface is open: the strict gate renders
+   * nothing until the bootstrap resolves, so giving up after four tries left mobile users
+   * on the skeleton forever once a bad network moment outlasted the first fifteen seconds.
+   * Thirty seconds of backoff costs less than the notifications polling the app already
+   * does, the count resets the moment any 200 lands, and leaving chat stops the cycle -
+   * re-entering re-fires the bootstrap through the surface-open effect.
    */
   const [e2eeRetryNonce, setE2eeRetryNonce] = useState(0);
   const scheduleE2eeRetry = useCallback(() => {
     const attempt = (e2eeRetryCountRef.current += 1);
-    if (attempt > 4) return;
-    const delay = Math.min(8_000, 1_000 * 2 ** (attempt - 1));
+    const delay = Math.min(30_000, 1_000 * 2 ** (attempt - 1));
     if (e2eeRetryTimerRef.current !== undefined) clearTimeout(e2eeRetryTimerRef.current);
     e2eeRetryTimerRef.current = setTimeout(() => {
       e2eeRetryTimerRef.current = undefined;
+      // Retries belong to the open chat surface only; without one, navigation re-arms them.
+      if (!isChatSurfaceOpenRef.current) return;
       // The nonce bump re-fires the bootstrap through the effect below; a successful run or
       // a terminal state in the meantime makes that fire a deduped no-op.
       setE2eeRetryNonce((n) => n + 1);

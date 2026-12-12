@@ -103,11 +103,15 @@ describe("Chat bootstrap + inbox reliability structure", () => {
     expect(ensure).toContain("void refreshConversations().catch(() => {})");
   });
 
-  it("recovers transient bootstrap failures with bounded backoff retries", () => {
+  it("recovers transient bootstrap failures with backoff retries that never stop in an open chat", () => {
     expect(src).toContain("scheduleE2eeRetry");
     expect(src).toContain("e2eeRetryCountRef");
-    expect(src).toContain("Math.min(8_000, 1_000 * 2 ** (attempt - 1))");
-    expect(src).toContain("if (attempt > 4) return");
+    expect(src).toContain("Math.min(30_000, 1_000 * 2 ** (attempt - 1))");
+    // The strict gate renders nothing until the bootstrap resolves, so a hard attempt cap
+    // strands mobile users on the skeleton forever once a bad network moment outlasts it.
+    expect(src).not.toContain("if (attempt > 4) return");
+    // Retries belong to the open surface alone: leaving chat stops them, re-entering re-arms.
+    expect(src).toContain("isChatSurfaceOpenRef.current");
   });
 
   it("bounds the decryption checkpoint and the first-page pipeline so dedupe slots always free", () => {
