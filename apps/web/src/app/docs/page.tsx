@@ -46,22 +46,25 @@ const SIDEBAR_GROUPS = [
 
 const CONTRACTS = [
   {
-    name: "DotsPayEscrow",
+    name: "FazerPay Escrow (Single-Asset)",
+    identifierNote: "on-chain identifier: DotsPayEscrow",
     role: "Single-Asset Escrow",
     address: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4",
-    basescan: "https://basescan.org/address/0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4",
+    basescan: "https://basescan.org/address/0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4#code",
   },
   {
     name: "FazerMultiEscrow",
+    identifierNote: null,
     role: "Multi-Asset Escrow (USDC, Tokenized Stocks, ETH)",
     address: "0xB345EEb622aD2295a6fC5622b482c6ac5d84455F",
-    basescan: "https://basescan.org/address/0xB345EEb622aD2295a6fC5622b482c6ac5d84455F",
+    basescan: "https://basescan.org/address/0xB345EEb622aD2295a6fC5622b482c6ac5d84455F#code",
   },
   {
     name: "USDC (Base Mainnet)",
+    identifierNote: null,
     role: "Primary Settlement Stablecoin",
     address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-    basescan: "https://basescan.org/address/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    basescan: "https://basescan.org/address/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913#code",
   },
 ] as const;
 
@@ -283,8 +286,15 @@ export default function DocsPage() {
                       <tbody className="divide-y divide-border/70">
                         {CONTRACTS.map((contract) => (
                           <tr key={contract.address}>
-                            <td className="px-4 py-3.5 align-top font-semibold text-foreground whitespace-nowrap">
-                              {contract.name}
+                            <td className="px-4 py-3.5 align-top">
+                              <span className="block font-semibold text-foreground whitespace-nowrap">
+                                {contract.name}
+                              </span>
+                              {contract.identifierNote ? (
+                                <span className="mt-0.5 block font-mono text-[11.5px] text-muted-foreground">
+                                  ({contract.identifierNote})
+                                </span>
+                              ) : null}
                             </td>
                             <td className="px-4 py-3.5 align-top text-muted-foreground">
                               {contract.role}
