@@ -1,16 +1,8 @@
 {
   "crons": [
     {
-      "path": "/api/cron/bridge-mint",
-      "schedule": "0 4 * * *"
-    },
-    {
       "path": "/api/health",
       "schedule": "0 7 * * *"
-    },
-    {
-      "path": "/api/cron/gateway-sync",
-      "schedule": "0 5 * * *"
     },
     {
       "path": "/api/cron/payments",
