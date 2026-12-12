@@ -7,12 +7,17 @@ import { useChat } from "../chat-context";
 import { cn } from "@/lib/utils";
 
 export function DesktopChatLauncher() {
-  const { isOpen, openChat, conversations, totalUnreadCount } = useChat();
+  const { isOpen, openChat, conversations, totalUnreadCount, e2eeStatus } = useChat();
+
+  // Contact metadata (avatars, unread counts) belongs behind the same strict gate as the
+  // chat pages: while the E2EE bootstrap is unresolved or the key needs setup/unlock, the
+  // launcher stays a neutral entry point into the gated window and leaks nothing.
+  const isChatLocked = e2eeStatus !== "ready";
 
   if (isOpen) return null;
 
   // Take top 3 friend avatars for the overlapping display
-  const topFriends = conversations.slice(0, 3).map((c) => c.friend);
+  const topFriends = isChatLocked ? [] : conversations.slice(0, 3).map((c) => c.friend);
 
   return (
     <button
@@ -28,7 +33,7 @@ export function DesktopChatLauncher() {
       {/* Messages Icon with unread badge */}
       <div className="relative flex items-center justify-center">
         <MessageCircle className="size-5 text-foreground stroke-[2.2] transition-transform group-hover:scale-105" />
-        {totalUnreadCount > 0 ? (
+        {!isChatLocked && totalUnreadCount > 0 ? (
           <span className="absolute -top-1.5 -right-2 min-w-4 h-4 px-1 rounded-full bg-destructive text-white text-[9.5px] font-bold flex items-center justify-center shadow-xs">
             {totalUnreadCount > 9 ? "9+" : totalUnreadCount}
           </span>

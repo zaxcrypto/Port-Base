@@ -126,9 +126,13 @@ describe("Chat bootstrap + inbox reliability structure", () => {
   });
 
   it("skeleton gates strictly on an empty inbox, cached rows paint during any load", () => {
+    // The unlocked tree only exists once the bootstrap resolved ready, so the page-level
+    // skeleton condition keys off the conversation load alone - a bootstrap-phase loading
+    // comparison here would mean chat content mounted before the strict gate resolved.
     expect(pageView).toContain(
-      '(e2eeStatus === "loading" || isLoadingConversations) && conversations.length === 0',
+      "isLoadingConversations && conversations.length === 0",
     );
+    expect(pageView).not.toContain('(e2eeStatus === "loading" || isLoadingConversations)');
     expect(inboxList).toContain("isLoadingConversations && conversations.length === 0");
   });
 

@@ -15,7 +15,26 @@ describe("strict full chat gate", () => {
 
   it("covers both needs_unlock and needs_setup sessions", () => {
     expect(pageViewSrc).toContain(
-      'const isChatLocked = e2eeStatus === "needs_unlock" || e2eeStatus === "needs_setup"'
+      'const isChatLocked = e2eeStatus !== "ready"'
+    );
+  });
+
+  it("gates the unresolved bootstrap window too, not just confirmed locked states", () => {
+    // Regression: idle/loading used to mount the full interactive chat while the bootstrap
+    // was still resolving. A fresh account's silent key provisioning (crypto + POST) left a
+    // multi-second window where the user could browse the inbox, search, open a thread and
+    // even send - then the needs_setup wizard interrupted mid-send. The gate must cover
+    // every non-ready status so chat content only ever exists behind a confirmed ready key.
+    expect(pageViewSrc).not.toContain(
+      'isChatLocked = e2eeStatus === "needs_unlock" || e2eeStatus === "needs_setup"'
+    );
+  });
+
+  it("wizard never opens during unresolved states, only on confirmed needs_setup/needs_unlock", () => {
+    // Flashing the PIN wizard before the bootstrap resolves would interrogate ready users
+    // on every cold entry; it may only open once the status is definitively locked.
+    expect(pageViewSrc).toContain(
+      '!isPinWizardDismissed && (e2eeStatus === "needs_setup" || e2eeStatus === "needs_unlock")'
     );
   });
 
@@ -65,5 +84,33 @@ describe("strict full chat gate", () => {
   it("wrong PIN shows inline error and never leaves the wizard busy", () => {
     expect(wizardSrc).toContain('setError(res.error ?? "Operation failed.")');
     expect(wizardSrc).toContain("setBusy(false)");
+  });
+});
+
+describe("desktop popup chat surfaces share the strict gate", () => {
+  const windowSrc = readFileSync(join(__dirname, "components/desktop-chat-window.tsx"), "utf8");
+  const launcherSrc = readFileSync(join(__dirname, "components/desktop-chat-launcher.tsx"), "utf8");
+
+  it("desktop window gates every non-ready status behind skeleton plus wizard", () => {
+    // The floating desktop window is a separate tree from the chat page: without its own
+    // gate it would be a complete bypass of the PIN boundary the moment it is mounted.
+    expect(windowSrc).toContain('const isChatLocked = e2eeStatus !== "ready"');
+    expect(windowSrc).toContain("ChatE2eePinWizard");
+    const lockedIdx = windowSrc.indexOf("isChatLocked ? (");
+    expect(lockedIdx).toBeGreaterThan(-1);
+    const threadIdx = windowSrc.indexOf("<ChatActiveThread");
+    expect(threadIdx).toBeGreaterThan(lockedIdx);
+  });
+
+  it("desktop wizard opens only on confirmed locked states and closes the window on dismiss", () => {
+    expect(windowSrc).toContain('e2eeStatus === "needs_setup" || e2eeStatus === "needs_unlock"');
+    expect(windowSrc).toContain("onClose={closeChat}");
+  });
+
+  it("launcher and minimized bar leak zero contact metadata while locked", () => {
+    expect(launcherSrc).toContain('const isChatLocked = e2eeStatus !== "ready"');
+    expect(launcherSrc).toContain("isChatLocked ? [] : conversations.slice(0, 3)");
+    expect(launcherSrc).toContain("!isChatLocked && totalUnreadCount > 0");
+    expect(windowSrc).toContain('!isChatLocked && activeConversation ? activeConversation.friend.name : "Messages"');
   });
 });

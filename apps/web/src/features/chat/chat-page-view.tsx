@@ -623,10 +623,15 @@ export function ChatPageView({
     handleExitSelection();
   };
 
-  // Strict full chat gate: while the E2EE key is locked or missing, never mount the
-  // inbox, threads, composer, or any contact metadata - only a neutral skeleton
-  // sits behind the unlock wizard, and dismissing the wizard exits to Home.
-  const isChatLocked = e2eeStatus === "needs_unlock" || e2eeStatus === "needs_setup";
+  // Strict full chat gate: chat content may only exist once the E2EE key is confirmed
+  // present, unlocked and backed up ("ready"). idle/loading/unauthenticated are unresolved
+  // bootstrap states - mounting the inbox, search, threads or composer during them let a
+  // fresh account browse, compose and even send in the window before the bootstrap landed
+  // on needs_setup, so the PIN wizard interrupted mid-send instead of gating the entry.
+  // While locked, only a neutral skeleton sits behind the wizard, the wizard itself opens
+  // solely once the status resolves to needs_setup/needs_unlock, and dismissing it exits
+  // to Home.
+  const isChatLocked = e2eeStatus !== "ready";
   const router = useRouter();
 
   const e2eePinWizard = (
@@ -2039,8 +2044,9 @@ export function ChatPageView({
               ) : null}
               <div className="fazer-divide pb-28 xl:pb-6">
                 {/* Skeleton only when there is literally nothing to show, cached/loaded
-                    rows always paint while a refresh runs behind them. */}
-                {(e2eeStatus === "loading" || isLoadingConversations) && conversations.length === 0 ? (
+                    rows always paint while a refresh runs behind them. Only reachable in
+                    the unlocked tree, where the bootstrap has already resolved ready. */}
+                {isLoadingConversations && conversations.length === 0 ? (
                   <div className="p-4 space-y-4">
                     {[0, 1, 2, 3, 4].map((idx) => (
                       <div key={idx} className="flex items-center gap-3 animate-pulse">

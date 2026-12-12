@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { ChatE2eePinWizard } from "../chat-e2ee-pin-wizard";
 import { useChat } from "../chat-context";
 import { ChatInboxList } from "./chat-inbox-list";
 import { ChatActiveThread } from "./chat-active-thread";
@@ -16,7 +17,14 @@ export function DesktopChatWindow() {
     activeConversation,
     setActiveConversationId,
     totalUnreadCount,
+    e2eeStatus,
   } = useChat();
+
+  // Same strict gate as the chat page: chat content may only exist behind a confirmed
+  // ready E2EE key. While the bootstrap is unresolved or the key needs setup/unlock, the
+  // window mounts a neutral skeleton plus the PIN wizard - never inbox rows, threads,
+  // the composer, or any contact metadata. Dismissing the wizard closes the window.
+  const isChatLocked = e2eeStatus !== "ready";
 
   if (!isOpen) return null;
 
@@ -35,9 +43,9 @@ export function DesktopChatWindow() {
         <div className="flex items-center gap-2">
           <MessageCircle className="size-4.5 text-foreground stroke-[2.2]" />
           <span className="text-[13.5px] font-semibold text-foreground">
-            {activeConversation ? activeConversation.friend.name : "Messages"}
+            {!isChatLocked && activeConversation ? activeConversation.friend.name : "Messages"}
           </span>
-          {totalUnreadCount > 0 ? (
+          {!isChatLocked && totalUnreadCount > 0 ? (
             <span className="px-1.5 py-0.2 rounded-full bg-destructive text-white text-[10px] font-bold">
               {totalUnreadCount}
             </span>
@@ -57,7 +65,19 @@ export function DesktopChatWindow() {
         "overflow-hidden select-none animate-in fade-in zoom-in-95 duration-200"
       )}
     >
-      {activeConversation ? (
+      {isChatLocked ? (
+        <div className="flex-1 min-h-0 flex flex-col p-4 space-y-4" aria-hidden="true">
+          {[0, 1, 2, 3].map((idx) => (
+            <div key={idx} className="flex items-center gap-3 animate-pulse">
+              <div className="size-11 rounded-full bg-muted shrink-0" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3.5 w-28 rounded-full bg-muted" />
+                <div className="h-3 w-40 rounded-full bg-muted/70" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : activeConversation ? (
         <ChatActiveThread
           conversation={activeConversation}
           onBack={() => setActiveConversationId(null)}
@@ -71,6 +91,11 @@ export function DesktopChatWindow() {
           onMinimize={() => setIsMinimized(true)}
         />
       )}
+      <ChatE2eePinWizard
+        isOpen={isChatLocked && !isMinimized && (e2eeStatus === "needs_setup" || e2eeStatus === "needs_unlock")}
+        mode={e2eeStatus === "needs_unlock" ? "unlock" : "setup"}
+        onClose={closeChat}
+      />
     </div>
   );
 }
