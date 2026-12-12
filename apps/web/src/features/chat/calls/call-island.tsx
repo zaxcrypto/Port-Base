@@ -19,8 +19,9 @@ import {
 
 /**
  * One morphing island for every call state, incoming banner, compact pill, expanded card and the
- * ended flash. Always the same dark glass surface as the dynamic-island toasts (in both themes),
- * transform/opacity-only motion, and never a backdrop so the page stays usable.
+ * ended flash. The same frosted, theme-adaptive surface as the dynamic-island toasts: an inverted
+ * black pill on porcelain pages is banned, and the surface carries no drop shadow at all.
+ * Transform/opacity-only motion, and never a backdrop so the page stays usable.
  */
 
 /** One Apple-like spring morphs every geometry change, barely any overshoot. */
@@ -275,11 +276,11 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
           type="button"
           onClick={props.onCollapse}
           aria-label="Minimize call"
-          className="absolute top-3 right-3 size-7 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-white/70 transition-colors cursor-pointer"
+          className="absolute top-3 right-3 size-7 rounded-full bg-black/[0.06] hover:bg-black/[0.1] dark:bg-white/10 dark:hover:bg-white/15 flex items-center justify-center text-neutral-500 dark:text-white/70 transition-colors cursor-pointer"
         >
           <ChevronUp className="size-4" />
         </button>
-        <div className="relative size-16 rounded-full overflow-hidden border border-white/10">
+        <div className="relative size-16 rounded-full overflow-hidden border border-black/10 dark:border-white/10">
           {peerAvatar ? (
             <Image
               src={peerAvatar}
@@ -292,11 +293,11 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
           ) : null}
         </div>
         <div className="text-center min-w-0">
-          <p className="text-[16px] font-semibold truncate text-white/90">
+          <p className="text-[16px] font-semibold truncate text-neutral-900 dark:text-white/90">
             {peerName}
           </p>
           <p
-            className={`text-[12.5px] fazer-num ${props.reconnecting ? "text-[#30d158]" : "text-white/50"}`}
+            className={`text-[12.5px] fazer-num ${props.reconnecting ? "text-[#30d158]" : "text-neutral-500 dark:text-white/50"}`}
           >
             {statusLine}
           </p>
@@ -306,7 +307,7 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
             {[0, 1, 2].map((i) => (
               <span
                 key={i}
-                className={`size-1.5 rounded-full ${i < props.dots ? "bg-[#30d158]" : "bg-white/20"}`}
+                className={`size-1.5 rounded-full ${i < props.dots ? "bg-[#30d158]" : "bg-black/20 dark:bg-white/20"}`}
               />
             ))}
           </div>
@@ -336,7 +337,7 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
               type="button"
               onClick={props.onToggleMute}
               aria-label={props.muted ? "Unmute" : "Mute"}
-              className={`${sharedBtn} size-12 border ${props.muted ? "bg-white text-black border-transparent" : "bg-white/10 text-white border-white/15 hover:bg-white/15"}`}
+              className={`${sharedBtn} size-12 border ${props.muted ? "bg-theme-btn text-white border-transparent" : "bg-black/[0.06] text-neutral-800 border-black/[0.08] hover:bg-black/[0.1] dark:bg-white/10 dark:text-white dark:border-white/15 dark:hover:bg-white/15"}`}
             >
               {props.muted ? (
                 <MicOff className="size-5" />
@@ -349,7 +350,7 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
               onClick={props.onToggleSpeaker}
               aria-label={props.speakerOn ? "Speaker on" : "Speaker off"}
               aria-pressed={props.speakerOn}
-              className={`${sharedBtn} size-12 border ${props.speakerOn ? "bg-white text-black border-transparent" : "bg-white/10 text-white border-white/15 hover:bg-white/15"}`}
+              className={`${sharedBtn} size-12 border ${props.speakerOn ? "bg-theme-btn text-white border-transparent" : "bg-black/[0.06] text-neutral-800 border-black/[0.08] hover:bg-black/[0.1] dark:bg-white/10 dark:text-white dark:border-white/15 dark:hover:bg-white/15"}`}
             >
               {props.speakerOn ? <Volume2 className="size-5" /> : <Volume1 className="size-5" />}
             </button>
@@ -376,7 +377,7 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
           className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
           aria-label="Show incoming call"
         >
-          <span className="relative size-11 rounded-full overflow-hidden border border-white/10 shrink-0">
+          <span className="relative size-11 rounded-full overflow-hidden border border-black/10 dark:border-white/10 shrink-0">
             {peerAvatar ? (
               <Image
                 src={peerAvatar}
@@ -389,8 +390,8 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
             ) : null}
           </span>
           <span className="min-w-0">
-            <span className="block text-[11.5px] truncate text-white/50">Incoming call</span>
-            <span className="block text-[14.5px] font-semibold truncate text-white/90">
+            <span className="block text-[11.5px] truncate text-neutral-500 dark:text-white/50">Incoming call</span>
+            <span className="block text-[14.5px] font-semibold truncate text-neutral-900 dark:text-white/90">
               {props.peerHandle ?? peerName}
             </span>
           </span>
@@ -421,7 +422,7 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
       return (
         <>
           <PhoneOff className="size-[14px] shrink-0 ml-1.5 text-destructive" />
-          <span className="flex-1 min-w-0 text-[12.5px] font-medium fazer-num whitespace-nowrap truncate text-white/90">
+          <span className="flex-1 min-w-0 text-[12.5px] font-medium fazer-num whitespace-nowrap truncate text-neutral-900 dark:text-white/90">
             {outcomeText(o)}
           </span>
         </>
@@ -429,14 +430,14 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
     }
     return (
       <>
-        <span className="size-9 rounded-full bg-white/10 flex items-center justify-center shrink-0">
-          <Phone className="size-4 text-white/70" />
+        <span className="size-9 rounded-full bg-black/[0.06] dark:bg-white/10 flex items-center justify-center shrink-0">
+          <Phone className="size-4 text-neutral-500 dark:text-white/70" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[13.5px] font-medium truncate text-white/90">
+          <span className="block text-[13.5px] font-medium truncate text-neutral-900 dark:text-white/90">
             {outcomeText(o)}
           </span>
-          <span className="block text-[11px] text-white/50 truncate">
+          <span className="block text-[11px] text-neutral-500 dark:text-white/50 truncate">
             {o.peerName}
           </span>
         </span>
@@ -445,14 +446,14 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
             <button
               type="button"
               onClick={props.onCallAgain}
-              className="h-8 px-3.5 rounded-full bg-white text-black text-[12px] font-semibold active:scale-95 transition-transform cursor-pointer shrink-0"
+              className="h-8 px-3.5 rounded-full bg-theme-btn text-white text-[12px] font-semibold active:scale-95 transition-transform cursor-pointer shrink-0"
             >
               Call again
             </button>
             <button
               type="button"
               onClick={props.onDismissOutcome}
-              className="h-8 px-3.5 rounded-full bg-white/10 text-white text-[12px] font-medium hover:bg-white/15 active:scale-95 transition-transform cursor-pointer shrink-0"
+              className="h-8 px-3.5 rounded-full bg-black/[0.06] text-neutral-800 hover:bg-black/[0.1] dark:bg-white/10 dark:text-white dark:hover:bg-white/15 text-[12px] font-medium active:scale-95 transition-transform cursor-pointer shrink-0"
             >
               Close
             </button>
@@ -471,7 +472,7 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
           strokeWidth={0}
         />
       ) : (
-        <span className="relative size-6 rounded-full overflow-hidden border border-white/10 shrink-0">
+        <span className="relative size-6 rounded-full overflow-hidden border border-black/10 dark:border-white/10 shrink-0">
           {peerAvatar ? (
             <Image
               src={peerAvatar}
@@ -485,7 +486,7 @@ const IslandBody = memo(function IslandBody(props: IslandBodyProps) {
         </span>
       )}
       <span
-        className={`flex-1 min-w-0 text-[12.5px] font-medium fazer-num whitespace-nowrap truncate ${props.reconnecting ? "text-[#30d158]" : mode === "active" && props.showTimer ? "text-[#30d158] font-semibold text-[14px]" : "text-white/90"}`}
+        className={`flex-1 min-w-0 text-[12.5px] font-medium fazer-num whitespace-nowrap truncate ${props.reconnecting ? "text-[#30d158]" : mode === "active" && props.showTimer ? "text-[#30d158] font-semibold text-[14px]" : "text-neutral-900 dark:text-white/90"}`}
       >
         {statusLine}
       </span>
@@ -643,8 +644,8 @@ const IslandSurface = memo(function IslandSurface(props: IslandSurfaceProps) {
       }}
       className={[
         "pointer-events-auto relative overflow-hidden select-none",
-        "backdrop-blur-2xl backdrop-saturate-150 bg-[#0a0b0f]/75",
-        "border border-white/[0.08] text-white/90",
+        "backdrop-blur-2xl backdrop-saturate-[180%] bg-white/[0.86] dark:bg-[#121217]/75",
+        "border border-black/[0.08] dark:border-white/[0.14] text-neutral-900 dark:text-white/90",
         !expanded && mode !== "incoming" && mode !== "ended"
           ? "cursor-pointer"
           : "",

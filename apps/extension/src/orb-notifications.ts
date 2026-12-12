@@ -853,9 +853,8 @@ export const NOTIFY_PILL_STYLE = `
 .notify-action-decline:hover { background: #dc2626; transform: scale(1.08); }
 .notify-action-accept { background: #16a34a; color: #ffffff; }
 .notify-action-accept:hover { background: #15803d; transform: scale(1.08); }
-.notify-action-mute { display: none; background: rgba(255, 255, 255, 0.1); color: #f4f5f7; }
-.notify-action-mute:hover { background: rgba(255, 255, 255, 0.16); }
-.notify-action-mute[data-muted] { background: #ffffff; color: #111318; }
+.notify-action-mute { display: none; background: var(--fazer-surface-hover, rgba(13, 16, 23, 0.06)); color: var(--fazer-surface-ink, #0d1017); }
+.notify-action-mute[data-muted] { background: var(--fazer-accent, #315cff); color: #ffffff; }
 .notify-action-mute [data-icon="mic-off"] { display: none; }
 .notify-action-mute[data-muted] [data-icon="mic-off"] { display: block; }
 .notify-action-mute[data-muted] [data-icon="mic"] { display: none; }
@@ -866,7 +865,7 @@ export const NOTIFY_PILL_STYLE = `
 .notify-live-phone { flex: none; display: block; color: #30d158; }
 .notify-live-time {
   flex: none; font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
-  font-variant-numeric: tabular-nums; color: rgba(244, 245, 247, 0.72); letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums; color: var(--fazer-surface-muted, #5e6573); letter-spacing: 0.01em;
 }
 .notify-live-time[data-live] { color: #30d158; }
 .notify-live-dots { flex: none; display: none; align-items: flex-end; gap: 2px; height: 10px; margin-left: 1px; }
@@ -881,20 +880,20 @@ export const NOTIFY_PILL_STYLE = `
   0%, 100% { height: 4px; opacity: 0.55; }
   50% { height: 10px; opacity: 1; }
 }
-/* Live call mode: the orb pill morphs into Fazer's dark obsidian CallIsland look. */
+/* Live call mode: the pill keeps the same theme surface as every other orb element. It was
+   a hardcoded obsidian slab with a heavy drop shadow before, an inverted black pill floating
+   over light pages, which the design system bans and the product owner rejected outright. */
 .notify-pill[data-mode="live-call"] {
-  border-radius: 999px; background: #111318;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.55), 0 2px 8px -2px rgb(0 0 0 / 0.3);
-  color: #f4f5f7;
+  border-radius: 999px; background: var(--fazer-surface-card, #ffffff);
+  border: 1px solid var(--fazer-surface-edge, rgba(13, 16, 23, 0.12));
+  box-shadow: none;
+  color: var(--fazer-surface-ink, #0d1017);
   transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), border-radius 220ms cubic-bezier(0.16, 1, 0.3, 1), background-color 220ms ease;
 }
-.notify-pill[data-mode="live-call"] .notify-label { color: #f4f5f7; }
 .notify-pill[data-mode="live-call"] .notify-caption,
 .notify-pill[data-mode="live-call"] .notify-subline { display: none; }
 .notify-pill[data-mode="live-call"] .notify-live-status { display: flex; }
 .notify-pill[data-mode="live-call"][data-connected] .notify-live-dots { display: flex; }
-.notify-pill[data-mode="live-call"] .notify-avatar { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
 .notify-pill[data-mode="live-call"] .notify-action-accept { display: none; }
 .notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-action-accept { display: grid; }
 .notify-pill[data-mode="live-call"][data-connected] .notify-action-mute { display: grid; }
@@ -942,7 +941,7 @@ export interface OrbNotificationPillDom {
   muteButton: HTMLButtonElement;
   liveTime: HTMLElement;
   render: (presentation: OrbPillPresentation, rawSummary: string) => void;
-  /** Morphs the pill into the dark obsidian live-call look; render on every timer tick. */
+  /** Morphs the pill into the live-call look on the shared theme surface; render on every timer tick. */
   renderCall: (state: CallIslandState, nowMs: number) => void;
   /** Leaves live-call mode, restoring normal notification rendering. */
   clearCall: () => void;

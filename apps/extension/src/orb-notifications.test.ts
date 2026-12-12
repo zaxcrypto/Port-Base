@@ -2007,7 +2007,7 @@ test("orb pill morphs into live-call mode with handle, live timer, mute and soli
     muted: false,
   };
 
-  // Active call at 00:14: the same pill element morphs into the dark obsidian live-call look.
+  // Active call at 00:14: the same pill element morphs into the live-call look.
   dom.renderCall(live, 100_000);
   assert.equal(dom.pill.dataset.mode, "live-call");
   assert.equal(dom.pill.dataset.phase, "active");
@@ -2070,9 +2070,12 @@ test("orb pill morphs into live-call mode with handle, live timer, mute and soli
   assert.equal(dom.pill.dataset.phase, undefined);
   assert.equal(dom.declineButton.getAttribute("aria-label"), "Decline call");
 
-  // Dark obsidian CallIsland look: 999px radius, #111318, tabular timer, solid red end.
+  // Live-call look: 999px radius, theme surface (never the banned inverted obsidian slab),
+  // zero drop shadow, tabular timer, solid red end.
   assert.ok(NOTIFY_PILL_STYLE.includes('.notify-pill[data-mode="live-call"]'));
-  assert.ok(NOTIFY_PILL_STYLE.includes("background: #111318"));
+  assert.ok(!NOTIFY_PILL_STYLE.includes("#111318"), "the orb pill must never hardcode the obsidian slab again");
+  assert.ok(!NOTIFY_PILL_STYLE.includes("#f4f5f7"), "live-call copy must follow the theme ink, never a white alpha");
+  assert.ok(NOTIFY_PILL_STYLE.includes("box-shadow: none"));
   assert.ok(NOTIFY_PILL_STYLE.includes("border-radius: 999px"));
   assert.ok(NOTIFY_PILL_STYLE.includes("font-variant-numeric: tabular-nums"));
   assert.ok(NOTIFY_PILL_STYLE.includes(".notify-action-mute"));
