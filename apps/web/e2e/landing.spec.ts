@@ -47,10 +47,12 @@ for (const viewport of [
       expect(requests.prefetches).toEqual([]);
     });
 
-    test("the hero phone runs live Fazer UI: tabs, views, and a payment receipt in place", async ({ page }) => {
+    test("the interactive phone demo runs live Fazer UI: tabs, views, and a payment receipt in place", async ({ page }) => {
       await page.goto("/");
-      const phone = page.getByTestId("iphone-mockup-wallet");
-      await phone.scrollIntoViewIfNeeded();
+      await page.locator("#surfaces").scrollIntoViewIfNeeded();
+      await page.getByTestId("surface-telegram").click();
+      const phone = page.getByTestId("iphone-mockup-tma");
+      await expect(phone).toBeVisible();
 
       await phone.getByTestId("demo-tab-activity").click();
       await expect(phone.getByTestId("demo-activity-list")).toBeVisible();

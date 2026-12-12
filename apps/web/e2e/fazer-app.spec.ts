@@ -13,9 +13,9 @@ test.describe("Fazer Super App core flows", () => {
     await expect(main.getByRole("button", { name: "Send" })).toBeVisible();
     await expect(main.getByRole("button", { name: "Claim" })).toBeVisible();
     await expect(main.getByRole("button", { name: "Receive" })).toBeVisible();
-    await expect(main.getByRole("button", { name: "Tokens" })).toBeVisible();
-    await expect(main.getByRole("button", { name: "DeFi" })).toBeVisible();
-    await expect(main.getByRole("button", { name: "Activity" })).toBeVisible();
+    await expect(main.getByRole("tab", { name: "Tokens" })).toBeVisible();
+    await expect(main.getByRole("tab", { name: "DeFi" })).toBeVisible();
+    await expect(main.getByRole("tab", { name: "Activity" })).toBeVisible();
   });
 
   test("send wizard shows Fazer User, Social Profile, and Crypto Wallet modes @phone", async ({ page }) => {
@@ -32,21 +32,21 @@ test.describe("Fazer Super App core flows", () => {
   test("vaults renders tabs, search bar, and vault cards @phone", async ({ page }) => {
     await page.goto("/vaults");
     const main = page.getByRole("main");
-    await expect(main.getByRole("button", { name: "Vaults" })).toBeVisible();
-    await expect(main.getByRole("button", { name: /Positions/ })).toBeVisible();
-    await expect(main.getByRole("button", { name: /Rewards/ })).toBeVisible();
-    await expect(main.getByRole("button", { name: "Portfolio" })).toBeVisible();
+    await expect(main.getByRole("tab", { name: "Vaults" })).toBeVisible();
+    await expect(main.getByRole("tab", { name: /Positions/ })).toBeVisible();
+    await expect(main.getByRole("tab", { name: /Rewards/ })).toBeVisible();
+    await expect(main.getByRole("tab", { name: "Portfolio" })).toBeVisible();
     await expect(main.getByPlaceholder("Filter vaults by name or curator...")).toBeVisible();
   });
 
   test("bridge renders CCTP V2 Fast Transfer interface", async ({ page }) => {
     await page.goto("/bridge");
-    await expect(page.getByRole("heading", { name: /Bridge/i }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Swap chains" })).toBeVisible();
   });
 
   test("gateway renders unified USDC balance interface", async ({ page }) => {
     await page.goto("/gateway");
-    await expect(page.getByRole("heading", { name: /Gateway/i }).first()).toBeVisible();
+    await expect(page.getByText("Your Gateway Balance").first()).toBeVisible();
   });
 
   test("settings renders personalization, security, accounts, and wallet groups", async ({ page }) => {
@@ -58,6 +58,6 @@ test.describe("Fazer Super App core flows", () => {
 
   test("terms page renders cleanly", async ({ page }) => {
     await page.goto("/terms");
-    await expect(page.getByText("Before anything else", { exact: false })).toBeVisible();
+    await expect(page.getByText("Fazer is software", { exact: false }).first()).toBeVisible();
   });
 });

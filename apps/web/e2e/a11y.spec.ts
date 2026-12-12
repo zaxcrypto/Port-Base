@@ -9,10 +9,10 @@ const pages: { name: string; path: string; ready: string; setup?: (page: Page) =
   { name: "wallet", path: "/wallet", ready: "Tokens", setup: signedIn },
   { name: "send", path: "/send", ready: "Fazer User", setup: signedIn },
   { name: "vaults", path: "/vaults", ready: "Vaults", setup: signedIn },
-  { name: "bridge", path: "/bridge", ready: "Bridge", setup: signedIn },
-  { name: "gateway", path: "/gateway", ready: "Gateway", setup: signedIn },
+  { name: "bridge", path: "/bridge", ready: "Select chain", setup: signedIn },
+  { name: "gateway", path: "/gateway", ready: "Your Gateway Balance", setup: signedIn },
   { name: "settings", path: "/settings", ready: "Personalization", setup: signedIn },
-  { name: "terms", path: "/terms", ready: "Before anything else" },
+  { name: "terms", path: "/terms", ready: "Fazer is software" },
 ];
 
 for (const theme of ["light", "dark"] as const) {
