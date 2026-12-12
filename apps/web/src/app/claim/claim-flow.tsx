@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, ArrowUpRight, BadgeCheck, Check, ChevronDown, ChevronRight, ChevronUp, EyeOff, Lock, RotateCw, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowUpRight, BadgeCheck, Check, ChevronDown, ChevronRight, ChevronUp, EyeOff, Lock, LockOpen, RotateCw, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
@@ -2201,56 +2201,61 @@ export function ClaimInbox({
                   {/* Password Input (if password protected) */}
                   {p.requiresPassword && (
                     <div className="surface rounded-[22px] border border-border/80 p-4 space-y-2">
-                      {unlockedPayments.has(p.id) && passwordExpireSeconds[p.id] ? (
-                        <div className="flex items-center justify-end">
-                          <span className="text-[11px] font-semibold text-success fazer-num animate-pulse">
-                            Unlocked ({passwordExpireSeconds[p.id]}s left)
-                          </span>
-                        </div>
-                      ) : null}
                       <div className="flex gap-2">
-                        <input
-                          id={`drawer-pwd-${p.id}`}
-                          type="password"
-                          aria-label="Enter claim password"
-                          placeholder="Enter password (e.g. 12345678)"
-                          value={passwords[p.id] || ""}
-                          onChange={(e) => {
-                            setPasswords((prev) => ({
-                              ...prev,
-                              [p.id]: e.target.value,
-                            }));
-                            if (passwordErrors[p.id]) {
-                              setPasswordErrors((prev) => ({ ...prev, [p.id]: "" }));
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              handleVerifyPassword(p.id);
-                            }
-                          }}
-                          className={cn(
-                            "flex-1 px-4 py-3.5 rounded-xl bg-card border text-[15px] text-foreground placeholder:text-muted-foreground/60 focus:outline-none transition-colors",
-                            passwordErrors[p.id]
-                              ? "border-destructive focus:ring-1 focus:ring-destructive"
-                              : "border-border focus:ring-1 focus:ring-primary"
-                          )}
-                        />
+                        <div className="relative flex-1 min-w-0">
+                          <input
+                            id={`drawer-pwd-${p.id}`}
+                            type="password"
+                            aria-label="Enter claim password"
+                            placeholder="Enter password (e.g. 12345678)"
+                            value={passwords[p.id] || ""}
+                            onChange={(e) => {
+                              setPasswords((prev) => ({
+                                ...prev,
+                                [p.id]: e.target.value,
+                              }));
+                              if (passwordErrors[p.id]) {
+                                setPasswordErrors((prev) => ({ ...prev, [p.id]: "" }));
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                handleVerifyPassword(p.id);
+                              }
+                            }}
+                            className={cn(
+                              "w-full px-4 py-3.5 rounded-xl bg-card border text-[15px] text-foreground placeholder:text-muted-foreground/60 focus:outline-none transition-colors",
+                              // The countdown sits inside the field's right edge once unlocked;
+                              // the padding reserves its room so long passwords never overlap it.
+                              unlockedPayments.has(p.id) && passwordExpireSeconds[p.id] ? "pr-[4.75rem]" : "",
+                              passwordErrors[p.id]
+                                ? "border-destructive focus:ring-1 focus:ring-destructive"
+                                : "border-border focus:ring-1 focus:ring-primary"
+                            )}
+                          />
+                          {unlockedPayments.has(p.id) && passwordExpireSeconds[p.id] ? (
+                            <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center gap-1 text-[11px] font-semibold text-success fazer-num">
+                              <LockOpen className="size-3" />
+                              {passwordExpireSeconds[p.id]}s
+                            </span>
+                          ) : null}
+                        </div>
                         <button
                           type="button"
                           disabled={verifyingPasswordId === p.id || !passwords[p.id]}
                           onClick={() => handleVerifyPassword(p.id)}
                           className={cn(
-                            "rounded-xl px-4 text-[12.5px] font-semibold transition-all shrink-0 cursor-pointer shadow-xs",
+                            "transition-all shrink-0 cursor-pointer",
                             unlockedPayments.has(p.id)
-                              ? "bg-success text-white cursor-default"
-                              : "bg-white text-neutral-900 border border-black/10 shadow-[0_2px_8px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] hover:bg-neutral-50 dark:bg-[#12151c] dark:text-white dark:border-white/15 dark:shadow-[0_2px_8px_rgba(0,0,0,0.4)] dark:hover:bg-[#1a1e27] active:scale-[0.98]"
+                              ? "self-stretch aspect-square rounded-full bg-success/10 border border-success/20 text-success grid place-items-center cursor-default"
+                              : "rounded-xl px-4 text-[12.5px] font-semibold shadow-xs bg-white text-neutral-900 border border-black/10 shadow-[0_2px_8px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] hover:bg-neutral-50 dark:bg-[#12151c] dark:text-white dark:border-white/15 dark:shadow-[0_2px_8px_rgba(0,0,0,0.4)] dark:hover:bg-[#1a1e27] active:scale-[0.98]"
                           )}
+                          aria-label={unlockedPayments.has(p.id) ? "Password confirmed" : "Confirm password"}
                         >
                           {verifyingPasswordId === p.id
                             ? "Checking..."
                             : unlockedPayments.has(p.id)
-                              ? "Confirmed ✓"
+                              ? <Check className="size-5" strokeWidth={2.5} />
                               : "Confirm"}
                         </button>
                       </div>
