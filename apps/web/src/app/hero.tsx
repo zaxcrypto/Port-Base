@@ -93,9 +93,35 @@ export function Hero() {
         <div className="mx-auto max-w-2xl text-center">
           <motion.p
             {...enter(0)}
-            className="font-mono text-[10.5px] font-medium uppercase tracking-[0.16em] text-primary"
+            className="inline-flex h-5 items-center justify-center font-mono text-[10.5px] font-medium uppercase tracking-[0.16em] text-primary"
           >
-            {"{ The social wallet on Base }"}
+            <span aria-hidden="true">{"{"}</span>
+            <motion.span
+              animate={
+                reduce
+                  ? undefined
+                  : {
+                      maxWidth: ["32ch", "32ch", "0ch", "0ch", "32ch"],
+                      opacity: [1, 1, 0, 0, 1],
+                      paddingLeft: ["0.55em", "0.55em", "0em", "0em", "0.55em"],
+                      paddingRight: ["0.55em", "0.55em", "0em", "0em", "0.55em"],
+                    }
+              }
+              transition={
+                reduce
+                  ? undefined
+                  : {
+                      duration: 7.2,
+                      times: [0, 0.52, 0.68, 0.78, 0.94],
+                      repeat: Infinity,
+                      ease: [0.65, 0, 0.35, 1],
+                    }
+              }
+              className="inline-block overflow-hidden whitespace-nowrap px-[0.55em]"
+            >
+              The onchain social payment app
+            </motion.span>
+            <span aria-hidden="true">{"}"}</span>
           </motion.p>
 
           <motion.h1
