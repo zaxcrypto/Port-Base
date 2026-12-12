@@ -243,4 +243,35 @@ describeDb("escrow indexer and reconciliation", () => {
     const mismatch = await reconcileEscrow(t.db, c, opts);
     expect(mismatch.assets.find((a) => a.token === NFLX)?.ok).toBe(false);
   });
+
+  it("one unreadable token never blinds the sweep: USDC still reconciles and alerts", async () => {
+    const usdc = usdcAddressForMode("mainnet").toLowerCase() as Address;
+    // A payment row carrying a token contract that does not exist on this chain (for example a
+    // foreign-chain address written by a bug or a migration) reverts its balanceOf read.
+    const PHANTOM = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" as Address;
+    await escrowPayment({ tokenAddress: usdc, tokenSymbol: "USDC", tokenDecimals: 6, amountUnits: 25_000_000n });
+    await escrowPayment({ tokenAddress: PHANTOM, tokenSymbol: "WSTK", tokenDecimals: 8, amountUnits: 100_000_000n });
+
+    const c: EscrowChain = {
+      latestBlock: async () => 1n,
+      logs: async () => [],
+      escrowBalance: async () => 25_000_000n,
+      escrowAssetBalance: async (token) => {
+        if (token.toLowerCase() === PHANTOM) {
+          throw new Error('The contract function "balanceOf" returned no data ("0x").');
+        }
+        return 25_000_000n;
+      },
+      heldTotal: async () => null,
+    };
+
+    // Before the fix this threw and the entire reconciliation phase reported dead, USDC included.
+    const r = await reconcileEscrow(t.db, c, opts);
+    const phantom = r.assets.find((a) => a.token === PHANTOM);
+    expect(phantom?.ok).toBe(false);
+    expect(phantom?.error).toContain("balanceOf");
+    expect(phantom?.held).toBe(100_000_000n);
+    // The USDC bucket is unaffected: its own check still ran and still passes.
+    expect(r.balance).toMatchObject({ ok: true, held: 25_000_000n });
+  });
 });

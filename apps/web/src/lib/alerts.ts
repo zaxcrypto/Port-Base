@@ -15,7 +15,7 @@ export interface Alert {
   text: string;
 }
 
-export function alertsFromReport(report: { stuck: string[]; reconciliation?: Pick<Reconciliation, "orphanDeposits" | "balance"> }): Alert[] {
+export function alertsFromReport(report: { stuck: string[]; reconciliation?: Pick<Reconciliation, "orphanDeposits" | "balance"> & { assets?: Reconciliation["assets"] } }): Alert[] {
   const alerts: Alert[] = [];
   if (report.stuck.length > 0) {
     alerts.push({ key: "stuck-payments", text: `${report.stuck.length} payment(s) pending for over 10 minutes: ${report.stuck.join(", ")}` });
@@ -27,6 +27,28 @@ export function alertsFromReport(report: { stuck: string[]; reconciliation?: Pic
   if (reconciliation && !reconciliation.balance.ok) {
     const b = reconciliation.balance;
     alerts.push({ key: "escrow-balance", text: `escrow holds ${b.onChain} units; the database expects ${b.held} to ${b.held + b.pending}` });
+  }
+  // The USDC check above has its own alert; every other asset with money at stake gets one too, so
+  // a broken or drifting non-USDC bucket (stocks, native ETH) never hides in the pass report. Rows
+  // with nothing held or pending stay report-only: there is nothing at stake to wake anyone for.
+  for (const asset of reconciliation?.assets ?? []) {
+    if (asset.ok || asset.held + asset.pending === 0n) continue;
+    // The USDC asset is what the escrow-balance alert above already reports, exactly; skip it here.
+    if (
+      reconciliation?.balance &&
+      asset.onChain === reconciliation.balance.onChain &&
+      asset.held === reconciliation.balance.held &&
+      asset.pending === reconciliation.balance.pending
+    ) {
+      continue;
+    }
+    const key = `escrow-asset-${asset.token.toLowerCase()}`;
+    alerts.push({
+      key,
+      text: asset.error
+        ? `escrow asset ${asset.token} cannot be read on-chain (${asset.error.slice(0, 120)}); the database expects ${asset.held} held + ${asset.pending} pending`
+        : `escrow asset ${asset.token} holds ${asset.onChain} units on-chain; the database expects ${asset.held} to ${asset.held + asset.pending}`,
+    });
   }
   return alerts;
 }

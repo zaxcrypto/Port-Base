@@ -201,8 +201,8 @@ export interface Reconciliation {
   orphanDeposits: bigint[];
   /** The USDC check, kept exactly as before: the escrow must hold at least what held USDC payments total, and at most that plus pending ones. */
   balance: { ok: boolean; onChain: bigint; held: bigint; pending: bigint };
-  /** One check per asset the escrow holds (USDC included). `heldTotal` is the contract's own accounting on the multi-asset escrow, null on the legacy one. */
-  assets: Array<{ token: Address; ok: boolean; onChain: bigint; heldTotal: bigint | null; held: bigint; pending: bigint }>;
+  /** One check per asset the escrow holds (USDC included). `heldTotal` is the contract's own accounting on the multi-asset escrow, null on the legacy one. `error` is set when the token could not be read on-chain at all. */
+  assets: Array<{ token: Address; ok: boolean; onChain: bigint; heldTotal: bigint | null; held: bigint; pending: bigint; error?: string }>;
 }
 
 /** Checks the current escrow against the payments whose deposits are in it, asset by asset. */
@@ -248,12 +248,31 @@ export async function reconcileEscrow(db: Database, chain: EscrowChain, escrows:
 
   const assets: Reconciliation["assets"] = [];
   for (const [token, t] of tokens) {
-    const onChain = chain.escrowAssetBalance
-      ? await chain.escrowAssetBalance(token)
-      : token === usdc
-        ? await chain.escrowBalance()
-        : 0n;
-    const heldTotal = chain.heldTotal ? await chain.heldTotal(token) : null;
+    let onChain: bigint;
+    let heldTotal: bigint | null;
+    try {
+      onChain = chain.escrowAssetBalance
+        ? await chain.escrowAssetBalance(token)
+        : token === usdc
+          ? await chain.escrowBalance()
+          : 0n;
+      heldTotal = chain.heldTotal ? await chain.heldTotal(token) : null;
+    } catch (error) {
+      // A token contract that does not exist on this chain reverts its balanceOf. One unreadable
+      // asset must not blind the whole sweep: the asset reports broken here while every other
+      // asset, USDC included, still reconciles and alerts. Zero-stake rows stay quiet in alerts
+      // but the failure stays visible in the pass report.
+      assets.push({
+        token,
+        ok: false,
+        onChain: 0n,
+        heldTotal: null,
+        held: t.held,
+        pending: t.pending,
+        error: error instanceof Error ? error.message.slice(0, 300) : String(error),
+      });
+      continue;
+    }
     const withinBounds = onChain >= t.held && onChain <= t.held + t.pending;
     // Where the contract keeps per-asset accounting it must agree with the held rows exactly.
     const ok = withinBounds && (heldTotal === null || heldTotal === t.held);

@@ -162,10 +162,14 @@ async function handleGet(request: Request) {
     }
     for (const a of r.assets ?? []) {
       if (a.token === usdcAddressForMode(mode as NetworkMode).toLowerCase()) continue;
-      if (!a.ok) {
+      // Rows with nothing held or pending have nothing at stake: the failure stays in the pass
+      // report for a person to read, but nobody needs waking up over an empty bucket.
+      if (!a.ok && a.held + a.pending > 0n) {
         alertList.push({
           key: `escrow-asset:${mode}:${a.token}`,
-          text: `${mode} escrow holds ${a.onChain} units of ${a.token}${a.heldTotal !== null ? ` (contract heldTotal ${a.heldTotal})` : ""}; the database expects ${a.held} to ${a.held + a.pending}`,
+          text: a.error
+            ? `${mode} escrow asset ${a.token} cannot be read on-chain (${a.error.slice(0, 120)}); the database expects ${a.held} held + ${a.pending} pending`
+            : `${mode} escrow holds ${a.onChain} units of ${a.token}${a.heldTotal !== null ? ` (contract heldTotal ${a.heldTotal})` : ""}; the database expects ${a.held} to ${a.held + a.pending}`,
         });
       }
     }

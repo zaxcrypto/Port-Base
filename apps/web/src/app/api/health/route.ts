@@ -5,8 +5,8 @@ import { chain } from "@/lib/chain";
 import { mockMode } from "@/lib/api/mocks";
 
 /**
- * Liveness + pooler warm. Vercel Cron hits this every 5 minutes (see vercel.json) so the
- * Supabase transaction pooler never goes cold enough for a user's first real query to die
+ * Liveness + pooler warm. The scheduler that hits this (see vercel.json) keeps the
+ * Supabase transaction pooler from going cold enough for a user's first real query to die
  * mid-handler, the `select 1` is the whole point, not the response.
  */
 export async function GET() {
