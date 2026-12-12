@@ -94,7 +94,11 @@ describe("landing demo documents are sealed static previews", () => {
     expect(bridge).toContain("setTxStateRaw(landingDemo ? null : loadScopedBridgeState");
     expect(telegram).toContain("if (!state.isTma || landingDemo || tried.current) return;");
     expect(liveWallet).toContain("!isLandingDemoPath(pathname ?? \"\")");
-    expect(providers).toContain("if (isLandingDemoPath(pathname ?? \"\")) return null;");
+    // The demo seal lives in the shared banner helper now: framed demo documents and the
+    // onboarding wizard never see the prompt, and providers routes through that helper.
+    const bannerPaths = readFileSync(join(SRC, "lib", "push-banner-paths.ts"), "utf8");
+    expect(providers).toContain("if (!pushBannerAllowedOn(pathname ?? \"\")) return null;");
+    expect(bannerPaths).toContain("if (isLandingDemoPath(pathname)) return false;");
   });
 });
 
