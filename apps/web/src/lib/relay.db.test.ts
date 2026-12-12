@@ -29,11 +29,18 @@ describeDb("relayer and refund keeper", () => {
 
   let n = 9000;
   let depositId = 500n;
-  async function held(over: Partial<typeof payments.$inferInsert> = {}, now = new Date()) {
+  async function held(over: Partial<typeof payments.$inferInsert> = {}, now = new Date(), withOtherWallet = false) {
     const sender = randomUUID();
     await t.db.insert(users).values({ id: sender, name: "S", email: `${sender}@example.com` });
+    const walletMode = over.networkMode === "testnet" ? "testnet" : "mainnet";
+    let otherAddress: Address | undefined;
+    if (withOtherWallet) {
+      const otherMode = walletMode === "mainnet" ? "testnet" : "mainnet";
+      otherAddress = `0x${(n++).toString(16).padStart(40, "0")}` as Address;
+      await t.db.insert(wallets).values({ userId: sender, networkMode: otherMode, circleWalletId: randomUUID(), circleIdempotencyKey: randomUUID(), address: otherAddress, blockchain: otherMode === "testnet" ? "ARC-TESTNET" : "ARC" });
+    }
     const senderAddress = `0x${(n++).toString(16).padStart(40, "0")}` as Address;
-    await t.db.insert(wallets).values({ userId: sender, circleWalletId: randomUUID(), circleIdempotencyKey: randomUUID(), address: senderAddress });
+    await t.db.insert(wallets).values({ userId: sender, networkMode: walletMode, circleWalletId: randomUUID(), circleIdempotencyKey: randomUUID(), address: senderAddress, blockchain: walletMode === "testnet" ? "ARC-TESTNET" : "ARC" });
     const xUserId = String(n++);
     const salt = `0x${randomUUID().replaceAll("-", "").padEnd(64, "0")}` as Hex;
     const [row] = await t.db
@@ -58,7 +65,7 @@ describeDb("relayer and refund keeper", () => {
         ...over,
       })
       .returning();
-    return { row, xUserId, senderAddress };
+    return { row, xUserId, senderAddress, otherAddress };
   }
 
   async function claimed(now = new Date()) {
@@ -298,24 +305,16 @@ describeDb("relayer and refund keeper", () => {
   });
 
   it("matches a refund's sender to the wallet on the payment's own network", async () => {
-    const { row, senderAddress } = await held({ expiresAt: new Date(Date.now() - 2 * 60 * 1000) });
-    // The same user also holds a testnet wallet at a different address.
-    const testnetAddress = `0x${(n++).toString(16).padStart(40, "0")}` as Address;
-    await t.db.insert(wallets).values({
-      userId: row.senderUserId!,
-      networkMode: "testnet",
-      circleWalletId: randomUUID(),
-      circleIdempotencyKey: randomUUID(),
-      address: testnetAddress,
-      blockchain: "ARC-TESTNET",
-    });
-    await submitRefunds(t.db, rail().r, ESCROWS);
+    for (const mode of ["mainnet", "testnet"] as const) {
+      const { row, senderAddress, otherAddress } = await held({ networkMode: mode, expiresAt: new Date(Date.now() - 2 * 60 * 1000) }, new Date(), true);
+      await submitRefunds(t.db, rail().r, ESCROWS);
 
-    // A Refunded event paying the testnet wallet is not this mainnet payment's refund.
-    await syncRelays(t.db, tracking("COMPLETE", [refundedLog(row.escrowDepositId!, testnetAddress)]), "mainnet");
-    expect(await reload(row.id)).toMatchObject({ status: "held" });
+      // A Refunded event paying the other network's wallet is not this payment's refund.
+      await syncRelays(t.db, tracking("COMPLETE", [refundedLog(row.escrowDepositId!, otherAddress!)]), mode);
+      expect(await reload(row.id)).toMatchObject({ status: "held" });
 
-    await syncRelays(t.db, tracking("COMPLETE", [refundedLog(row.escrowDepositId!, senderAddress)]), "mainnet");
-    expect(await reload(row.id)).toMatchObject({ status: "refunded", refundTxHash: HASH });
+      await syncRelays(t.db, tracking("COMPLETE", [refundedLog(row.escrowDepositId!, senderAddress)]), mode);
+      expect(await reload(row.id)).toMatchObject({ status: "refunded", refundTxHash: HASH });
+    }
   });
 });
