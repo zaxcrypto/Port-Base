@@ -101,7 +101,7 @@ export function Hero() {
                 reduce
                   ? undefined
                   : {
-                      maxWidth: ["32ch", "32ch", "0ch", "0ch", "32ch"],
+                      maxWidth: ["360px", "360px", "0px", "0px", "360px"],
                       opacity: [1, 1, 0, 0, 1],
                       paddingLeft: ["0.55em", "0.55em", "0em", "0em", "0.55em"],
                       paddingRight: ["0.55em", "0.55em", "0em", "0em", "0.55em"],
