@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Bottom drop shadow -->
+  <ellipse cx="20" cy="56" rx="14" ry="4" fill="#000000" opacity="0.9" />
+  
+  <!-- 3D Pink Rim / Edge on top-left -->
+  <circle cx="27" cy="27" r="23" fill="#E6007A" stroke="#000000" stroke-width="3" />
+  
+  <!-- White coin face shifted down-right -->
+  <circle cx="34" cy="31" r="22" fill="#FFFFFF" stroke="#000000" stroke-width="3.5" />
+
+  <!-- Bold WETH typography -->
+  <text
+    x="34"
+    y="36"
+    font-family="system-ui, -apple-system, sans-serif"
+    font-weight="900"
+    font-size="12"
+    fill="#000000"
+    text-anchor="middle"
+    letter-spacing="-0.5"
+  >WETH</text>
+</svg>

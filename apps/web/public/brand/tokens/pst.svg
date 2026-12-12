@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="pst-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="48%" stop-color="#C084FC"/>
+      <stop offset="75%" stop-color="#F43F5E"/>
+      <stop offset="100%" stop-color="#FF5252"/>
+    </linearGradient>
+  </defs>
+  <!-- Black Circle Background -->
+  <circle cx="32" cy="32" r="31" fill="#0A0A0C"/>
+
+  <!-- Stylized Geometric P -->
+  <path
+    d="M 17 12 h 20 c 8.5 0 14 5.5 14 13.5 s -5.5 13.5 -14 13.5 h -9 v 16 h -11 Z m 11 8 v 11 h 8.5 c 3.5 0 6 -2.2 6 -5.5 s -2.5 -5.5 -6 -5.5 Z"
+    fill="url(#pst-grad)"
+  />
+</svg>
+

@@ -1,0 +1,62 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+export type GasRouteValue = "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH" | "INSUFFICIENT_GAS";
+
+export interface GasPreflightSnapshot {
+  key: string;
+  route: GasRouteValue;
+  canExecute: boolean;
+  message: string | null;
+  displayFee: string | null;
+}
+
+/**
+ * Shared deterministic gas pre-flight hook: posts to /api/gas/preflight while `active` and keys
+ * the result by actionType:token:amount so a stale answer can never flash into a changed review
+ * (the React Compiler safe keyed pattern). Returns null until the live answer for the exact
+ * current key arrives - callers must treat null as "still checking" and keep confirm disabled.
+ */
+export function useGasPreflight(
+  actionType: "swap" | "send" | "vault",
+  spentToken: string,
+  amount: string,
+  active: boolean,
+  refreshKey = 0,
+): GasPreflightSnapshot | null {
+  const key = active && amount && Number(amount) > 0 ? `${actionType}:${spentToken}:${amount}` : null;
+  const [state, setState] = useState<GasPreflightSnapshot | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    void fetch("/api/gas/preflight", {
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      signal: controller.signal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ actionType, spentToken, amount }),
+    })
+      .then(async (res) => {
+        if (!res.ok || controller.signal.aborted) return;
+        const body = (await res.json().catch(() => null)) as {
+          route?: GasRouteValue;
+          canExecute?: boolean;
+          message?: string | null;
+          displayFee?: string | null;
+        } | null;
+        if (!body || controller.signal.aborted) return;
+        setState({
+          key,
+          route: body.route ?? "INSUFFICIENT_GAS",
+          canExecute: Boolean(body.canExecute),
+          message: body.message ?? null,
+          displayFee: body.displayFee ?? null,
+        });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [key, actionType, spentToken, amount, refreshKey]);
+  return key && state?.key === key ? state : null;
+}

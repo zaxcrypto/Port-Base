@@ -1,0 +1,246 @@
+import { CdpClient } from "@coinbase/cdp-sdk";
+import { createHash } from "node:crypto";
+import { createWalletClient, encodeFunctionData, erc20Abi, http, type Address, type Hex, type PublicClient } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { base } from "viem/chains";
+import { baseBuilderCodeSuffix } from "./builder-code";
+import { publicClientForMode } from "./chain";
+import { parseHexPrivateKey } from "./hot-keys";
+import { log } from "./log";
+
+function envValue(key: string): string | undefined {
+  const value = process.env[key];
+  return value && value.length > 0 ? value : undefined;
+}
+
+export function isCdpConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  return Boolean(
+    env.CDP_API_KEY_ID?.trim() &&
+      env.CDP_API_KEY_SECRET?.trim() &&
+      env.CDP_WALLET_SECRET?.trim(),
+  );
+}
+
+let cdpClient: CdpClient | null = null;
+
+function getCdpClient(): CdpClient {
+  if (cdpClient) return cdpClient;
+  const apiKeyId = envValue("CDP_API_KEY_ID");
+  const apiKeySecret = envValue("CDP_API_KEY_SECRET");
+  const walletSecret = envValue("CDP_WALLET_SECRET");
+  if (!apiKeyId || !apiKeySecret || !walletSecret) {
+    throw new Error("CDP is not configured: set CDP_API_KEY_ID, CDP_API_KEY_SECRET and CDP_WALLET_SECRET");
+  }
+  cdpClient = new CdpClient({ apiKeyId, apiKeySecret, walletSecret });
+  return cdpClient;
+}
+
+function shortHash(input: string): string {
+  return createHash("sha256").update(input).digest("hex").slice(0, 16);
+}
+
+export async function getOrCreateCdpSmartAccount(
+  userId: string,
+): Promise<{ ownerAddress: Address; smartAccountAddress: Address }> {
+  const cdp = getCdpClient();
+  const suffix = shortHash(userId);
+  const owner = await cdp.evm.getOrCreateAccount({ name: `fazer-owner-${suffix}` });
+  const smartAccount = await cdp.evm.getOrCreateSmartAccount({
+    name: `fazer-sa-${suffix}`,
+    owner,
+  });
+  return { ownerAddress: owner.address, smartAccountAddress: smartAccount.address };
+}
+
+const RELAYER_GAS_TOP_UP_WEI = 60_000_000_000_000n; // 0.00006 ETH, enough for a batch user op
+
+/**
+ * Backend gas sponsorship: when the managed CDP paymaster is org-disabled, the relayer EOA
+ * (RELAYER_PRIVATE_KEY) tops up the user's smart account with just enough ETH for the user op's
+ * gas. Returns false when no relayer is configured or the top-up cannot land - never throws,
+ * since the caller still has the plain ETH fallback.
+ */
+export async function sponsorSmartAccountGasFromRelayer(
+  smartAccountAddress: Address,
+  minBalanceWei: bigint = RELAYER_GAS_TOP_UP_WEI,
+): Promise<boolean> {
+  const raw = envValue("RELAYER_PRIVATE_KEY")?.trim();
+  if (!raw) return false;
+  try {
+    const account = privateKeyToAccount(parseHexPrivateKey(raw, "RELAYER_PRIVATE_KEY"));
+    const publicClient = getBaseMainnetClient();
+    const balance = await publicClient.getBalance({ address: smartAccountAddress });
+    if (balance >= minBalanceWei) return true;
+    const topUpWei = RELAYER_GAS_TOP_UP_WEI;
+    const relayerBalance = await publicClient.getBalance({ address: account.address });
+    if (relayerBalance < topUpWei * 2n) {
+      log.warn("cdp relayer gas sponsorship skipped: relayer underfunded", { smartAccountAddress });
+      return false;
+    }
+    const rpcUrl = envValue("BASE_RPC_URL") ?? "https://mainnet.base.org";
+    const walletClient = createWalletClient({ account, chain: base, transport: http(rpcUrl, { timeout: 10_000 }) });
+    const hash = await walletClient.sendTransaction({
+      account,
+      chain: base,
+      to: smartAccountAddress,
+      value: topUpWei,
+    });
+    log.info("cdp relayer gas sponsorship top-up", { smartAccountAddress, topUpWei: topUpWei.toString() });
+    await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 25_000 });
+    return true;
+  } catch (error) {
+    log.warn("cdp relayer gas sponsorship failed", {
+      smartAccountAddress,
+      error: error instanceof Error ? error.message.slice(0, 160) : String(error),
+    });
+    return false;
+  }
+}
+
+export async function sendCdpSponsoredCalls(params: {
+  userId: string;
+  calls: Array<{ to: Address; data?: Hex; value?: bigint; overrideGasLimit?: bigint }>;
+  /** Pre-flight deterministic route: USER_NATIVE_ETH skips the paymaster roundtrip entirely. */
+  gasRoute?: "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH";
+}): Promise<{ userOpHash: Hex; txHash: Hex; sponsored: boolean }> {
+  const cdp = getCdpClient();
+  const paymasterUrl = envValue("CDP_PAYMASTER_URL");
+  const suffix = shortHash(params.userId);
+  const owner = await cdp.evm.getOrCreateAccount({ name: `fazer-owner-${suffix}` });
+  const smartAccount = await cdp.evm.getOrCreateSmartAccount({
+    name: `fazer-sa-${suffix}`,
+    owner,
+  });
+
+  // The CDP bundler rejects any batch where only some calls carry an overrideGasLimit
+  // ("Either all calls must have an override limit or none"), and it already simulates the
+  // exact batch to size gas itself - so a mixed batch is normalized down to uniform
+  // bundler-estimated gas instead of failing at submission time.
+  const overrideCount = params.calls.filter((call) => call.overrideGasLimit !== undefined).length;
+  const stripOverrides = overrideCount > 0 && overrideCount < params.calls.length;
+  if (stripOverrides) {
+    log.warn("cdp mixed per-call gas overrides normalized to bundler estimation", {
+      calls: params.calls.length,
+      overrides: overrideCount,
+    });
+  }
+  const calls = params.calls.map((call) => ({
+    to: call.to,
+    data: call.data ?? "0x",
+    value: call.value ?? 0n,
+    ...(call.overrideGasLimit !== undefined && !stripOverrides ? { overrideGasLimit: call.overrideGasLimit.toString() } : {}),
+  }));
+
+  // Paymaster sponsorship is preferred but strictly optional: if the CDP project has no payment
+  // method configured (or sponsorship quota is exhausted), the smart account pays its own gas in
+  // ETH instead of the whole flow failing.
+  async function submit(withPaymaster: boolean) {
+    return cdp.evm.sendUserOperation({
+      smartAccount,
+      network: "base",
+      ...(withPaymaster && paymasterUrl ? { paymasterUrl } : {}),
+      dataSuffix: baseBuilderCodeSuffix(),
+      calls,
+    });
+  }
+
+  function isSponsorshipError(err: unknown): boolean {
+    const text = (err instanceof Error ? err.message : String(err)).toLowerCase();
+    return (
+      text.includes("-32604") ||
+      text.includes("payment method not found") ||
+      text.includes("sponsorship") ||
+      text.includes("paymaster") ||
+      text.includes("quota") ||
+      text.includes("allowlist") ||
+      text.includes("not allowed") ||
+      text.includes("policy") ||
+      text.includes("rejected") ||
+      text.includes("-32002") ||
+      text.includes("insufficient balance to perform useroperation") ||
+      text.includes("sender balance and deposit")
+    );
+  }
+
+  let sent;
+  let sponsored = false;
+  if (params.gasRoute === "USER_NATIVE_ETH") {
+    // Deterministic pre-flight already decided the account pays its own gas.
+    sent = await submit(false);
+  } else {
+    // Probe first: when the org paymaster is disabled (-32002), submit(true) fails deep inside
+    // the SDK as a prefund error after a wasted roundtrip - the 60s cached probe knows better.
+    const managedLive = paymasterUrl
+      ? await import("./gas-preflight").then((m) => m.isPaymasterSponsorshipLive()).catch(() => false)
+      : false;
+    if (managedLive) {
+      try {
+        sent = await submit(true);
+        sponsored = true;
+      } catch (err) {
+        if (!isSponsorshipError(err)) throw err;
+        log.warn("cdp paymaster fallback", {
+          error: err instanceof Error ? err.message.slice(0, 200) : String(err),
+        });
+      }
+    }
+    if (!sent) {
+      const toppedUp = await sponsorSmartAccountGasFromRelayer(smartAccount.address);
+      if (toppedUp) sponsored = true;
+      sent = await submit(false);
+    }
+  }
+
+  const result = await cdp.evm.waitForUserOperation({
+    smartAccountAddress: smartAccount.address,
+    userOpHash: sent.userOpHash,
+    waitOptions: { timeoutSeconds: 60 },
+  });
+
+  if (result.status !== "complete") {
+    // Pull the on-chain receipt so the revert reason (e.g. Error("IG") insufficient gas) is
+    // surfaced instead of being discarded by the bundler result.
+    const detail = await cdp.evm.getUserOperation({ smartAccount, userOpHash: sent.userOpHash }).catch(() => null);
+    const receipts = (detail as { receipts?: Array<{ revert?: { message?: string }; transactionHash?: string }> } | null)
+      ?.receipts;
+    const rawRevert = receipts?.[0]?.revert?.message;
+    const revertMessage = typeof rawRevert === "string" && rawRevert.length > 0 ? rawRevert : null;
+    const failedTxHash =
+      (detail as { transactionHash?: string } | null)?.transactionHash ?? receipts?.[0]?.transactionHash ?? null;
+    log.error("cdp userOp failed", {
+      userOpHash: sent.userOpHash,
+      txHash: failedTxHash,
+      revertMessage: revertMessage ?? null,
+      result,
+    });
+    throw new Error(
+      `User operation ${sent.userOpHash} did not complete: status ${result.status}${revertMessage ? ` (revert: ${revertMessage})` : ""}`,
+    );
+  }
+
+  return { userOpHash: sent.userOpHash, txHash: result.transactionHash as Hex, sponsored };
+}
+
+export function encodeErc20Approve(spender: Address, amount: bigint): Hex {
+  return encodeFunctionData({
+    abi: erc20Abi,
+    functionName: "approve",
+    args: [spender, amount],
+  });
+}
+
+export function encodeErc20Transfer(to: Address, amount: bigint): Hex {
+  return encodeFunctionData({
+    abi: erc20Abi,
+    functionName: "transfer",
+    args: [to, amount],
+  });
+}
+
+let baseClient: PublicClient | null = null;
+
+export function getBaseMainnetClient(): PublicClient {
+  if (baseClient) return baseClient;
+  baseClient = publicClientForMode("mainnet");
+  return baseClient;
+}

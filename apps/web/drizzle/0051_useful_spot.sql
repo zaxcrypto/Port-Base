@@ -1,0 +1,1 @@
+ALTER TABLE "payments" ADD COLUMN "recipient_dm_message_id" bigint;

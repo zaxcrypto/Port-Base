@@ -1,0 +1,2 @@
+ALTER TABLE "wallets" DROP CONSTRAINT "wallets_blockchain_mode";--> statement-breakpoint
+ALTER TABLE "wallets" ADD CONSTRAINT "wallets_blockchain_mode" CHECK (("wallets"."network_mode" = 'mainnet' and "wallets"."blockchain" in ('ARC', 'BASE')) or ("wallets"."network_mode" = 'testnet' and "wallets"."blockchain" = 'ARC-TESTNET'));

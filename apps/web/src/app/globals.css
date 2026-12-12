@@ -1,0 +1,1663 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+  Fazer, "Porcelain": a calm porcelain page, ink type, and one saturated color, electric cobalt.
+  The F mark (components/wordmark.tsx) is the logo. The glossy cobalt sphere is the money: round
+  primary buttons, status, and in the landing page's scroll story it travels from you to the @handle.
+  Dark mode is "Midnight": the same system with the lights down. Type is Instrument Sans throughout.
+*/
+
+:root {
+  /* Fixed landing nav: 56px pill + top gap, reserved above landing and terms content. */
+  --landing-nav-h: 76px;
+  --background: #f4f5f7;
+  --foreground: #0d1017;
+  --card: #ffffff;
+  --card-foreground: #0d1017;
+  --popover: #ffffff;
+  --popover-foreground: #0d1017;
+  /* Arc Cyan (#33B7DD), Fazer's default brand color. */
+  --primary: #33b7dd;
+  --primary-foreground: #ffffff;
+  --secondary: #ffffff;
+  --secondary-foreground: #0d1017;
+  --muted: #eceef2;
+  --muted-foreground: #5e6573;
+  --accent: #eceef2;
+  --accent-foreground: #0d1017;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --destructive-hover: #b91c1c;
+  --border: #e3e6eb;
+  --input: #d5d9e0;
+  --ring: #33b7dd;
+  /* Quieter than --border: the 1px row divider inside stacked lists. */
+  --hairline: color-mix(in srgb, var(--foreground) 7%, transparent);
+  /* Paired fintech emerald matching Profile Logout red (#DC2626) in visual weight. */
+  --success: #15803d;
+  --success-foreground: #ffffff;
+  --success-hover: #166534;
+  --success-ink: #15803d;
+  --link: #0284c7;
+  --chart-1: #33b7dd;
+  --chart-2: #15803d;
+  --chart-3: #5e6573;
+  --chart-4: #dc2626;
+  --chart-5: #e3e6eb;
+  --radius: 1rem;
+  --sidebar: #f4f5f7;
+  --sidebar-foreground: #0d1017;
+  --sidebar-primary: #33b7dd;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #0d1017;
+  --sidebar-border: #e3e6eb;
+  --sidebar-ring: #33b7dd;
+  /* The Fazer mark's color: Arc Cyan #33B7DD. */
+  --brand: #33b7dd;
+
+  /* Theme Header & Hero Gradients (Default Arc Cyan #33B7DD - balanced, subtle depth, zero muddy black) */
+  --header-grad-from: #33b7dd;
+  --header-grad-via: #2caecc;
+  --header-grad-to: #269ec0;
+  --header-shadow: rgba(51, 183, 221, 0.25);
+
+  --hero-grad-from: #33b7dd;
+  --hero-grad-via: #2caecc;
+  --hero-grad-to: #269ec0;
+  --hero-shadow: rgba(51, 183, 221, 0.22);
+  --hero-overlay-from: rgba(51, 183, 221, 0.35);
+  --hero-overlay-to: rgba(38, 158, 192, 0.18);
+
+  --btn-grad-from: #33b7dd;
+  --btn-grad-via: #2caecc;
+  --btn-grad-to: #269ec0;
+
+  --nav-active-from: #33b7dd;
+  --nav-active-to: #269ec0;
+
+  --theme-edge-border: rgba(255, 255, 255, 0.25);
+  --theme-edge-glow: rgba(51, 183, 221, 0.45);
+
+  /* The sphere: highlight, body, and the shadow it casts. */
+  --dot-hi: #e0f7fe;
+  --dot-mid: #67d0ee;
+  --dot: #33b7dd;
+  --dot-deep: #16708b;
+  --dot-shadow: transparent;
+  --shadow-soft: 0 1px 2px rgb(13 16 23 / 0.04), 0 10px 30px -14px rgb(13 16 23 / 0.14);
+  --shadow-lift: 0 2px 6px rgb(13 16 23 / 0.04), 0 32px 80px -32px rgb(13 16 23 / 0.28);
+}
+
+.dark {
+  --background: #0b0c10;
+  --foreground: #f5f7fa;
+  --card: #14161b;
+  --card-foreground: #f5f7fa;
+  --popover: #1c1f26;
+  --popover-foreground: #f5f7fa;
+  /* Arc Cyan accent (#33B7DD). */
+  --primary: #33b7dd;
+  --primary-foreground: #ffffff;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f5f7fa;
+  --muted: #1c1f26;
+  --muted-foreground: #949ba8;
+  --accent: #232730;
+  --accent-foreground: #f5f7fa;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --destructive-hover: #b91c1c;
+  --border: rgba(255, 255, 255, 0.07);
+  --input: rgba(255, 255, 255, 0.08);
+  --ring: #33b7dd;
+  --hairline: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --success: #16a34a;
+  --success-foreground: #ffffff;
+  --success-hover: #15803d;
+  --success-ink: #16a34a;
+  --link: #38bdf8;
+  --chart-1: #33b7dd;
+  --chart-2: #16a34a;
+  --chart-3: #949ba8;
+  --chart-4: #dc2626;
+  --chart-5: #1c1f26;
+  --sidebar: #0b0c10;
+  --sidebar-foreground: #f5f7fa;
+  --sidebar-primary: #33b7dd;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f5f7fa;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --sidebar-ring: #33b7dd;
+  --brand: #33b7dd;
+
+  --header-grad-from: #33b7dd;
+  --header-grad-via: #2caecc;
+  --header-grad-to: #269ec0;
+  --header-shadow: rgba(0, 0, 0, 0.55);
+
+  --hero-grad-from: #33b7dd;
+  --hero-grad-via: #2caecc;
+  --hero-grad-to: #269ec0;
+  --hero-shadow: rgba(0, 0, 0, 0.6);
+  --hero-overlay-from: rgba(51, 183, 221, 0.35);
+  --hero-overlay-to: rgba(38, 158, 192, 0.18);
+
+  --btn-grad-from: #33b7dd;
+  --btn-grad-via: #2caecc;
+  --btn-grad-to: #269ec0;
+
+  --nav-active-from: #33b7dd;
+  --nav-active-to: #269ec0;
+
+  --theme-edge-border: rgba(255, 255, 255, 0.25);
+  --theme-edge-glow: rgba(51, 183, 221, 0.45);
+
+  --dot-hi: #e0f7fe;
+  --dot-mid: #67d0ee;
+  --dot: #33b7dd;
+  --dot-deep: #16708b;
+  --dot-shadow: transparent;
+  --shadow-soft: 0 1px 3px rgb(0 0 0 / 0.5), 0 8px 24px -8px rgb(0 0 0 / 0.7);
+  --shadow-lift: 0 4px 12px rgb(0 0 0 / 0.6), 0 24px 60px -20px rgb(0 0 0 / 0.85);
+}
+
+/* Color Palettes */
+/* 0. Dark Purple (Default - Deep Black top to Rich Pure Violet bottom matching reference image) */
+[data-palette="purple"] {
+  --primary: #8b3dff;
+  --ring: #9b4dff;
+  --brand: #8b3dff;
+  --link: #2563eb;
+  --header-grad-from: #06030a;
+  --header-grad-via: #280a48;
+  --header-grad-to: #561696;
+  --header-shadow: rgba(0, 0, 0, 0.3);
+  --hero-grad-from: #06030a;
+  --hero-grad-via: #2a0a4c;
+  --hero-grad-to: #681cb3;
+  --hero-shadow: rgba(0, 0, 0, 0.28);
+  --hero-overlay-from: rgba(6, 3, 10, 0.35);
+  --hero-overlay-to: rgba(104, 28, 179, 0.22);
+  --btn-grad-from: #0a0412;
+  --btn-grad-via: #310c57;
+  --btn-grad-to: #6e1ebd;
+  --nav-active-from: #0a0412;
+  --nav-active-to: #631aa8;
+  --theme-edge-border: rgba(255, 255, 255, 0.14);
+  --theme-edge-glow: rgba(155, 48, 255, 0.42);
+  --dot-hi: #f3e8ff;
+  --dot-mid: #b87aff;
+  --dot: #8b3dff;
+  --dot-deep: #3b0a6e;
+}
+
+.dark[data-palette="purple"],
+.dark [data-palette="purple"] {
+  --background: #0b0c10;
+  --foreground: #f5f7fa;
+  --card: #14161b;
+  --card-foreground: #f5f7fa;
+  --popover: #1c1f26;
+  --popover-foreground: #f5f7fa;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f5f7fa;
+  --muted: #1c1f26;
+  --muted-foreground: #949ba8;
+  --accent: #232730;
+  --accent-foreground: #f5f7fa;
+  --border: rgba(255, 255, 255, 0.07);
+  --input: rgba(255, 255, 255, 0.08);
+  --sidebar: #0b0c10;
+  --sidebar-foreground: #f5f7fa;
+  --sidebar-card: #14161b;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f5f7fa;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --primary: #8b3dff;
+  --ring: #9b4dff;
+  --brand: #b87aff;
+  --link: #1d9bf0;
+  --header-grad-from: #06030a;
+  --header-grad-via: #280a48;
+  --header-grad-to: #561696;
+  --hero-grad-from: #06030a;
+  --hero-grad-via: #2a0a4c;
+  --hero-grad-to: #681cb3;
+  --hero-overlay-from: rgba(6, 3, 10, 0.35);
+  --hero-overlay-to: rgba(104, 28, 179, 0.22);
+  --btn-grad-from: #0a0412;
+  --btn-grad-via: #310c57;
+  --btn-grad-to: #6e1ebd;
+  --nav-active-from: #0a0412;
+  --nav-active-to: #631aa8;
+  --theme-edge-glow: rgba(155, 48, 255, 0.44);
+  --dot-hi: #f3e8ff;
+  --dot-mid: #b87aff;
+  --dot: #8b3dff;
+  --dot-deep: #3b0a6e;
+}
+
+/* 1. Dark Blue (Classic Royal Blue & Midnight) */
+[data-palette="blue"] {
+  --primary: #315cff;
+  --ring: #315cff;
+  --brand: #315cff;
+  --link: #315cff;
+  --header-grad-from: #031d44;
+  --header-grad-via: #042861;
+  --header-grad-to: #063b8c;
+  --header-shadow: rgba(0, 0, 0, 0.35);
+  --hero-grad-from: #020512;
+  --hero-grad-via: #081d59;
+  --hero-grad-to: #0f348e;
+  --hero-shadow: rgba(0, 0, 0, 0.3);
+  --hero-overlay-from: rgba(2, 5, 18, 0.45);
+  --hero-overlay-to: rgba(10, 35, 102, 0.28);
+  --btn-grad-from: #061545;
+  --btn-grad-via: #0b2673;
+  --btn-grad-to: #113a9e;
+  --nav-active-from: #061545;
+  --nav-active-to: #0e2c85;
+  --theme-edge-border: rgba(255, 255, 255, 0.14);
+  --theme-edge-glow: rgba(59, 130, 246, 0.32);
+  --dot-hi: #a9baff;
+  --dot-mid: #4f74ff;
+  --dot: #315cff;
+  --dot-deep: #1d3bc4;
+}
+
+.dark[data-palette="blue"] {
+  --background: #0b0c10;
+  --foreground: #f5f7fa;
+  --card: #14161b;
+  --card-foreground: #f5f7fa;
+  --popover: #1c1f26;
+  --popover-foreground: #f5f7fa;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f5f7fa;
+  --muted: #1c1f26;
+  --muted-foreground: #949ba8;
+  --accent: #232730;
+  --accent-foreground: #f5f7fa;
+  --border: rgba(255, 255, 255, 0.07);
+  --input: rgba(255, 255, 255, 0.08);
+  --sidebar: #0b0c10;
+  --sidebar-foreground: #f5f7fa;
+  --sidebar-card: #14161b;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f5f7fa;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --primary: #3f5bff;
+  --ring: #7086ff;
+  --brand: #8ea7ff;
+  --link: #1d9bf0;
+  --header-grad-from: #031d44;
+  --header-grad-via: #042861;
+  --header-grad-to: #063b8c;
+  --hero-grad-from: #020512;
+  --hero-grad-via: #081d59;
+  --hero-grad-to: #0f348e;
+  --hero-overlay-from: rgba(2, 5, 18, 0.45);
+  --hero-overlay-to: rgba(10, 35, 102, 0.28);
+  --btn-grad-from: #061545;
+  --btn-grad-via: #0b2673;
+  --btn-grad-to: #113a9e;
+  --nav-active-from: #061545;
+  --nav-active-to: #0e2c85;
+  --theme-edge-glow: rgba(59, 130, 246, 0.32);
+  --dot-hi: #a9baff;
+  --dot-mid: #4f74ff;
+  --dot: #315cff;
+  --dot-deep: #1d3bc4;
+}
+
+/* 2. Dark Red (Vibrant Crimson Wine to Deep Burgundy - rich and visible) */
+[data-palette="red"] {
+  --primary: #e61937;
+  --ring: #f87171;
+  --brand: #f87171;
+  --link: #e61937;
+  --header-grad-from: #220307;
+  --header-grad-via: #5c0813;
+  --header-grad-to: #8e1022;
+  --header-shadow: rgba(0, 0, 0, 0.35);
+  --hero-grad-from: #140204;
+  --hero-grad-via: #4a0610;
+  --hero-grad-to: #7d0d1e;
+  --hero-shadow: rgba(0, 0, 0, 0.3);
+  --hero-overlay-from: rgba(20, 2, 4, 0.42);
+  --hero-overlay-to: rgba(74, 6, 16, 0.28);
+  --btn-grad-from: #260308;
+  --btn-grad-via: #5c0813;
+  --btn-grad-to: #8e1022;
+  --nav-active-from: #260308;
+  --nav-active-to: #8e1022;
+  --theme-edge-border: rgba(255, 255, 255, 0.14);
+  --theme-edge-glow: rgba(230, 25, 55, 0.32);
+  --dot-hi: #fca5a5;
+  --dot-mid: #f87171;
+  --dot: #e61937;
+  --dot-deep: #7d0d1e;
+}
+
+.dark[data-palette="red"] {
+  --background: #0b0c10;
+  --foreground: #f5f7fa;
+  --card: #14161b;
+  --card-foreground: #f5f7fa;
+  --popover: #1c1f26;
+  --popover-foreground: #f5f7fa;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f5f7fa;
+  --muted: #1c1f26;
+  --muted-foreground: #949ba8;
+  --accent: #232730;
+  --accent-foreground: #f5f7fa;
+  --border: rgba(255, 255, 255, 0.07);
+  --input: rgba(255, 255, 255, 0.08);
+  --sidebar: #0b0c10;
+  --sidebar-foreground: #f5f7fa;
+  --sidebar-card: #14161b;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f5f7fa;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --primary: #e61937;
+  --ring: #f87171;
+  --brand: #f87171;
+  --link: #1d9bf0;
+  --header-grad-from: #220307;
+  --header-grad-via: #5c0813;
+  --header-grad-to: #8e1022;
+  --hero-grad-from: #140204;
+  --hero-grad-via: #4a0610;
+  --hero-grad-to: #7d0d1e;
+  --hero-overlay-from: rgba(20, 2, 4, 0.42);
+  --hero-overlay-to: rgba(74, 6, 16, 0.28);
+  --btn-grad-from: #260308;
+  --btn-grad-via: #5c0813;
+  --btn-grad-to: #8e1022;
+  --nav-active-from: #260308;
+  --nav-active-to: #8e1022;
+  --theme-edge-glow: rgba(230, 25, 55, 0.32);
+  --dot-hi: #fca5a5;
+  --dot-mid: #f87171;
+  --dot: #e61937;
+  --dot-deep: #7d0d1e;
+}
+
+/* 3. Dark Green (Lush Emerald to Forest Jade - rich and visible) */
+[data-palette="green"] {
+  --primary: #10b981;
+  --ring: #34d399;
+  --brand: #34d399;
+  --link: #10b981;
+  --header-grad-from: #021a0e;
+  --header-grad-via: #064e2b;
+  --header-grad-to: #0c7542;
+  --header-shadow: rgba(0, 0, 0, 0.35);
+  --hero-grad-from: #011109;
+  --hero-grad-via: #054023;
+  --hero-grad-to: #0a6338;
+  --hero-shadow: rgba(0, 0, 0, 0.3);
+  --hero-overlay-from: rgba(1, 17, 9, 0.42);
+  --hero-overlay-to: rgba(5, 64, 35, 0.28);
+  --btn-grad-from: #021f11;
+  --btn-grad-via: #064e2b;
+  --btn-grad-to: #0b7541;
+  --nav-active-from: #021f11;
+  --nav-active-to: #0c7542;
+  --theme-edge-border: rgba(255, 255, 255, 0.14);
+  --theme-edge-glow: rgba(16, 185, 129, 0.32);
+  --dot-hi: #a7f3d0;
+  --dot-mid: #34d399;
+  --dot: #10b981;
+  --dot-deep: #054023;
+}
+
+.dark[data-palette="green"] {
+  --background: #0b0c10;
+  --foreground: #f5f7fa;
+  --card: #14161b;
+  --card-foreground: #f5f7fa;
+  --popover: #1c1f26;
+  --popover-foreground: #f5f7fa;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f5f7fa;
+  --muted: #1c1f26;
+  --muted-foreground: #949ba8;
+  --accent: #232730;
+  --accent-foreground: #f5f7fa;
+  --border: rgba(255, 255, 255, 0.07);
+  --input: rgba(255, 255, 255, 0.08);
+  --sidebar: #0b0c10;
+  --sidebar-foreground: #f5f7fa;
+  --sidebar-card: #14161b;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f5f7fa;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --primary: #10b981;
+  --ring: #34d399;
+  --brand: #34d399;
+  --link: #1d9bf0;
+  --header-grad-from: #021a0e;
+  --header-grad-via: #064e2b;
+  --header-grad-to: #0c7542;
+  --hero-grad-from: #011109;
+  --hero-grad-via: #054023;
+  --hero-grad-to: #0a6338;
+  --hero-overlay-from: rgba(1, 17, 9, 0.42);
+  --hero-overlay-to: rgba(5, 64, 35, 0.28);
+  --btn-grad-from: #021f11;
+  --btn-grad-via: #064e2b;
+  --btn-grad-to: #0b7541;
+  --nav-active-from: #021f11;
+  --nav-active-to: #0c7542;
+  --theme-edge-glow: rgba(16, 185, 129, 0.32);
+  --dot-hi: #a7f3d0;
+  --dot-mid: #34d399;
+  --dot: #10b981;
+  --dot-deep: #054023;
+}
+
+/* 4. Dark Brown (Warm Caramel Chestnut to Espresso - rich and visible) */
+[data-palette="brown"] {
+  --primary: #c2672b;
+  --ring: #f59e0b;
+  --brand: #f59e0b;
+  --link: #c2672b;
+  --header-grad-from: #1c0e06;
+  --header-grad-via: #4a240f;
+  --header-grad-to: #7a3c1a;
+  --header-shadow: rgba(0, 0, 0, 0.35);
+  --hero-grad-from: #120803;
+  --hero-grad-via: #3d1d0c;
+  --hero-grad-to: #663114;
+  --hero-shadow: rgba(0, 0, 0, 0.3);
+  --hero-overlay-from: rgba(18, 8, 3, 0.42);
+  --hero-overlay-to: rgba(61, 29, 12, 0.28);
+  --btn-grad-from: #1f0e05;
+  --btn-grad-via: #4a230e;
+  --btn-grad-to: #753716;
+  --nav-active-from: #1f0e05;
+  --nav-active-to: #7a3c1a;
+  --theme-edge-border: rgba(255, 255, 255, 0.14);
+  --theme-edge-glow: rgba(194, 103, 43, 0.32);
+  --dot-hi: #fde68a;
+  --dot-mid: #f59e0b;
+  --dot: #c2672b;
+  --dot-deep: #3d1d0c;
+}
+
+.dark[data-palette="brown"] {
+  --background: #0b0c10;
+  --foreground: #f5f7fa;
+  --card: #14161b;
+  --card-foreground: #f5f7fa;
+  --popover: #1c1f26;
+  --popover-foreground: #f5f7fa;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f5f7fa;
+  --muted: #1c1f26;
+  --muted-foreground: #949ba8;
+  --accent: #232730;
+  --accent-foreground: #f5f7fa;
+  --border: rgba(255, 255, 255, 0.07);
+  --input: rgba(255, 255, 255, 0.08);
+  --sidebar: #0b0c10;
+  --sidebar-foreground: #f5f7fa;
+  --sidebar-card: #14161b;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f5f7fa;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --primary: #c2672b;
+  --ring: #f59e0b;
+  --brand: #f59e0b;
+  --link: #1d9bf0;
+  --header-grad-from: #1c0e06;
+  --header-grad-via: #4a240f;
+  --header-grad-to: #7a3c1a;
+  --hero-grad-from: #120803;
+  --hero-grad-via: #3d1d0c;
+  --hero-grad-to: #663114;
+  --hero-overlay-from: rgba(18, 8, 3, 0.42);
+  --hero-overlay-to: rgba(61, 29, 12, 0.28);
+  --btn-grad-from: #1f0e05;
+  --btn-grad-via: #4a230e;
+  --btn-grad-to: #753716;
+  --nav-active-from: #1f0e05;
+  --nav-active-to: #7a3c1a;
+  --theme-edge-glow: rgba(194, 103, 43, 0.32);
+  --dot-hi: #fde68a;
+  --dot-mid: #f59e0b;
+  --dot: #c2672b;
+  --dot-deep: #3d1d0c;
+}
+
+/* 5. Black & White (Charcoal Slate with smooth contrast) */
+[data-palette="mono"] {
+  --primary: #3f3f46;
+  --ring: #a1a1aa;
+  --brand: #d4d4d8;
+  --link: #52525b;
+  --header-grad-from: #121215;
+  --header-grad-via: #232328;
+  --header-grad-to: #35353d;
+  --header-shadow: rgba(0, 0, 0, 0.35);
+  --hero-grad-from: #0c0c0e;
+  --hero-grad-via: #1c1c21;
+  --hero-grad-to: #2c2c34;
+  --hero-shadow: rgba(0, 0, 0, 0.3);
+  --hero-overlay-from: rgba(12, 12, 14, 0.42);
+  --hero-overlay-to: rgba(28, 28, 33, 0.28);
+  --btn-grad-from: #141417;
+  --btn-grad-via: #242429;
+  --btn-grad-to: #383840;
+  --nav-active-from: #141417;
+  --nav-active-to: #35353d;
+  --theme-edge-border: rgba(255, 255, 255, 0.14);
+  --theme-edge-glow: rgba(161, 161, 170, 0.25);
+  --dot-hi: #f4f4f5;
+  --dot-mid: #d4d4d8;
+  --dot: #71717a;
+  --dot-deep: #18181b;
+}
+
+.dark[data-palette="mono"] {
+  --background: #0b0c10;
+  --card: #14161b;
+  --popover: #1c1f26;
+  --secondary: #1c1f26;
+  --muted: #1c1f26;
+  --accent: #232730;
+  --border: rgba(255, 255, 255, 0.07);
+  --input: rgba(255, 255, 255, 0.08);
+  --primary: #e4e4e7;
+  --primary-foreground: #09090b;
+  --link: #1d9bf0;
+  --header-grad-from: #121215;
+  --header-grad-via: #232328;
+  --header-grad-to: #35353d;
+  --hero-grad-from: #0c0c0e;
+  --hero-grad-via: #1c1c21;
+  --hero-grad-to: #2c2c34;
+  --hero-overlay-from: rgba(12, 12, 14, 0.42);
+  --hero-overlay-to: rgba(28, 28, 33, 0.28);
+  --btn-grad-from: #141417;
+  --btn-grad-via: #242429;
+  --btn-grad-to: #383840;
+  --nav-active-from: #141417;
+  --nav-active-to: #35353d;
+  --theme-edge-glow: rgba(161, 161, 170, 0.25);
+  --dot-hi: #f4f4f5;
+  --dot-mid: #d4d4d8;
+  --dot: #71717a;
+  --dot-deep: #18181b;
+}
+
+/* 6. Arc Cyan (#33B7DD - Pure Vivid Sky Blue / Turquoise Cyan with zero black mixing) */
+[data-palette="cyan"] {
+  --primary: #33b7dd;
+  --primary-foreground: #ffffff;
+  --ring: #33b7dd;
+  --brand: #33b7dd;
+  --link: #0284c7;
+  --header-grad-from: #33b7dd;
+  --header-grad-via: #2caecc;
+  --header-grad-to: #269ec0;
+  --header-shadow: rgba(51, 183, 221, 0.25);
+  --hero-grad-from: #33b7dd;
+  --hero-grad-via: #2caecc;
+  --hero-grad-to: #269ec0;
+  --hero-shadow: rgba(51, 183, 221, 0.22);
+  --hero-overlay-from: rgba(51, 183, 221, 0.35);
+  --hero-overlay-to: rgba(38, 158, 192, 0.18);
+  --btn-grad-from: #33b7dd;
+  --btn-grad-via: #2caecc;
+  --btn-grad-to: #269ec0;
+  --nav-active-from: #33b7dd;
+  --nav-active-to: #269ec0;
+  --theme-edge-border: rgba(255, 255, 255, 0.25);
+  --theme-edge-glow: rgba(51, 183, 221, 0.45);
+  --dot-hi: #e0f7fe;
+  --dot-mid: #67d0ee;
+  --dot: #33b7dd;
+  --dot-deep: #16708b;
+}
+
+.dark[data-palette="cyan"] {
+  --background: #0b0c10;
+  --foreground: #f5f7fa;
+  --card: #14161b;
+  --card-foreground: #f5f7fa;
+  --popover: #1c1f26;
+  --popover-foreground: #f5f7fa;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f5f7fa;
+  --muted: #1c1f26;
+  --muted-foreground: #949ba8;
+  --accent: #232730;
+  --accent-foreground: #f5f7fa;
+  --border: rgba(255, 255, 255, 0.07);
+  --input: rgba(255, 255, 255, 0.08);
+  --sidebar: #0b0c10;
+  --sidebar-foreground: #f5f7fa;
+  --sidebar-card: #14161b;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f5f7fa;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --primary: #33b7dd;
+  --primary-foreground: #ffffff;
+  --ring: #33b7dd;
+  --brand: #33b7dd;
+  --link: #38bdf8;
+  --header-grad-from: #33b7dd;
+  --header-grad-via: #2caecc;
+  --header-grad-to: #269ec0;
+  --hero-grad-from: #33b7dd;
+  --hero-grad-via: #2caecc;
+  --hero-grad-to: #269ec0;
+  --hero-overlay-from: rgba(51, 183, 221, 0.35);
+  --hero-overlay-to: rgba(38, 158, 192, 0.18);
+  --btn-grad-from: #33b7dd;
+  --btn-grad-via: #2caecc;
+  --btn-grad-to: #269ec0;
+  --nav-active-from: #33b7dd;
+  --nav-active-to: #269ec0;
+  --theme-edge-glow: rgba(51, 183, 221, 0.45);
+  --dot-hi: #e0f7fe;
+  --dot-mid: #67d0ee;
+  --dot: #33b7dd;
+  --dot-deep: #16708b;
+}
+
+/* 7. Base Blue (#0000FF - flat electric Base blue, mainnet default) */
+[data-palette="base-blue"] {
+  --primary: #0000ff;
+  --primary-foreground: #ffffff;
+  --ring: #0000ff;
+  --brand: #0000ff;
+  --link: #0000ff;
+  --header-grad-from: #0000ff;
+  --header-grad-via: #0000ff;
+  --header-grad-to: #0000ff;
+  --header-shadow: rgba(0, 0, 255, 0.22);
+  --hero-grad-from: #0000ff;
+  --hero-grad-via: #0000ff;
+  --hero-grad-to: #0000ff;
+  --hero-shadow: rgba(0, 0, 255, 0.22);
+  --hero-overlay-from: transparent;
+  --hero-overlay-to: transparent;
+  --btn-grad-from: #0000ff;
+  --btn-grad-via: #0000ff;
+  --btn-grad-to: #0000ff;
+  --nav-active-from: #0000ff;
+  --nav-active-to: #0000ff;
+  --theme-edge-border: rgba(255, 255, 255, 0.2);
+  --theme-edge-glow: transparent;
+  --dot-hi: #dbdbfe;
+  --dot-mid: #4d4dff;
+  --dot: #0000ff;
+  --dot-deep: #0000a8;
+}
+
+.dark[data-palette="base-blue"] {
+  --background: #0b0c10;
+  --foreground: #f5f7fa;
+  --card: #14161b;
+  --card-foreground: #f5f7fa;
+  --popover: #1c1f26;
+  --popover-foreground: #f5f7fa;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f5f7fa;
+  --muted: #1c1f26;
+  --muted-foreground: #949ba8;
+  --accent: #232730;
+  --accent-foreground: #f5f7fa;
+  --border: rgba(255, 255, 255, 0.07);
+  --input: rgba(255, 255, 255, 0.08);
+  --sidebar: #0b0c10;
+  --sidebar-foreground: #f5f7fa;
+  --sidebar-card: #14161b;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f5f7fa;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --primary: #0000ff;
+  --primary-foreground: #ffffff;
+  --ring: #0000ff;
+  --brand: #0000ff;
+  --link: #60a5fa;
+  --header-grad-from: #0000ff;
+  --header-grad-via: #0000ff;
+  --header-grad-to: #0000ff;
+  --hero-grad-from: #0000ff;
+  --hero-grad-via: #0000ff;
+  --hero-grad-to: #0000ff;
+  --hero-overlay-from: transparent;
+  --hero-overlay-to: transparent;
+  --btn-grad-from: #0000ff;
+  --btn-grad-via: #0000ff;
+  --btn-grad-to: #0000ff;
+  --nav-active-from: #0000ff;
+  --nav-active-to: #0000ff;
+  --theme-edge-glow: transparent;
+  --dot-hi: #dbdbfe;
+  --dot-mid: #4d4dff;
+  --dot: #0000ff;
+  --dot-deep: #0000a8;
+}
+
+[data-palette="base-blue"] .bg-theme-hero {
+  background: #0000ff;
+  box-shadow: none;
+}
+
+[data-palette="base-blue"] .wallet-hero-map {
+  filter: grayscale(1) brightness(1.05) contrast(2.4);
+  opacity: 0.45;
+  mix-blend-mode: screen;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.55) 22%, black 48%);
+  mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.55) 22%, black 48%);
+}
+
+@theme inline {
+  /* next/font sets this variable on <html>; a distinct name avoids a self-referencing --font-sans. */
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-hover: var(--success-hover);
+  --color-success-ink: var(--success-ink);
+  --color-danger: var(--destructive);
+  --color-link: var(--link);
+  --color-brand: var(--brand);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/*
+ * The page as porcelain: a fine matte grain on the page itself (cards sit on it and stay clean), cobalt
+ * light pooling the way glaze does, and a field of dots, faint until the pointer lights it.
+ */
+:root {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='.055'/%3E%3C/svg%3E");
+  --glaze: color-mix(in oklab, var(--dot) 18%, transparent);
+  --glaze-soft: color-mix(in oklab, var(--dot-hi) 16%, transparent);
+  --dot-field: color-mix(in oklab, var(--foreground) 13%, transparent);
+}
+
+.dark {
+  --grain: none;
+  --glaze: color-mix(in oklab, var(--dot) 30%, transparent);
+  --glaze-soft: color-mix(in oklab, var(--dot-mid) 20%, transparent);
+  --dot-field: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+@theme {
+  --animate-glaze-a: glaze-a 26s ease-in-out infinite alternate;
+  --animate-glaze-b: glaze-b 32s ease-in-out infinite alternate;
+  --animate-ripple-out: ripple-out 4.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+
+  @keyframes glaze-a {
+    to {
+      transform: translate3d(4%, 5%, 0) scale(1.06);
+    }
+  }
+
+  @keyframes glaze-b {
+    to {
+      transform: translate3d(12%, -8%, 0) scale(1.12);
+    }
+  }
+
+  /* A drop landing: a ring spreads out from the dot and fades. Width, not scale, so it stays a hairline. */
+  @keyframes ripple-out {
+    from {
+      width: 4rem;
+      height: 4rem;
+      opacity: 0.6;
+    }
+
+    to {
+      width: 30rem;
+      height: 30rem;
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    background-image: var(--grain);
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+    color: var(--foreground);
+  }
+}
+
+/* The sphere: glossy cobalt, for round primary buttons, steps and status. Size it with size-*; add dot-cast for its shadow, use dot-flat for tiny marks. */
+/* Dynamic Theme Utility Classes (driven by CSS Variables - smooth continuous multi-stop blend without outer neon/color reflection) */
+.bg-theme-header {
+  background: linear-gradient(
+    180deg,
+    var(--header-grad-from) 0%,
+    var(--header-grad-via) 55%,
+    var(--header-grad-to) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.bg-theme-hero {
+  background:
+    radial-gradient(125% 75% at 50% 105%, var(--theme-edge-glow) 0%, transparent 74%),
+    linear-gradient(
+      180deg,
+      var(--hero-grad-from) 0%,
+      color-mix(in srgb, var(--hero-grad-from) 55%, var(--hero-grad-via)) 28%,
+      var(--hero-grad-via) 54%,
+      color-mix(in srgb, var(--hero-grad-via) 48%, var(--hero-grad-to)) 79%,
+      var(--hero-grad-to) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.bg-theme-hero-overlay {
+  background: linear-gradient(
+    180deg,
+    var(--hero-overlay-from) 0%,
+    color-mix(in srgb, var(--hero-overlay-from) 45%, var(--hero-overlay-to)) 52%,
+    var(--hero-overlay-to) 100%
+  );
+}
+
+.bg-theme-btn {
+  background: linear-gradient(
+    180deg,
+    var(--btn-grad-from) 0%,
+    color-mix(in srgb, var(--btn-grad-from) 50%, var(--btn-grad-via)) 28%,
+    var(--btn-grad-via) 56%,
+    color-mix(in srgb, var(--btn-grad-via) 45%, var(--btn-grad-to)) 80%,
+    var(--btn-grad-to) 100%
+  );
+  border: none;
+  box-shadow: none !important;
+}
+
+.bg-theme-btn:hover {
+  opacity: 0.95;
+}
+
+.bg-theme-nav-active {
+  background: linear-gradient(
+    180deg,
+    var(--nav-active-from) 0%,
+    var(--btn-grad-via) 52%,
+    var(--nav-active-to) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.bg-theme-badge {
+  background: linear-gradient(145deg, var(--btn-grad-from) 0%, var(--btn-grad-via) 52%, var(--btn-grad-to) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+/* Liquid glass circle for the round quick actions on the colored wallet hero.
+   The diagonal white gradient, specular top edge and refracted bottom lip read as
+   curved glass on any saturated hero color, while the backdrop blur softens the
+   world-map dots passing behind the button. */
+@utility hero-liquid-glass {
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(255, 255, 255, 0.05) 55%,
+    rgba(255, 255, 255, 0.09) 100%
+  );
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.35),
+    inset 0 -0.5px 1px rgba(255, 255, 255, 0.08),
+    0 3px 12px rgba(0, 0, 30, 0.12);
+  transition:
+    background 160ms ease,
+    transform 100ms ease;
+
+  &:hover {
+    background: linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.17) 0%,
+      rgba(255, 255, 255, 0.07) 55%,
+      rgba(255, 255, 255, 0.12) 100%
+    );
+  }
+
+  &:active {
+    background: linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.2) 0%,
+      rgba(255, 255, 255, 0.09) 55%,
+      rgba(255, 255, 255, 0.15) 100%
+    );
+  }
+}
+
+@utility dot-sphere {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 32% 28%,
+      var(--dot-hi) 0%,
+      var(--dot-mid) 24%,
+      var(--dot) 52%,
+      var(--dot-deep) 100%);
+  box-shadow:
+    inset 0 -2px 6px rgb(0 0 0 / 0.18),
+    var(--dot-cast, 0 0 #0000);
+}
+
+/* The soft shadow a large dot casts on the page. */
+@utility dot-cast {
+  --dot-cast: 0 18px 36px -14px var(--dot-shadow);
+}
+
+/* The dot at indicator size, where a gradient would only read as noise. */
+@utility dot-flat {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--dot);
+}
+
+/* A white card that sits on the page. */
+@utility surface {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-soft);
+}
+
+.dark .surface {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.05),
+    var(--shadow-soft);
+}
+
+/* A card that floats: product previews and dialogs. */
+@utility surface-lift {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lift);
+}
+
+.dark .surface-lift {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
+    var(--shadow-lift);
+}
+
+/* The frosted bars: the site header, the top of the app column and the phone tab bar. */
+@utility bar {
+  background-color: transparent;
+}
+
+/* Row, number and hairline craft: quiet fintech list styling shared by every
+   amount, address, code and metadata row (activity, claim, refunds, wallet,
+   settings, receipts). Everything derives from existing tokens. */
+
+/* Aligned numbers: amounts, balances, counts. Right-aligned columns of digits
+   line up cleanly and signs keep their place. */
+@utility fazer-num {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  letter-spacing: -0.01em;
+}
+
+/* Codes, addresses, hashes and tickers: the system mono stack with tabular digits. */
+@utility fazer-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* Secondary metadata: timestamps, networks, counts, footnotes. */
+@utility fazer-meta {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* The 1px row separator color; pair with border-t / divide-y. */
+@utility fazer-hairline {
+  border-color: var(--hairline);
+}
+
+/* Hairline separators between stacked rows inside one card. */
+@utility fazer-divide {
+  & > :not([hidden]) ~ :not([hidden]) {
+    border-top: 1px solid var(--hairline);
+  }
+}
+
+/* Consistent row rhythm for stacked list rows. */
+@utility fazer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 0.875rem;
+}
+
+/* Theme toggle: the circular reveal is drawn by the Web Animations API on the new snapshot. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* ========================================================================= */
+/* Apple Dynamic Island & Glassmorphic Toast Notification Styling           */
+/* ========================================================================= */
+
+@keyframes dynamic-island-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.68) translateY(12px);
+    filter: blur(8px);
+    max-width: 80px;
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.02) translateY(-2px);
+    filter: blur(0px);
+    max-width: 440px;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+    max-width: 420px;
+  }
+}
+
+@keyframes dynamic-island-content-reveal {
+  0% {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Dynamic Island Liquid Glassmorphic Pill for Sonner Toast */
+[data-sonner-toaster] .dynamic-island-toast {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  padding: 10px 16px !important;
+  border-radius: 9999px !important; /* Full pill curved radius */
+  font-family: var(--font-instrument), system-ui, -apple-system, sans-serif !important;
+  box-sizing: border-box !important;
+  min-height: 48px !important;
+  max-width: 420px !important;
+  width: auto !important;
+  margin: 0 auto !important;
+
+  /* Frosted Glassmorphism with organic depth & high blur */
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(28px) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(190%) !important;
+  
+  /* Multi-layered Apple-grade ambient shadows & specular 1px rim highlight */
+  border: 1px solid rgba(255, 255, 255, 0.85) !important;
+  box-shadow: 
+    0 16px 36px -8px rgba(0, 0, 0, 0.12),
+    0 4px 14px -2px rgba(0, 0, 0, 0.06),
+    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.03) !important;
+  
+  color: #0d1017 !important;
+  overflow: hidden !important;
+  animation: dynamic-island-enter 0.42s cubic-bezier(0.175, 0.885, 0.32, 1.15) forwards !important;
+  will-change: transform, opacity, max-width, filter !important;
+}
+
+/* Dark Mode Dynamic Island Glass */
+.dark [data-sonner-toaster] .dynamic-island-toast {
+  background: rgba(14, 11, 24, 0.78) !important;
+  backdrop-filter: blur(28px) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(190%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 
+    0 20px 42px -10px rgba(0, 0, 0, 0.55),
+    0 6px 18px -4px rgba(0, 0, 0, 0.4),
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.4) !important;
+  color: #f4f2f8 !important;
+}
+
+/* Inner content staggered micro reveal */
+[data-sonner-toaster] .dynamic-island-toast [data-content] {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  animation: dynamic-island-content-reveal 0.3s cubic-bezier(0.16, 1, 0.3, 1) 0.1s backwards !important;
+}
+
+[data-sonner-toaster] .dynamic-island-toast [data-title] {
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.015em !important;
+  line-height: 1.25 !important;
+}
+
+[data-sonner-toaster] .dynamic-island-toast [data-description] {
+  font-size: 12px !important;
+  color: #64748b !important;
+  line-height: 1.2 !important;
+}
+
+.dark [data-sonner-toaster] .dynamic-island-toast [data-description] {
+  color: #94a3b8 !important;
+}
+
+/* Close button on right matching Apple icon button */
+[data-sonner-toaster] .dynamic-island-toast [data-close-button] {
+  position: static !important;
+  margin-left: auto !important;
+  margin-right: -4px !important;
+  width: 20px !important;
+  height: 20px !important;
+  border-radius: 9999px !important;
+  display: grid !important;
+  place-items: center !important;
+  background: rgba(0, 0, 0, 0.05) !important;
+  color: rgba(0, 0, 0, 0.5) !important;
+  border: none !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+}
+
+.dark [data-sonner-toaster] .dynamic-island-toast [data-close-button] {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+}
+
+[data-sonner-toaster] .dynamic-island-toast [data-close-button]:hover {
+  background: rgba(0, 0, 0, 0.1) !important;
+  color: rgba(0, 0, 0, 0.8) !important;
+}
+
+.dark [data-sonner-toaster] .dynamic-island-toast [data-close-button]:hover {
+  background: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+}
+
+/* Toasts sit above the phone tab bar, which shows below 768px. */
+@media (max-width: 767px) {
+  [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: calc(env(safe-area-inset-bottom) + 88px) !important;
+  }
+}
+
+/* Completely hide bottom navigation bar whenever drawer, modal, or floating settings bar is open */
+body.drawer-open #mobile-bottom-nav,
+body.settings-dirty #mobile-bottom-nav,
+body.drawer-open #mobile-bottom-fade,
+body.settings-dirty #mobile-bottom-fade,
+body:has([data-chat-active="true"]) #mobile-bottom-fade,
+body:has(#mobile-bottom-nav[data-nav-hidden="true"]) #mobile-bottom-fade {
+  display: none !important;
+  pointer-events: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+/* Lock window scroll only on AppShell pages so columns scroll independently; allow normal scroll on landing/auth/terms pages */
+html:has([data-app-shell="true"]),
+body:has([data-app-shell="true"]) {
+  height: 100%;
+  overflow: hidden !important;
+}
+
+/* Zero-scrollbar app surface: scrolling stays fully functional everywhere but no
+   scrollbar track or thumb is ever painted - mobile overlay behavior on every platform. */
+*,
+*::before,
+*::after {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+*::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}
+
+/* Only lock body scrolling on mobile screens where scrollbars are 0px overlay indicators */
+@media (max-width: 767px) {
+  body.drawer-open {
+    overflow: hidden !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom ultra-clean thin scrollbars */
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(150, 150, 150, 0.2) transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 6px 0;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(150, 150, 150, 0.22);
+  border-radius: 9999px;
+  transition: background-color 0.2s ease;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(150, 150, 150, 0.45);
+}
+
+.dark .thin-scrollbar {
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+
+.dark .thin-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.15);
+}
+
+.dark .thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.3);
+}
+
+/* iOS / Android App launcher edit mode jiggle animation */
+@keyframes ios-jiggle-1 {
+  0% {
+    transform: rotate(-1.1deg);
+  }
+  50% {
+    transform: rotate(1.1deg);
+  }
+  100% {
+    transform: rotate(-1.1deg);
+  }
+}
+
+@keyframes ios-jiggle-2 {
+  0% {
+    transform: rotate(1.1deg);
+  }
+  50% {
+    transform: rotate(-1.1deg);
+  }
+  100% {
+    transform: rotate(1.1deg);
+  }
+}
+
+.animate-jiggle-1 {
+  animation: ios-jiggle-1 0.28s ease-in-out infinite alternate;
+}
+
+.animate-jiggle-2 {
+  animation: ios-jiggle-2 0.32s ease-in-out infinite alternate-reverse;
+}
+
+/* Browser autofill background override: prevent Chrome/Safari blue yellow tint on autofill */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: var(--foreground) !important;
+  transition: background-color 5000s ease-in-out 0s;
+  box-shadow: inset 0 0 20px 20px transparent !important;
+}
+
+.dark input:-webkit-autofill,
+.dark input:-webkit-autofill:hover,
+.dark input:-webkit-autofill:focus,
+.dark input:-webkit-autofill:active {
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: var(--foreground) !important;
+  transition: background-color 5000s ease-in-out 0s;
+  box-shadow: inset 0 0 20px 20px transparent !important;
+}
+
+/* Scroll-driven collapsing wallet hero (mobile): every scroll-linked element must have zero CSS
+   transitions so --p tracks the finger 1:1 on the GPU compositor without stepped interpolation. */
+.wallet-scroll-driven {
+  transition: none !important;
+  will-change: transform, opacity;
+}
+
+/* Telegram Mini App boot: a head script marks the document data-tma-boot before first paint when
+   Telegram signed init data is present, so the landing page never flashes inside the app - the
+   splash shows until React hydrates and TmaGate takes over. */
+html[data-tma-boot] [data-tma-splash] {
+  display: grid;
+}
+html[data-tma-boot] [data-tma-page] {
+  display: none;
+}
+
+/* Fazer boot screen: a soft veil sweeps the wordmark, left to right, forever. The sweep is a
+   transform on an overlay (compositor thread), so a busy main thread during hydration can never
+   freeze it, and useBootShimmerSync gives every splash instance the same phase via --shimmer-delay,
+   so swapping one boot view for the next never restarts it. --shimmer-veil is the splash surface
+   color (set by the splash root) so the veil dims the text in light and dark. */
+@keyframes fazer-wordmark-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.fazer-wordmark-shimmer {
+  position: relative;
+  display: inline-block;
+  overflow-x: clip;
+  color: var(--foreground);
+}
+.fazer-wordmark-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    100deg,
+    transparent 38%,
+    color-mix(in srgb, var(--shimmer-veil, var(--background)) 70%, transparent) 50%,
+    transparent 62%
+  );
+  transform: translateX(-100%);
+  will-change: transform;
+  animation: fazer-wordmark-sweep 2.6s ease-in-out infinite;
+  animation-delay: var(--shimmer-delay, 0s);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fazer-wordmark-shimmer::after {
+    animation: none;
+    display: none;
+  }
+}
+
+/*
+ * Inside the extension frames the page runs edge to edge: no reserved gutter, no visible track.
+ * The frame is detected purely in CSS, off the server-rendered [data-panel-frame] wrapper: an
+ * inline script would be a race (and component-rendered scripts never execute under React's
+ * hoisting), while :has() matches from the first paint of the shell. On Windows the root's
+ * scrollbar-gutter: stable otherwise reserves a permanent ~15px strip along the right edge even
+ * when nothing scrolls.
+ */
+html:has([data-panel-frame]) {
+  scrollbar-gutter: auto !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+html:has([data-panel-frame])::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}
+[data-panel-frame],
+[data-panel-frame] * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+[data-panel-frame]::-webkit-scrollbar,
+[data-panel-frame] *::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}
+
+/* Inside the extension panel, scrollbars stay invisible so content runs edge to edge. */
+.panel-no-scrollbars,
+.panel-no-scrollbars * {
+  scrollbar-width: none !important;
+}
+.panel-no-scrollbars::-webkit-scrollbar,
+.panel-no-scrollbars *::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}
+
+/*
+ * Extension frames run edge to edge on every screen: no reserved gutter, no visible track, no
+ * horizontal slack anywhere - including portals, fixed overlays and the lock screen, which render
+ * outside the panel wrapper, and the scroll-lock compensation drawer libraries apply to body.
+ * The class is stamped before first paint by the root layout script whenever the frame's surface
+ * is active, so this covers every page the frame can navigate to, not just /panel.
+ */
+html.fazer-ext-surface,
+html.fazer-ext-surface body {
+  scrollbar-gutter: auto !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+  overflow-x: hidden !important;
+  max-width: 100% !important;
+  padding-right: 0 !important;
+  margin-right: 0 !important;
+}
+html.fazer-ext-surface * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+html.fazer-ext-surface::-webkit-scrollbar,
+html.fazer-ext-surface body::-webkit-scrollbar,
+html.fazer-ext-surface *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+/* Scroll-lock compensation must never reserve the Windows track width inside the frame. */
+html.fazer-ext-surface body[data-scroll-locked],
+html.fazer-ext-surface body.drawer-open {
+  padding-right: 0 !important;
+  margin-right: 0 !important;
+}
+html.fazer-ext-surface [data-scroll-locked],
+html.fazer-ext-surface body.drawer-open [data-floating-ui-focus-guard],
+html.fazer-ext-surface body.drawer-open .fixed {
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+
+/*
+ * Lock / verification sheet entrance. Unlike the previous JS-driven motion animation,
+ * this CSS keyframe runs on the wall-clock animation timeline, so the sheet always reaches
+ * its visible resting state even when the tab was backgrounded or requestAnimationFrame was
+ * throttled/paused at mount - a paused rAF must never strand the unlock sheet off-screen.
+ */
+@keyframes fazer-sheet-enter {
+  from {
+    transform: translateY(102%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.fazer-sheet-enter {
+  animation: fazer-sheet-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fazer-sheet-enter {
+    animation-duration: 1ms;
+  }
+}
+
+/* Cross-fade for swapping gate views; wall-clock driven for the same rAF-stall safety. */
+@keyframes fazer-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.fazer-fade-in {
+  animation: fazer-fade-in 150ms ease-out both;
+}
+
+/* The lock screen's blurred home backdrop fades in with the sheet (the solid root behind it matches
+   the boot splash surface), so handing off from the splash never shows the skeleton ahead of the lock. */
+@keyframes fazer-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.fazer-fade-in-slow {
+  animation: fazer-backdrop-in 280ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fazer-fade-in,
+  .fazer-fade-in-slow {
+    animation-duration: 1ms;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes fazer-mascot-breathe {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-3px); }
+  }
+  @keyframes fazer-mascot-bounce {
+    0% { transform: translateY(0) scale(1); }
+    45% { transform: translateY(-8px) scale(1.04); }
+    100% { transform: translateY(0) scale(1); }
+  }
+  @keyframes fazer-mascot-shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+  .fazer-mascot-breathe { animation: fazer-mascot-breathe 3.2s ease-in-out infinite; }
+  .fazer-mascot-bounce { animation: fazer-mascot-bounce 420ms ease-out 1; }
+  .fazer-mascot-shake { animation: fazer-mascot-shake 300ms ease-in-out 1; }
+}
+
+/* Vault transaction processing: the small theme shuttle crosses the paired-asset
+   track on the CSS wall-clock timeline. No JavaScript interval or rAF loop is needed,
+   and reduced-motion users get the same shuttle resting statically in the middle. */
+.vault-processing-shuttle {
+  transform: translateX(16px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes vault-processing-shuttle {
+    0% {
+      transform: translateX(-24px);
+    }
+    100% {
+      transform: translateX(64px);
+    }
+  }
+
+  .vault-processing-shuttle {
+    animation: vault-processing-shuttle 1.35s ease-in-out infinite;
+    will-change: transform;
+  }
+}

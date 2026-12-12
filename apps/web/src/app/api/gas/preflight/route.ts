@@ -1,0 +1,69 @@
+import { connection } from "next/server";
+import { z } from "zod";
+import { computeLiveGasPreflight } from "@/lib/gas-preflight";
+import { badRequest, guarded } from "@/lib/http";
+import { limitRequest } from "@/lib/rate-limit";
+import { requireUser } from "@/lib/session";
+import { resolveUserBaseAddress } from "@/lib/base-balances";
+import { mockMode } from "@/lib/api/mocks";
+
+const bodySchema = z.object({
+  actionType: z.enum(["swap", "send", "vault"]),
+  spentToken: z.string().min(1),
+  amount: z.string().min(1),
+});
+
+/**
+ * Deterministic pre-flight gas routing for every money-moving review screen: the client renders
+ * the exact fee line and disable state from this answer, and the matching execute route
+ * re-validates the same computation server-side before building the user operation.
+ */
+export async function POST(request: Request) {
+  return guarded("gas/preflight", async () => {
+    await connection();
+    const user = await requireUser();
+    if (user instanceof Response) return user;
+    const limited = await limitRequest(`gas-preflight:${user.id}`, 120);
+    if (limited) return limited;
+    const raw = await request.json().catch(() => null);
+    const parsed = bodySchema.safeParse(raw);
+    if (!parsed.success) return badRequest(parsed.error);
+
+    if (mockMode()) {
+      return Response.json({
+        route: "PAYMASTER_TOKEN_DEDUCT",
+        canExecute: true,
+        estimatedGasEth: "0.000012",
+        estimatedGasUsd: "0.02",
+        gasFeeTokenAmount: "0.02",
+        gasFeeTokenUnits: "20000",
+        displayFee: "~$0.02 (0.02 USDC)",
+        message: null,
+        treasuryAddress: null,
+      });
+    }
+
+    const walletAddress = await resolveUserBaseAddress(user.id).catch(() => null);
+    if (!walletAddress) {
+      return Response.json({
+        route: "USER_NATIVE_ETH",
+        canExecute: true,
+        estimatedGasEth: "0.000012",
+        estimatedGasUsd: "0.02",
+        gasFeeTokenAmount: null,
+        gasFeeTokenUnits: null,
+        displayFee: "~$0.02 ETH",
+        message: null,
+        treasuryAddress: null,
+      });
+    }
+
+    const preflight = await computeLiveGasPreflight({
+      actionType: parsed.data.actionType,
+      spentTokenSymbol: parsed.data.spentToken,
+      amount: parsed.data.amount,
+      walletAddress,
+    });
+    return Response.json(preflight);
+  });
+}

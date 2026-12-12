@@ -1,0 +1,1 @@
+ALTER TABLE "payments" ADD COLUMN "submit_attempts" integer DEFAULT 0 NOT NULL;

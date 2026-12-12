@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Deep Pine Green Circle -->
+  <circle cx="32" cy="32" r="30" fill="#075E48" />
+  
+  <!-- Steakhouse Bull Horns & Head Icon -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Horns -->
+    <path d="M 18 21 C 20 27 24 30 32 30 C 40 30 44 27 46 21" />
+    <!-- Brow Bar -->
+    <path d="M 20 33 L 44 33" />
+    <!-- Muzzle / Triangle Head -->
+    <path d="M 23 37 L 32 47 L 41 37" />
+  </g>
+</svg>
+

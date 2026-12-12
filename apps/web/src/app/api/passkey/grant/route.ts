@@ -1,0 +1,57 @@
+import { db } from "@/db/client";
+import { passkeyGrantRequest, type PasskeyGrantResponse } from "@/lib/api/contract";
+import { mockMode, mockPasskeyGrant } from "@/lib/api/mocks";
+import { approvalErrorResponse } from "@/lib/approval-errors";
+import { grantPasskeyChange } from "@/lib/approvals";
+import { authEnv } from "@/lib/auth";
+import { badRequest, guarded, mockResponse } from "@/lib/http";
+import { verifyTwoFactorStepUp } from "@/lib/mfa";
+import { refreshSessionFreshness, requireSessionAllowingSetup } from "@/lib/session";
+import { stepUpRp } from "@/lib/step-up";
+import { limitRequest } from "@/lib/rate-limit";
+
+/**
+ * Approves adding or removing a passkey in the next few minutes: Better Auth's passkey routes check for
+ * this (auth.ts), since a passkey approves payments as the password does. Body: `passkeyGrantRequest`.
+ * Response: `passkeyGrantResponse`.
+ */
+async function handlePost(request: Request) {
+  const mocked = mockMode();
+  const authSession = mocked ? null : await requireSessionAllowingSetup();
+  if (authSession instanceof Response) return authSession;
+  const user = authSession?.user ?? null;
+  const [limited, raw] = await Promise.all([
+    user ? limitRequest(`passkey-grant:${user.id}`, 10) : Promise.resolve(null),
+    request.json().catch(() => null),
+  ]);
+  if (limited) return limited;
+
+  const parsed = passkeyGrantRequest.safeParse(raw);
+  if (!parsed.success) return badRequest(parsed.error);
+  if (mocked || !user) return mockResponse(mockPasskeyGrant(parsed.data));
+
+  const mfa = await verifyTwoFactorStepUp(request, {
+    userId: user.id,
+    actionScope: "security",
+    bodyStepUpToken: typeof (raw as { stepUpToken?: unknown } | null)?.stepUpToken === "string"
+      ? (raw as { stepUpToken: string }).stepUpToken
+      : undefined,
+  });
+  if (!mfa.ok) return mfa.response;
+
+  const granted = await grantPasskeyChange(db(), {
+    userId: user.id,
+    approval: {
+      ...parsed.data,
+      ...(mfa.verified ? { verifiedMfaMethod: mfa.method } : {}),
+    },
+    rp: stepUpRp(authEnv().BETTER_AUTH_URL),
+  });
+  if (!granted.ok) return approvalErrorResponse(granted, "change");
+  if (authSession) await refreshSessionFreshness(db(), authSession.session.id);
+  return Response.json({ expiresAt: granted.expiresAt.toISOString() } satisfies PasskeyGrantResponse);
+}
+
+export async function POST(request: Request) {
+  return guarded("passkey-grant", () => handlePost(request));
+}

@@ -1,0 +1,4 @@
+ALTER TABLE "payments" ADD COLUMN "bound_telegram_user_id" text;--> statement-breakpoint
+ALTER TABLE "payments" ADD COLUMN "recipient_dm_status" text;--> statement-breakpoint
+ALTER TABLE "payments" ADD CONSTRAINT "payments_recipient_dm_status_known" CHECK ("payments"."recipient_dm_status" is null or "payments"."recipient_dm_status" in ('delivered', 'unreachable'));--> statement-breakpoint
+ALTER TABLE "payments" ADD CONSTRAINT "payments_bound_telegram_escrow" CHECK ("payments"."bound_telegram_user_id" is null or ("payments"."recipient_platform" = 'telegram' and "payments"."route" = 'escrow' and "payments"."bound_telegram_user_id" ~ '^[0-9]+$'));

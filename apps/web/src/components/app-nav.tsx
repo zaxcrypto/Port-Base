@@ -1,0 +1,476 @@
+"use client";
+
+import { ArrowDownToLine, ArrowLeftRight, ChevronDown, ChevronUp, House, Landmark, MessageSquare, Send, Settings, ShieldCheck } from "lucide-react";
+import { motion } from "motion/react";
+import Link from "next/link";
+import { RouteSkeleton } from "@/components/route-skeleton";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useChat } from "@/features/chat/chat-context";
+import { Account } from "@/components/account";
+import { MobileMoreDrawer } from "@/components/mobile-more-drawer";
+import { NavTransitionContext, useNavTransition } from "@/components/nav-transition-context";
+import { NetworkModeBadge } from "@/components/network-mode-badge";
+import { Wordmark } from "@/components/wordmark";
+import { useNetworkMode } from "@/lib/network-mode-client";
+import { cn } from "@/lib/utils";
+
+const MAINNET_ITEMS = [
+  { href: "/wallet", label: "Home", icon: House },
+  { href: "/send", label: "Send", icon: Send },
+  { href: "/claim", label: "Claim", icon: ArrowDownToLine },
+  { href: "/swap", label: "Swap", icon: ArrowLeftRight },
+  { href: "/vaults", label: "Vaults", icon: ShieldCheck },
+  { href: "/chat", label: "Chat", icon: MessageSquare },
+  { href: "/settings", label: "Settings", icon: Settings },
+] as const;
+
+const TESTNET_ITEMS = [
+  { href: "/wallet", label: "Home", icon: House },
+  { href: "/send", label: "Send", icon: Send },
+  { href: "/claim", label: "Claim", icon: ArrowDownToLine },
+  { href: "/bridge", label: "Bridge", icon: ArrowLeftRight },
+  { href: "/vaults", label: "Vaults", icon: ShieldCheck },
+  { href: "/gateway", label: "Gateway", icon: Landmark },
+  { href: "/chat", label: "Chat", icon: MessageSquare },
+  { href: "/settings", label: "Settings", icon: Settings },
+] as const;
+
+const APP_SHELL_ROUTE_PREFIXES = [
+  "/wallet",
+  "/send",
+  "/claim",
+  "/bridge",
+  "/swap",
+  "/vaults",
+  "/gateway",
+  "/chat",
+  "/settings",
+  "/activity",
+  "/profile",
+] as const;
+
+function isShellRoutePath(path: string): boolean {
+  return APP_SHELL_ROUTE_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
+/**
+ * Navigation links prefetch ONLY on real user intent (hover, touch, keyboard focus) - never on
+ * viewport entry or shell mount. With `cacheComponents` every prefetch is a live serverless
+ * invocation of the target route, so viewport-triggered prefetching across the whole nav rail
+ * cost one full route execution per sibling page on every cold open. The click-time optimistic
+ * skeleton in NavTransitionProvider keeps navigation feeling instant without it.
+ */
+export function IntentPrefetchLink(props: React.ComponentProps<typeof Link>) {
+  const [intent, setIntent] = useState(false);
+  const arm = useCallback(() => setIntent(true), []);
+  return (
+    <Link
+      {...props}
+      prefetch={intent ? true : false}
+      onMouseEnter={(event) => {
+        arm();
+        props.onMouseEnter?.(event);
+      }}
+      onTouchStart={(event) => {
+        arm();
+        props.onTouchStart?.(event);
+      }}
+      onFocus={(event) => {
+        arm();
+        props.onFocus?.(event);
+      }}
+    />
+  );
+}
+
+export { useNavTransition };
+
+export function NavTransitionProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const [optimisticNav, setOptimisticNav] = useState<{ fromPath: string; targetHref: string } | null>(null);
+  const [showPendingSkeleton, setShowPendingSkeleton] = useState(false);
+
+  const pendingHref =
+    optimisticNav && optimisticNav.fromPath === pathname && optimisticNav.targetHref !== pathname
+      ? optimisticNav.targetHref
+      : null;
+
+  // Count mounted mobile PageHeaders: hidden routes kept alive by React <Activity> unmount their
+  // effects, so only the visible page's back header counts and the tab bar collapses per-screen.
+  const [backHeaders, setBackHeaders] = useState(0);
+  const registerMobileBackHeader = useCallback(() => {
+    setBackHeaders((n) => n + 1);
+    return () => setBackHeaders((n) => Math.max(0, n - 1));
+  }, []);
+
+  // Next.js 16 Cache Components preserves hidden routes via React <Activity>.
+  // Clear transient nav state when this route is hidden so returning to it never flashes the previous departure skeleton.
+  useLayoutEffect(() => {
+    return () => {
+      setOptimisticNav(null);
+      setShowPendingSkeleton(false);
+    };
+  }, []);
+
+  const startTransition = useCallback(
+    (href: string) => {
+      const clean = href.split("?")[0]?.split("#")[0] || "/";
+      if (!isShellRoutePath(clean)) return;
+      setShowPendingSkeleton(false);
+      setOptimisticNav(clean === pathname ? null : { fromPath: pathname, targetHref: clean });
+    },
+    [pathname],
+  );
+
+  // Intercept any same-origin AppShell link click immediately for 0ms skeleton feedback
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      const target = (e.target as HTMLElement | null)?.closest("a");
+      if (!target || target.target === "_blank") return;
+      const href = target.getAttribute("href");
+      if (!href || href.startsWith("#") || href.startsWith("mailto:") || href.startsWith("tel:")) {
+        return;
+      }
+      try {
+        const url = new URL(href, window.location.href);
+        if (url.origin === window.location.origin) {
+          startTransition(url.pathname);
+        }
+      } catch {
+        // ignore invalid URLs
+      }
+    }
+    document.addEventListener("click", handleClick);
+    return () => document.removeEventListener("click", handleClick);
+  }, [startTransition]);
+
+  // Delay the fallback skeleton slightly so warm/cached routes switch instantaneously without a flash,
+  // while still showing the target route's skeleton on slow transitions and recovering if aborted.
+  useEffect(() => {
+    if (!pendingHref) return;
+    const clear = () => {
+      setOptimisticNav(null);
+      setShowPendingSkeleton(false);
+    };
+    const skeletonTimer = setTimeout(() => setShowPendingSkeleton(true), 120);
+    const abortTimer = setTimeout(clear, 8000);
+    window.addEventListener("popstate", clear);
+    return () => {
+      clearTimeout(skeletonTimer);
+      clearTimeout(abortTimer);
+      window.removeEventListener("popstate", clear);
+    };
+  }, [pendingHref]);
+
+  return (
+    <NavTransitionContext.Provider
+      value={{ pendingHref, showPendingSkeleton, startTransition, hasMobileBackHeader: backHeaders > 0, registerMobileBackHeader }}
+    >
+      {children}
+    </NavTransitionContext.Provider>
+  );
+}
+
+export function MainRouteViewport({ children }: { children: React.ReactNode }) {
+  const { pendingHref, showPendingSkeleton } = useNavTransition();
+  // Instant-feedback skeleton while a slow transition streams in: after the short
+  // warm-route grace the middle column swaps to the target route skeleton shape.
+  // The prefetched loading.tsx boundary is the primary instant mechanism in
+  // production; this covers dev and expired-prefetch navigations. Shell chrome
+  // (rails, aside, tab bar) never swaps - only this content column.
+  if (showPendingSkeleton && pendingHref) {
+    const variant = pendingHref.startsWith("/chat") ? "chat" : pendingHref.startsWith("/settings") || pendingHref.startsWith("/profile") || pendingHref.startsWith("/activity") ? "rows" : "cards";
+    return <RouteSkeleton variant={variant} />;
+  }
+  return <>{children}</>;
+}
+
+type IsCurrent = (href: string) => boolean;
+
+function useIsCurrent(): IsCurrent {
+  const pathname = usePathname();
+  const { pendingHref } = useNavTransition();
+  const effectivePath = pendingHref ?? pathname;
+  return (href: string) =>
+    href === "/" ? effectivePath === "/" : effectivePath === href || effectivePath.startsWith(`${href}/`);
+}
+
+const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
+/**
+ * The side rail from tablet up: icons only at first, then labels too on wide screens.
+ */
+export function RailNav({ currentHref }: { currentHref?: string } = {}) {
+  const routeIsCurrent = useIsCurrent();
+  const isCurrent: IsCurrent = currentHref ? (href) => href === currentHref : routeIsCurrent;
+  const { startTransition } = useNavTransition();
+  const [networkMode] = useNetworkMode();
+  return (
+    <RailNavView
+      isCurrent={isCurrent}
+      onNavClick={startTransition}
+      items={networkMode === "mainnet" ? MAINNET_ITEMS : TESTNET_ITEMS}
+    />
+  );
+}
+
+function RailNavView({
+  isCurrent,
+  onNavClick,
+  items,
+}: {
+  isCurrent: IsCurrent;
+  onNavClick?: (href: string) => void;
+  items: readonly { href: string; label: string; icon: typeof House }[];
+}) {
+  return (
+    <nav
+      aria-label="Main"
+      className="sticky top-0 hidden h-dvh w-[252px] shrink-0 flex-col items-stretch gap-1 px-3 py-5 xl:flex"
+    >
+      {/* A signed-in session hitting "/" is server-redirected to /wallet anyway; linking it
+          directly skips the dynamic render whose app/loading.tsx flashes the boot screen. */}
+      <Link href="/wallet" prefetch={false} className={cn("mb-6 flex h-11 items-center gap-2 rounded-full px-4 justify-start", focusRing)}>
+        <Wordmark className="inline-flex" />
+        <NetworkModeBadge className="mt-1" />
+      </Link>
+
+      {items.map(({ href, label, icon: Icon }) => {
+        const current = isCurrent(href);
+        return (
+          <IntentPrefetchLink
+            key={href}
+            href={href}
+            onClick={() => onNavClick?.(href)}
+            title={label}
+            aria-current={current ? "page" : undefined}
+            className={cn(
+              "relative flex size-12 items-center gap-3.5 rounded-full text-[16px] text-muted-foreground transition-colors duration-200 hover:text-foreground w-full justify-start px-4",
+              current && "bg-card font-semibold text-foreground shadow-[0_0_0_1px_var(--border),var(--shadow-soft)]",
+              focusRing,
+            )}
+          >
+            <Icon className="size-5" strokeWidth={current ? 2.2 : 1.8} aria-hidden="true" />
+            <span>{label}</span>
+          </IntentPrefetchLink>
+        );
+      })}
+
+      <div className="mt-auto w-full shrink-0 pb-3">
+        <Account />
+      </div>
+    </nav>
+  );
+}
+
+const leftMobileItems = [
+  { href: "/wallet", label: "Home", icon: House },
+  { href: "/send", label: "Send", icon: Send },
+] as const;
+
+const testnetRightMobileItems = [
+  { href: "/bridge", label: "Bridge", icon: ArrowLeftRight },
+  { href: "/vaults", label: "Vaults", icon: ShieldCheck },
+] as const;
+
+const mainnetRightMobileItems = [
+  { href: "/swap", label: "Swap", icon: ArrowLeftRight },
+  { href: "/vaults", label: "Vaults", icon: ShieldCheck },
+] as const;
+
+/** The tab bar on phones, floating glassmorphism pill with smooth sliding active indicator. */
+export function TabBar() {
+  const isCurrent = useIsCurrent();
+  const { startTransition } = useNavTransition();
+  const [networkMode] = useNetworkMode();
+  const rightMobileItems = networkMode === "mainnet" ? mainnetRightMobileItems : testnetRightMobileItems;
+  const allMobileItems = [...leftMobileItems, ...rightMobileItems];
+  const activeHref = allMobileItems.find((item) => isCurrent(item.href))?.href ?? "/wallet";
+
+  return (
+    <TabBarView
+      currentTab={activeHref}
+      onTabClick={startTransition}
+      rightMobileItems={rightMobileItems}
+    />
+  );
+}
+
+function TabBarView({
+  currentTab,
+  onTabClick,
+  rightMobileItems,
+}: {
+  currentTab: string;
+  onTabClick?: (href: string) => void;
+  rightMobileItems: readonly { href: string; label: string; icon: typeof House }[];
+}) {
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const pathname = usePathname();
+  const { activeConversationId } = useChat();
+  const { hasMobileBackHeader } = useNavTransition();
+  // Reveal is derived per-route, so an opened bar collapses again the moment the page changes.
+  const [navRevealedPath, setNavRevealedPath] = useState<string | null>(null);
+  const navRevealed = navRevealedPath === pathname;
+
+  const isInActiveChat = pathname === "/chat" && Boolean(activeConversationId);
+  // Focused-task screens (a PageHeader back button on top) collapse the bar to a bare chevron so
+  // the content isn't crowded; the user slides it back up whenever they actually need it.
+  const navCollapsed = hasMobileBackHeader && !navRevealed;
+  const navHidden = isInActiveChat || navCollapsed;
+
+  return (
+    <>
+      {/* Bare up-chevron on back-button screens: no chrome, just the hint that the bar exists. */}
+      {hasMobileBackHeader && !isInActiveChat && !navRevealed ? (
+        <button
+          type="button"
+          onClick={() => setNavRevealedPath(pathname)}
+          aria-label="Show navigation bar"
+          className="fixed inset-x-0 bottom-2.5 z-40 mx-auto flex justify-center py-1.5 text-muted-foreground/70 hover:text-foreground transition-colors xl:hidden cursor-pointer"
+        >
+          <ChevronUp className="size-4.5" aria-hidden="true" />
+        </button>
+      ) : null}
+      <nav
+        id="mobile-bottom-nav"
+        data-nav-hidden={navHidden ? "true" : undefined}
+        aria-label="Main"
+        className={cn(
+          "fixed bottom-5 inset-x-0 flex justify-center z-40 transition-all duration-300 ease-out xl:hidden",
+          navHidden
+            ? "translate-y-36 opacity-0 pointer-events-none"
+            : "translate-y-0 opacity-100 pointer-events-none"
+        )}
+      >
+        <div className="pointer-events-auto relative flex items-center py-1.5 rounded-full bg-gradient-to-b from-white/55 via-white/35 to-white/25 dark:from-white/[0.12] dark:via-white/[0.06] dark:to-white/[0.03] backdrop-blur-2xl backdrop-saturate-150 border border-white/50 dark:border-white/[0.12] shadow-[0_8px_24px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)]">
+          {/* Five equal-width slots: the center More control is dead-center by construction. */}
+          {/* Slot 1-2: Home & Send */}
+          {leftMobileItems.map(({ href, label, icon: Icon }) => {
+            const current = currentTab === href;
+            return (
+              <div key={href} className="flex w-[56px] items-center justify-center">
+                <IntentPrefetchLink
+                  href={href}
+                  onClick={() => onTabClick?.(href)}
+                  aria-label={label}
+                  aria-current={current ? "page" : undefined}
+                  className={cn(
+                    "relative size-10 flex items-center justify-center rounded-full transition-colors duration-200 select-none",
+                    current
+                      ? "text-white"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white",
+                    focusRing
+                  )}
+                >
+                  {/* Smooth sliding active background pill */}
+                  {current ? (
+                    <motion.div
+                      layoutId="active-bottom-tab"
+                      initial={false}
+                      className="absolute inset-0 rounded-full bg-theme-nav-active shadow-xs"
+                      transition={{ type: "spring", stiffness: 480, damping: 36 }}
+                    />
+                  ) : null}
+
+                  <Icon className="relative z-10 size-[19px]" strokeWidth={current ? 2.3 : 1.8} aria-hidden="true" />
+                  <span className="sr-only">{label}</span>
+                </IntentPrefetchLink>
+              </div>
+            );
+          })}
+
+          {/* Slot 3: MORE Button (Larger than side options, Upside Arrow + More font) */}
+          <div className="flex w-[56px] items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setIsMoreOpen(true)}
+              aria-label="More Quick Actions"
+              aria-expanded={isMoreOpen}
+              className={cn(
+                "relative h-11 min-w-[54px] px-2.5 flex flex-col items-center justify-center rounded-full transition-all duration-200 select-none cursor-pointer active:scale-95 group",
+                isMoreOpen
+                  ? "bg-theme-nav-active text-white shadow-none ring-2 ring-primary/30"
+                  : "bg-transparent hover:bg-white/35 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200",
+                focusRing
+              )}
+            >
+              <ChevronUp
+                className={cn(
+                  "size-4 stroke-[2.6] transition-transform duration-200 text-slate-900 dark:text-white group-hover:-translate-y-0.5",
+                  isMoreOpen && "text-white rotate-180"
+                )}
+                aria-hidden="true"
+              />
+              <span
+                className={cn(
+                  "text-[10px] font-bold tracking-tight leading-none mt-0.5",
+                  isMoreOpen ? "text-white" : "text-slate-900 dark:text-slate-100"
+                )}
+              >
+                More
+              </span>
+            </button>
+          </div>
+
+          {/* Slot 4-5: Swap/Bridge & Vaults */}
+          {rightMobileItems.map(({ href, label, icon: Icon }) => {
+            const current = currentTab === href;
+            return (
+              <div key={href} className="flex w-[56px] items-center justify-center">
+                <IntentPrefetchLink
+                  href={href}
+                  onClick={() => onTabClick?.(href)}
+                  aria-label={label}
+                  aria-current={current ? "page" : undefined}
+                  className={cn(
+                    "relative size-10 flex items-center justify-center rounded-full transition-colors duration-200 select-none",
+                    current
+                      ? "text-white"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white",
+                    focusRing
+                  )}
+                >
+                  {/* Smooth sliding active background pill */}
+                  {current ? (
+                    <motion.div
+                      layoutId="active-bottom-tab"
+                      initial={false}
+                      className="absolute inset-0 rounded-full bg-theme-nav-active shadow-xs"
+                      transition={{ type: "spring", stiffness: 480, damping: 36 }}
+                    />
+                  ) : null}
+
+                  <Icon className="relative z-10 size-[19px]" strokeWidth={current ? 2.3 : 1.8} aria-hidden="true" />
+                  <span className="sr-only">{label}</span>
+                </IntentPrefetchLink>
+              </div>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Down-chevron under the revealed bar: slides it back out of the way. */}
+      {hasMobileBackHeader && !isInActiveChat && navRevealed ? (
+        <button
+          type="button"
+          onClick={() => setNavRevealedPath(null)}
+          aria-label="Hide navigation bar"
+          className="fixed inset-x-0 bottom-0 z-40 mx-auto flex justify-center pb-0.5 pt-1 text-muted-foreground/70 hover:text-foreground transition-colors xl:hidden cursor-pointer"
+        >
+          <ChevronDown className="size-4.5" aria-hidden="true" />
+        </button>
+      ) : null}
+
+      {/* Mobile More Quick Actions Drawer */}
+      <MobileMoreDrawer
+        isOpen={isMoreOpen}
+        onClose={() => setIsMoreOpen(false)}
+      />
+    </>
+  );
+}

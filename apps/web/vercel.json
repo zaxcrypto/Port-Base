@@ -1,0 +1,70 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/bridge-mint",
+      "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/health",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/gateway-sync",
+      "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/payments",
+      "schedule": "0 6 * * *"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "million-d.vercel.app"
+        }
+      ],
+      "destination": "https://fazer.pro",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "million-d.vercel.app"
+        }
+      ],
+      "destination": "https://fazer.pro/:path*",
+      "permanent": true
+    }
+  ],
+  "regions": [
+    "hnd1"
+  ],
+  "functions": {
+    "src/app/api/me/route.ts": {
+      "maxDuration": 10
+    },
+    "src/app/api/notifications/route.ts": {
+      "maxDuration": 10
+    },
+    "src/app/api/notifications/latest/route.ts": {
+      "maxDuration": 10
+    },
+    "src/app/api/accounts/route.ts": {
+      "maxDuration": 10
+    },
+    "src/app/api/accounts/*/route.ts": {
+      "maxDuration": 10
+    },
+    "src/app/api/security/app-lock/status/route.ts": {
+      "maxDuration": 10
+    },
+    "src/app/api/tokenized-stocks/route.ts": {
+      "maxDuration": 10
+    }
+  }
+}

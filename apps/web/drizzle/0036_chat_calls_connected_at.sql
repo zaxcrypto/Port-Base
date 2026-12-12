@@ -1,0 +1,1 @@
+ALTER TABLE "chat_calls" ADD COLUMN "connected_at" timestamp with time zone;

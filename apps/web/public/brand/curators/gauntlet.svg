@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Stylized Blue G block -->
+  <!-- Outer perimeter path of G -->
+  <path
+    d="M 18 14 h 22 v 6 h -16 v 22 h 16 v -10 h -6 v -6 h 12 v 22 h -28 Z"
+    fill="#4F46E5"
+  />
+  
+  <!-- Upper right Pink block -->
+  <rect x="42" y="19" width="6" height="6" rx="1" fill="#F43F5E" />
+
+  <!-- Bottom left Black block -->
+  <rect x="18" y="44" width="6" height="6" rx="0.5" fill="#000000" />
+</svg>
+
