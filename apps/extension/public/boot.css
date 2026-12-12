@@ -1,0 +1,149 @@
+body {
+  --boot-surface: #ffffff;
+  --boot-foreground: #0d1017;
+  background: var(--boot-surface);
+}
+:root[data-theme="dark"] body {
+  --boot-surface: #080a0f;
+  --boot-foreground: #f4f2f8;
+}
+.boot {
+  position: fixed;
+  inset: 0;
+  /* The iframe sibling comes later in document order, so without an explicit z-index it paints
+     (and hit-tests) above this layer even while transparent: the recovery buttons end up dead.
+     Once the site is ready `body.ready .boot` removes this layer entirely, so this only ever
+     covers the iframe while the splash or the error state is up. */
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--boot-surface);
+  transition: opacity 0.24s ease, visibility 0s linear 0.24s;
+}
+.boot-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  user-select: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.boot-brand.switching {
+  opacity: 0;
+  transform: scale(0.96);
+}
+.boot-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.05);
+}
+.boot-logo-platform {
+  width: 64px;
+  height: 64px;
+  border-radius: 9999px;
+  box-shadow: none;
+}
+:root[data-theme="dark"] .boot-logo {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+:root[data-theme="dark"] .boot-logo-platform {
+  box-shadow: none;
+}
+.boot-wordmark {
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  background-image: linear-gradient(100deg, var(--boot-foreground) 38%, color-mix(in srgb, var(--boot-foreground) 30%, transparent) 50%, var(--boot-foreground) 62%);
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: fazer-wordmark-shimmer 2.6s ease-in-out infinite;
+}
+.boot-wordmark-status {
+  font-size: 20px;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+  text-align: center;
+  padding: 0 24px;
+}
+.boot-status {
+  margin: 0;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: #5e6573;
+  text-align: center;
+  padding: 0 24px;
+}
+:root[data-theme="dark"] .boot-status {
+  color: #a39bb2;
+}
+.boot-recovery {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.boot-recovery[hidden],
+.boot-status[hidden] {
+  display: none;
+}
+.boot-btn {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 9999px;
+  border: 0;
+  cursor: pointer;
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: opacity 150ms ease, transform 120ms ease;
+}
+.boot-btn:active {
+  transform: scale(0.97);
+}
+.boot-btn-primary {
+  background: var(--fazer-brand, #0000ff);
+  color: #ffffff;
+}
+.boot-btn-primary:hover {
+  opacity: 0.92;
+}
+.boot-btn-secondary {
+  background: #ffffff;
+  color: #0d1017;
+  border: 1px solid rgba(13, 16, 23, 0.12);
+}
+:root[data-theme="dark"] .boot-btn-secondary {
+  background: #12151c;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+@keyframes fazer-wordmark-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+body.ready .boot {
+  display: none;
+  opacity: 0;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-wordmark {
+    animation: none;
+    color: var(--boot-foreground);
+    background: none;
+  }
+  .boot-brand { transition: none; }
+  .boot { transition: none; }
+}
