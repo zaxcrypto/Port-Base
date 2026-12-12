@@ -1,0 +1,20 @@
+{
+  "name": "dots-pay",
+  "private": true,
+  "packageManager": "pnpm@12.3.4",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @dots-pay/web dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "contracts:build": "cd contracts && forge build",
+    "contracts:test": "cd contracts && forge test",
+    "db:migrate": "pnpm --filter @dots-pay/web db:migrate",
+    "db:seed": "pnpm --filter @dots-pay/web db:seed",
+    "test:e2e": "pnpm --filter @dots-pay/web test:e2e"
+  }
+}
