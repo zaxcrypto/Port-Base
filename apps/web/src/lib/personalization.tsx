@@ -1,0 +1,288 @@
+"use client";
+
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import { useNetworkMode } from "@/lib/network-mode-client";
+import type { NetworkMode } from "@/lib/network-mode";
+
+export type ColorPalette = "base-blue" | "purple" | "blue" | "red" | "green" | "mono" | "brown" | "cyan";
+
+export interface ColorPaletteOption {
+  id: ColorPalette;
+  label: string;
+  dotColor: string; // Preview dot color
+  circleStyle: string; // Borderless circle background (diagonal split or solid)
+  previewGradient: string;
+  description: string;
+}
+
+export const COLOR_PALETTES: ColorPaletteOption[] = [
+  {
+    id: "base-blue",
+    label: "Base Blue",
+    dotColor: "#0000FF",
+    circleStyle: "#0000FF",
+    previewGradient: "from-[#0000ff] via-[#0000ff] to-[#0000ff]",
+    description: "Electric Base Blue",
+  },
+  {
+    id: "cyan",
+    label: "Arc Cyan",
+    dotColor: "#33b7dd",
+    circleStyle: "#33b7dd",
+    previewGradient: "from-[#33b7dd] via-[#2ba6c9] to-[#2192b3]",
+    description: "Pure Vivid Sky Blue / Turquoise Cyan",
+  },
+  {
+    id: "purple",
+    label: "Dark Purple",
+    dotColor: "#8b3dff",
+    circleStyle: "#8b3dff",
+    previewGradient: "from-[#06030a] via-[#2a0a4c] to-[#681cb3]",
+    description: "Deep Obsidian & Rich Violet",
+  },
+  {
+    id: "blue",
+    label: "Dark Blue",
+    dotColor: "#315cff",
+    circleStyle: "#315cff",
+    previewGradient: "from-[#020512] via-[#081d59] to-[#0f348e]",
+    description: "Classic Royal Blue & Midnight",
+  },
+  {
+    id: "red",
+    label: "Dark Red",
+    dotColor: "#e63946",
+    circleStyle: "#e63946",
+    previewGradient: "from-[#150204] via-[#5c0d16] to-[#8a1422]",
+    description: "Crimson & Dark Burgundy",
+  },
+  {
+    id: "green",
+    label: "Dark Green",
+    dotColor: "#2a9d8f",
+    circleStyle: "#2a9d8f",
+    previewGradient: "from-[#02120b] via-[#0a422a] to-[#126340]",
+    description: "Emerald & Deep Forest",
+  },
+  {
+    id: "brown",
+    label: "Dark Brown",
+    dotColor: "#c68b59",
+    circleStyle: "#c68b59",
+    previewGradient: "from-[#140a05] via-[#4a2612] to-[#753d1d]",
+    description: "Espresso & Warm Bronze",
+  },
+  {
+    id: "mono",
+    label: "Black & White",
+    dotColor: "#71717a",
+    circleStyle: "#71717a",
+    previewGradient: "from-[#050505] via-[#1c1c1f] to-[#333338]",
+    description: "Monochrome & Slate",
+  },
+];
+
+export const VALID_PALETTES: ColorPalette[] = ["base-blue", "cyan", "purple", "blue", "red", "green", "mono", "brown"];
+
+/**
+ * Mode-scoped palettes: Base Blue is the mainnet default and only shows on mainnet;
+ * testnet keeps the Arc Cyan family untouched. A palette stored for the other mode
+ * can never leak across the network switch.
+ */
+const PALETTE_STORAGE_KEYS: Record<NetworkMode, string> = {
+  mainnet: "fazer-palette-mainnet-v1",
+  testnet: "fazer-palette-testnet-v1",
+};
+const LEGACY_PALETTE_STORAGE_KEY = "fazer-palette-v3";
+
+export function defaultPaletteForMode(mode: NetworkMode): ColorPalette {
+  return mode === "testnet" ? "cyan" : "base-blue";
+}
+
+export function palettesForMode(mode: NetworkMode): ColorPaletteOption[] {
+  return mode === "testnet" ? COLOR_PALETTES.filter((p) => p.id !== "base-blue") : COLOR_PALETTES;
+}
+
+export function resolveStoredPaletteForMode(
+  mode: NetworkMode,
+  read: (key: string) => string | null = (key) => {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+): ColorPalette {
+  const valid = palettesForMode(mode).map((p) => p.id);
+  const scoped = read(PALETTE_STORAGE_KEYS[mode]) as ColorPalette | null;
+  if (scoped && valid.includes(scoped)) return scoped;
+  if (mode === "testnet") {
+    const legacy = read(LEGACY_PALETTE_STORAGE_KEY) as ColorPalette | null;
+    if (legacy && valid.includes(legacy)) return legacy;
+  }
+  return defaultPaletteForMode(mode);
+}
+
+export type NotificationPosition =
+  | "bottom-right"
+  | "top-middle"
+  | "bottom-middle"
+  | "top-right";
+
+export interface NotificationPositionOption {
+  id: NotificationPosition;
+  label: string;
+  mobileLabel?: string;
+  description: string;
+}
+
+export const NOTIFICATION_POSITIONS: NotificationPositionOption[] = [
+  {
+    id: "bottom-right",
+    label: "Bottom Right",
+    mobileLabel: "Bottom",
+    description: "Desktop right panel / Mobile bottom",
+  },
+  {
+    id: "top-middle",
+    label: "Top Middle",
+    mobileLabel: "Top",
+    description: "Header Dynamic Island",
+  },
+  {
+    id: "bottom-middle",
+    label: "Bottom Middle",
+    mobileLabel: "Bottom (Middle)",
+    description: "Centered at the bottom of the main activity column",
+  },
+  {
+    id: "top-right",
+    label: "Top Right",
+    mobileLabel: "Top (Right)",
+    description: "Above right Quick Actions panel",
+  },
+];
+
+const VALID_POSITIONS: NotificationPosition[] = [
+  "bottom-right",
+  "top-middle",
+  "bottom-middle",
+  "top-right",
+];
+
+interface PersonalizationContextType {
+  palette: ColorPalette;
+  setPalette: (palette: ColorPalette) => void;
+  toastPosition: NotificationPosition;
+  setToastPosition: (pos: NotificationPosition) => void;
+}
+
+const PersonalizationContext = createContext<PersonalizationContextType>({
+  palette: "cyan",
+  setPalette: () => {},
+  toastPosition: "bottom-right",
+  setToastPosition: () => {},
+});
+
+const ForcePaletteContext = createContext<(palette: ColorPalette | undefined) => void>(() => {});
+
+/** Shows a palette in this frame without saving it as the visitor preference. */
+export function useForcedPalette(palette: ColorPalette | null) {
+  const force = useContext(ForcePaletteContext);
+  useLayoutEffect(() => {
+    if (!palette) return;
+    force(palette);
+    return () => force(undefined);
+  }, [palette, force]);
+}
+
+const POSITION_STORAGE_KEY = "fazer-toast-position";
+
+export function PersonalizationProvider({ children }: { children: React.ReactNode }) {
+  const [networkMode] = useNetworkMode();
+  const [palette, setPaletteState] = useState<ColorPalette>(() => {
+    if (typeof window === "undefined") return defaultPaletteForMode("mainnet");
+    return resolveStoredPaletteForMode(networkMode);
+  });
+
+  const [forcedPalette, setForcedPalette] = useState<ColorPalette | undefined>(undefined);
+  const activePalette = forcedPalette ?? palette;
+
+  const [toastPosition, setToastPositionState] = useState<NotificationPosition>(() => {
+    if (typeof window === "undefined") return "bottom-right";
+    try {
+      const stored = localStorage.getItem(POSITION_STORAGE_KEY) as NotificationPosition | null;
+      if (stored && VALID_POSITIONS.includes(stored)) return stored;
+
+      // Default: desktop -> bottom-right, mobile -> top-middle (Apple Dynamic Island)
+      const isMobile = window.matchMedia("(max-width: 767px)").matches;
+      return isMobile ? "top-middle" : "bottom-right";
+    } catch {
+      // ignored
+    }
+    return "bottom-right";
+  });
+
+  // Network switch: load the other mode's own stored palette (Base Blue default on
+  // mainnet, Arc Cyan on testnet) without touching its saved preference. Adjusted
+  // during render so the data-palette attribute never lags a frame behind.
+  const [resolvedMode, setResolvedMode] = useState(networkMode);
+  if (resolvedMode !== networkMode) {
+    setResolvedMode(networkMode);
+    setPaletteState(resolveStoredPaletteForMode(networkMode));
+  }
+
+  // Single source of truth: the provider is the only post-hydration writer of
+  // data-palette. Stamping is a layout effect (pre-paint, so the attribute can
+  // never lag the palette state a frame behind), and a MutationObserver repairs
+  // any drift left by a non-React writer or a write between equal-valued commits.
+  const activePaletteRef = useRef(activePalette);
+  useLayoutEffect(() => {
+    activePaletteRef.current = activePalette;
+    const root = document.documentElement;
+    try {
+      root.setAttribute("data-palette", activePalette);
+      const heal = () => {
+        if (root.getAttribute("data-palette") !== activePaletteRef.current) {
+          root.setAttribute("data-palette", activePaletteRef.current);
+        }
+      };
+      const observer = new MutationObserver(heal);
+      observer.observe(root, { attributes: true, attributeFilter: ["data-palette"] });
+      return () => observer.disconnect();
+    } catch {
+      // ignored
+    }
+  }, [activePalette]);
+
+  const setPalette = (newPalette: ColorPalette) => {
+    setPaletteState(newPalette);
+    try {
+      localStorage.setItem(PALETTE_STORAGE_KEYS[networkMode], newPalette);
+      if (!forcedPalette) document.documentElement.setAttribute("data-palette", newPalette);
+    } catch {
+      // ignored
+    }
+  };
+
+  const setToastPosition = (pos: NotificationPosition) => {
+    setToastPositionState(pos);
+    try {
+      localStorage.setItem(POSITION_STORAGE_KEY, pos);
+    } catch {
+      // ignored
+    }
+  };
+
+  return (
+    <PersonalizationContext.Provider
+      value={{ palette: activePalette, setPalette, toastPosition, setToastPosition }}
+    >
+      <ForcePaletteContext.Provider value={setForcedPalette}>{children}</ForcePaletteContext.Provider>
+    </PersonalizationContext.Provider>
+  );
+}
+
+export function usePersonalization() {
+  return useContext(PersonalizationContext);
+}

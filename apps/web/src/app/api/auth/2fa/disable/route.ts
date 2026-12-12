@@ -1,0 +1,72 @@
+import { connection } from "next/server";
+import { z } from "zod";
+import { db } from "@/db/client";
+import { apiError, badRequest, guarded } from "@/lib/http";
+import {
+  disableTwoFactor,
+  isTwoFactorEnabled,
+  mfaVerifyErrorResponse,
+  requireTwoFactorStepUp,
+  verifyUserTotp,
+} from "@/lib/mfa";
+import { notifySafe } from "@/lib/notifications";
+import { limitRequest } from "@/lib/rate-limit";
+import { refreshSessionFreshness, requireVerifiedSession } from "@/lib/session";
+
+const bodySchema = z.object({
+  totpCode: z.string().trim().min(6).max(12),
+  stepUpToken: z.string().min(1).optional(),
+});
+
+/**
+ * POST /api/auth/2fa/disable
+ * Disables 2FA after fresh step-up verification AND fresh TOTP code verification, and
+ * invalidates all other active sessions.
+ */
+export async function POST(request: Request) {
+  return guarded("auth/2fa/disable", async () => {
+    await connection();
+    const authSession = await requireVerifiedSession();
+    if (authSession instanceof Response) return authSession;
+    const userId = authSession.user.id;
+
+    const limited = await limitRequest(`mfa-disable:${userId}`, 5, 15 * 60 * 1000);
+    if (limited) return limited;
+
+    if (!(await isTwoFactorEnabled(db(), userId))) {
+      return apiError(400, "BAD_REQUEST", "Two-factor authentication is not enabled.");
+    }
+
+    const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return badRequest(parsed.error);
+
+    const stepUpBlocked = await requireTwoFactorStepUp(request, {
+      userId,
+      actionScope: "2fa_manage",
+      bodyStepUpToken: parsed.data.stepUpToken,
+    });
+    if (stepUpBlocked) return stepUpBlocked;
+
+    const totpCheck = await verifyUserTotp(db(), {
+      userId,
+      code: parsed.data.totpCode,
+    });
+    if (!totpCheck.ok) return mfaVerifyErrorResponse(totpCheck);
+
+    await refreshSessionFreshness(db(), authSession.session.id);
+    await disableTwoFactor(db(), {
+      userId,
+      currentSessionId: authSession.session.id,
+    });
+
+    await notifySafe(db(), {
+      userId,
+      type: "security",
+      title: "Two-Factor Authentication Disabled",
+      body: "2FA was disabled and all other active sessions were signed out.",
+      dedupeKey: `security:2fa-disabled:${userId}:${Date.now()}`,
+    });
+
+    return Response.json({ enabled: false });
+  });
+}

@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="935" viewBox="0 0 1024 935" fill="none">
+  <title>Fazer 3D Silver-White Faceted Blade Mark (Transparent Background)</title>
+  <defs>
+    <!-- Core Base Body: Porcelain White to Cool Silver Shadow -->
+    <linearGradient id="fazer-silver-core" x1="12%" y1="10%" x2="88%" y2="90%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="38%" stop-color="#F6F7FB" />
+      <stop offset="72%" stop-color="#E1E4EE" />
+      <stop offset="100%" stop-color="#C4C9DA" />
+    </linearGradient>
+
+    <!-- Upper Wing Top Bevel: Pure Specular White Highlight -->
+    <linearGradient id="fazer-silver-top-bevel" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="60%" stop-color="#FCFDFF" />
+      <stop offset="100%" stop-color="#EDEFF6" />
+    </linearGradient>
+
+    <!-- Upper Wing Left Underside Fold: Deep Sculpted Silver Shadow -->
+    <linearGradient id="fazer-silver-under-left" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#B8BDD0" />
+      <stop offset="45%" stop-color="#CDD2E2" />
+      <stop offset="100%" stop-color="#DFE3EF" />
+    </linearGradient>
+
+    <!-- Upper Wing Right Front Facet: Crisp White-to-Silver Plane -->
+    <linearGradient id="fazer-silver-top-front" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="52%" stop-color="#F3F5FA" />
+      <stop offset="100%" stop-color="#CFD4E4" />
+    </linearGradient>
+
+    <!-- Main Left Spine Blade: Bright Lit Edge -->
+    <linearGradient id="fazer-silver-spine-left" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#F8F9FC" />
+      <stop offset="100%" stop-color="#DCE0EC" />
+    </linearGradient>
+
+    <!-- Main Spine Right Inner Bevel: Mid-Tone Silver Contrast -->
+    <linearGradient id="fazer-silver-spine-inner" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D5DAE8" />
+      <stop offset="50%" stop-color="#E4E7F1" />
+      <stop offset="100%" stop-color="#B9C0D4" />
+    </linearGradient>
+
+    <!-- Lower Crossbar Top Facet: Specular White -->
+    <linearGradient id="fazer-silver-mid-top" x1="0%" y1="0%" x2="75%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#F9FAFD" />
+      <stop offset="100%" stop-color="#E3E6F0" />
+    </linearGradient>
+
+    <!-- Lower Crossbar Underside Bevel: Shaded Metallic Silver -->
+    <linearGradient id="fazer-silver-mid-under" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C2C7D9" />
+      <stop offset="55%" stop-color="#D4D9E7" />
+      <stop offset="100%" stop-color="#AEB5CA" />
+    </linearGradient>
+
+    <!-- Lower Tail Swept Facet: Soft Silver-White -->
+    <linearGradient id="fazer-silver-foot" x1="0%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#D2D7E6" />
+      <stop offset="48%" stop-color="#EAECEF" />
+      <stop offset="100%" stop-color="#F8F9FC" />
+    </linearGradient>
+
+    <!-- Crisp Metallic Edge Stroke -->
+    <linearGradient id="fazer-silver-edge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A8B0C5" stop-opacity="0.65" />
+      <stop offset="50%" stop-color="#C5CBD9" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#8E96AD" stop-opacity="0.7" />
+    </linearGradient>
+  </defs>
+
+  <g id="fazer-3d-mark">
+    <!-- 1. Core Silhouette Base -->
+    <path
+      id="facet-core"
+      fill="url(#fazer-silver-core)"
+      stroke="url(#fazer-silver-edge)"
+      stroke-width="1.25"
+      stroke-linejoin="round"
+      d="M79.5 130.5 L398.5 220.5 L945.5 203.0 L815.0 307.5 L428.0 388.0 L124.5 894.5 L295.0 361.5 L539.5 295.0 L272.5 318.0 Z"
+    />
+
+    <!-- 2. Upper Wing Top Lit Bevel -->
+    <path
+      id="facet-top-bevel"
+      fill="url(#fazer-silver-top-bevel)"
+      d="M79.5 130.5 L398.5 220.5 L945.5 203.0 L573.0 273.0 L273.5 268.0 Z"
+    />
+
+    <!-- 3. Upper Wing Left Underside Shadow Fold -->
+    <path
+      id="facet-under-left"
+      fill="url(#fazer-silver-under-left)"
+      d="M79.5 130.5 L273.5 268.0 L387.5 292.0 L539.5 295.0 L272.5 318.0 Z"
+    />
+
+    <!-- 4. Upper Wing Right Front Facet -->
+    <path
+      id="facet-top-front"
+      fill="url(#fazer-silver-top-front)"
+      d="M573.0 273.0 L945.5 203.0 L815.0 307.5 L428.0 388.0 L488.5 339.0 L664.0 299.0 Z"
+    />
+
+    <!-- 5. Upper Inner Ridge Crease -->
+    <path
+      id="facet-inner-ridge"
+      fill="url(#fazer-silver-spine-inner)"
+      d="M295.0 361.5 L539.5 295.0 L573.0 273.0 L664.0 299.0 L488.5 339.0 L438.0 378.5 Z"
+    />
+
+    <!-- 6. Main Left Spine Lit Blade -->
+    <path
+      id="facet-spine-left"
+      fill="url(#fazer-silver-spine-left)"
+      d="M295.0 361.5 L438.0 378.5 L212.5 745.0 L124.5 894.5 Z"
+    />
+
+    <!-- 7. Lower Crossbar & Tail Assembly -->
+    <path
+      id="facet-lower-assembly"
+      fill="url(#fazer-silver-core)"
+      stroke="url(#fazer-silver-edge)"
+      stroke-width="1.2"
+      stroke-linejoin="round"
+      d="M212.5 745.0 L443.5 432.5 L848.5 375.5 L704.5 491.5 L465.5 520.5 L646.5 552.5 L414.5 599.5 L124.5 894.5 Z"
+    />
+
+    <!-- 8. Lower Crossbar Top Lit Facet -->
+    <path
+      id="facet-mid-top"
+      fill="url(#fazer-silver-mid-top)"
+      d="M443.5 432.5 L848.5 375.5 L716.0 462.5 L460.5 518.5 Z"
+    />
+
+    <!-- 9. Lower Crossbar Underside Metallic Fold -->
+    <path
+      id="facet-mid-under"
+      fill="url(#fazer-silver-mid-under)"
+      d="M460.5 518.5 L716.0 462.5 L704.5 491.5 L465.5 520.5 Z"
+    />
+
+    <!-- 10. Lower Tail Swept Fin -->
+    <path
+      id="facet-lower-fin"
+      fill="url(#fazer-silver-foot)"
+      d="M402.0 562.5 L465.5 520.5 L646.5 552.5 L414.5 599.5 L212.5 745.0 Z"
+    />
+
+    <!-- 11. Lower Spine Inner Shadow -->
+    <path
+      id="facet-lower-spine-shadow"
+      fill="url(#fazer-silver-spine-inner)"
+      d="M212.5 745.0 L443.5 432.5 L460.5 518.5 L402.0 562.5 L124.5 894.5 Z"
+    />
+
+    <!-- Subtle Internal Facet Crease Lines -->
+    <g stroke="url(#fazer-silver-edge)" stroke-width="0.9" stroke-linecap="round" opacity="0.7">
+      <line x1="79.5" y1="130.5" x2="273.5" y2="268.0" />
+      <line x1="273.5" y1="268.0" x2="539.5" y2="295.0" />
+      <line x1="295.0" y1="361.5" x2="438.0" y2="378.5" />
+      <line x1="573.0" y1="273.0" x2="664.0" y2="299.0" />
+      <line x1="443.5" y1="432.5" x2="460.5" y2="518.5" />
+      <line x1="460.5" y1="518.5" x2="716.0" y2="462.5" />
+    </g>
+  </g>
+</svg>
+

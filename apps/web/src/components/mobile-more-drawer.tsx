@@ -1,0 +1,239 @@
+"use client";
+
+import { useState, useMemo, useEffect, useSyncExternalStore } from "react";
+import { X } from "lucide-react";
+import { motion } from "motion/react";
+import { DrawerPortal } from "@/components/drawer-shell";
+import {
+  ALL_ACTIONS,
+  getSavedOrder,
+  QuickActionButton,
+  type QuickDrawerKey,
+} from "@/components/aside-quick-start";
+import { SendDrawer } from "@/components/send-drawer";
+import { ClaimDrawer } from "@/components/claim-drawer";
+import { ReceiveDrawer } from "@/components/receive-drawer";
+import { CctpBridgeDrawer } from "@/components/cctp-bridge-drawer";
+import { VaultsDrawer } from "@/components/vaults-drawer";
+import { GatewayDrawer } from "@/components/gateway-drawer";
+import { ChatDrawer } from "@/components/chat-drawer";
+import { PortfolioDrawer } from "@/components/portfolio-drawer";
+import { QuickSettingsDrawer } from "@/components/quick-settings-drawer";
+import { RefundsDrawer } from "@/components/refunds-drawer";
+import { SwapDrawer } from "@/components/swap-drawer";
+import { QrScanDrawer } from "@/components/qr-scan-drawer";
+import type { ParsedPaymentQr } from "@/lib/qr-parser";
+import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
+import {
+  getPersistedWalletSnapshot,
+  subscribePersistedWalletSnapshots,
+} from "@/lib/use-live-wallet";
+import { useAuthGate } from "@/lib/use-auth-gate";
+import { useNetworkMode } from "@/lib/network-mode-client";
+import { useIsMounted } from "@/lib/use-is-mounted";
+import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
+
+function subscribeQuickActionSnapshot(notify: () => void): () => void {
+  const offSnapshots = subscribePersistedWalletSnapshots(notify);
+  const offUser = onActiveUserChange(notify);
+  return () => {
+    offSnapshots();
+    offUser();
+  };
+}
+
+export function MobileMoreDrawer({
+  isOpen,
+  onClose,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+}) {
+  const mounted = useIsMounted();
+  const [activeDrawer, setActiveDrawer] = useState<QuickDrawerKey | null>(null);
+  const [isScanOpen, setIsScanOpen] = useState(false);
+  const [scannedQr, setScannedQr] = useState<ParsedPaymentQr | null>(null);
+
+  const { gate } = useAuthGate();
+  const [networkMode] = useNetworkMode();
+  // Same as AsideQuickStart: the persisted wallet snapshot supplies the address without a
+  // /api/wallet fetch on every mount; ReceiveDrawer's gated useLiveWallet covers any miss.
+  const address = useSyncExternalStore(
+    subscribeQuickActionSnapshot,
+    () => getPersistedWalletSnapshot(getActiveUserId(), networkMode)?.walletAddress ?? null,
+    () => null,
+  );
+
+  const storageKey = useMemo(() => {
+    return address
+      ? `fazer_quick_actions_order_${address.toLowerCase()}`
+      : "fazer_quick_actions_order_guest";
+  }, [address]);
+
+  const order = useMemo<QuickDrawerKey[]>(
+    () => getSavedOrder(storageKey, networkMode),
+    [storageKey, networkMode],
+  );
+
+  useLockBodyScroll(isOpen);
+
+  // Close on Escape key press
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
+  const handleActionClick = (key: QuickDrawerKey) => {
+    // Signed-out clicks never open a drawer: they go straight to sign-in and come back.
+    gate(() => {
+      // Close the More drawer and open the selected feature drawer
+      onClose();
+      // "qr" opens the full-screen scanner; a successful scan flows into the Send wizard drawer
+      if (key === "qr") {
+        setIsScanOpen(true);
+        return;
+      }
+      setActiveDrawer(key);
+    });
+  };
+
+  const orderedItems = useMemo(() => {
+    return order.map((key) => ALL_ACTIONS[key]);
+  }, [order]);
+
+  if (!mounted) return null;
+
+  return (
+    <>
+      <DrawerPortal isOpen={isOpen} onClose={onClose} zIndex="z-[100]">
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick Actions"
+          initial={{ y: "100%" }}
+          animate={{ y: 0 }}
+          exit={{ y: "100%" }}
+          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+          className="relative z-10 w-full max-w-lg bg-card dark:bg-[#0B0C10] border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col transform-gpu select-none max-h-[88dvh]"
+        >
+          {/* Native iOS drag handle pill */}
+          <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 mb-1 shrink-0" />
+
+          {/* Top Header: Centered Title + Right Close Button */}
+          <div className="relative flex items-center justify-between px-5 pt-2 pb-2.5 shrink-0 border-b border-border/40">
+            {/* Left Spacer to perfectly balance the right Close button */}
+            <div className="size-8 shrink-0" />
+
+            {/* Centered Title */}
+            <h2 className="text-[16px] sm:text-[17px] font-bold text-foreground tracking-tight text-center">
+              Quick Actions
+            </h2>
+
+            {/* Right Close Button */}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="size-8 rounded-full bg-muted/60 hover:bg-muted dark:bg-[#232730] dark:hover:bg-[#2B303A] dark:text-[#D8DCE3] active:scale-95 text-muted-foreground flex items-center justify-center transition-all cursor-pointer shrink-0"
+            >
+              <X className="size-4 stroke-[2.2]" />
+            </button>
+          </div>
+
+          {/* 3-column grid of Liquid Glassmorphism quick-action buttons */}
+          <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto overscroll-contain no-scrollbar pb-8">
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+              {orderedItems.map((action, idx) => (
+                <QuickActionButton
+                  key={action.key}
+                  item={action}
+                  index={idx}
+                  isEditing={false}
+                  isSelected={false}
+                  prominent
+                  onClick={() => handleActionClick(action.key)}
+                />
+              ))}
+            </div>
+          </div>
+        </motion.div>
+      </DrawerPortal>
+
+      {/* Connected Drawers */}
+      <SendDrawer
+        isOpen={activeDrawer === "send"}
+        initialQrScan={scannedQr}
+        onClose={() => {
+          setActiveDrawer(null);
+          setScannedQr(null);
+        }}
+      />
+
+      <QrScanDrawer
+        isOpen={isScanOpen}
+        onClose={() => setIsScanOpen(false)}
+        onScan={(parsed) => {
+          setScannedQr(parsed);
+          setActiveDrawer("send");
+        }}
+        onOpenMyQr={() => setActiveDrawer("receive")}
+      />
+
+      <ClaimDrawer
+        isOpen={activeDrawer === "claim"}
+        onClose={() => setActiveDrawer(null)}
+      />
+
+      <RefundsDrawer
+        isOpen={activeDrawer === "refunds"}
+        onClose={() => setActiveDrawer(null)}
+      />
+
+      <ReceiveDrawer
+        isOpen={activeDrawer === "receive"}
+        onClose={() => setActiveDrawer(null)}
+        address={address}
+      />
+
+      <CctpBridgeDrawer
+        isOpen={activeDrawer === "bridge"}
+        onClose={() => setActiveDrawer(null)}
+      />
+
+      <VaultsDrawer
+        isOpen={activeDrawer === "vault"}
+        onClose={() => setActiveDrawer(null)}
+      />
+
+      <ChatDrawer
+        isOpen={activeDrawer === "chat"}
+        onClose={() => setActiveDrawer(null)}
+      />
+
+      <SwapDrawer
+        isOpen={activeDrawer === "swap"}
+        onClose={() => setActiveDrawer(null)}
+      />
+
+      <GatewayDrawer
+        isOpen={activeDrawer === "gateway"}
+        onClose={() => setActiveDrawer(null)}
+      />
+
+      <PortfolioDrawer
+        isOpen={activeDrawer === "portfolio"}
+        onClose={() => setActiveDrawer(null)}
+      />
+
+      <QuickSettingsDrawer
+        isOpen={activeDrawer === "settings"}
+        onClose={() => setActiveDrawer(null)}
+      />
+    </>
+  );
+}

@@ -1,0 +1,2 @@
+ALTER TABLE "bridge_transfers" ADD COLUMN "forwarded" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "bridge_transfers" ADD COLUMN "forward_max_fee_units" numeric(78, 0) DEFAULT '0' NOT NULL;

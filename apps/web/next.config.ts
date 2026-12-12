@@ -1,0 +1,118 @@
+import type { NextConfig } from "next";
+
+const EMBED_PERMISSIONS_POLICY = "camera=(self), microphone=(self), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self), clipboard-write=(self)";
+
+const EXTENSION_EMBED_HEADERS = [
+  {
+    key: "Content-Security-Policy",
+    // frame-ancestors is enforced against the WHOLE ancestor chain, not just the direct parent:
+    // the orb floats /panel inside an extension page which itself sits inside whatever site
+    // the user is browsing, so an allowlist of named sites can never cover the orb's every-site
+    // design and the frame dies with ERR_BLOCKED_BY_RESPONSE. `https:` admits any secure outer
+    // page; clickjacking resistance for money movement does not come from this list but from the
+    // mandatory useInPlainView check plus the passkey/PIN step-up every execution requires.
+    value: "frame-ancestors 'self' chrome-extension: https:",
+  },
+  {
+    key: "Permissions-Policy",
+    value: EMBED_PERMISSIONS_POLICY,
+  },
+];
+
+// Same embed surface minus `https:`: only Fazer itself, the extension's own pages, and
+// Telegram may frame these routes - an arbitrary outer site can no longer wrap them.
+const EXTENSION_ONLY_EMBED_HEADERS = [
+  {
+    key: "Content-Security-Policy",
+    value: "frame-ancestors 'self' chrome-extension: https://web.telegram.org https://*.telegram.org",
+  },
+  {
+    key: "Permissions-Policy",
+    value: EMBED_PERMISSIONS_POLICY,
+  },
+];
+
+const EXTENSION_EMBED_ROUTES = [
+  "/wallet/:path*",
+  "/send/:path*",
+  "/claim/:path*",
+  "/refunds/:path*",
+  "/chat/:path*",
+  "/settings/:path*",
+  "/bridge/:path*",
+  "/gateway/:path*",
+  "/vaults/:path*",
+  "/profile/:path*",
+  "/receive/:path*",
+] as const;
+
+const nextConfig: NextConfig = {
+  /* config options here */
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "images.unsplash.com",
+      },
+    ],
+    localPatterns: [{ pathname: "/**" }],
+  },
+  cacheComponents: true,
+  // The CDP SDK lazy-loads optional x402 peer modules at runtime; bundling it makes Turbopack
+  // resolve those dynamic imports at build time and fail. Keeping it external leaves resolution to Node.
+  serverExternalPackages: ["@coinbase/cdp-sdk"],
+  // For presenting from a dev server: DOTS_DEMO=1 hides Next's development badge. Errors still show.
+  devIndicators: process.env.DOTS_DEMO === "1" ? false : undefined,
+  // Only Fazer itself and the Fazer extension's popup and side panel may frame these pages, so no other site
+  // can overlay them to trick a click. An extension page's frames only get the Dots session if that
+  // extension was given access to this site. The panel and orb-reachable app routes alone may also sit inside
+  // x.com, where the extension draws the wallet on the page. The later entries win over /:path*.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          // Telegram WebApp browsers (web.telegram.org, *.telegram.org) and Fazer's own extension may
+          // frame the app; every other origin is denied so no third-party site can clickjack a payment.
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self' chrome-extension: https://web.telegram.org https://*.telegram.org" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // QR scanning needs the camera and voice/video calls the mic; nothing else is granted.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=()" },
+          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+        ],
+      },
+      {
+        source: "/verify/:path*",
+        headers: EXTENSION_EMBED_HEADERS,
+      },
+      {
+        source: "/panel/:path*",
+        headers: EXTENSION_EMBED_HEADERS,
+      },
+      ...EXTENSION_EMBED_ROUTES.map((source) => ({
+        source,
+        headers: EXTENSION_ONLY_EMBED_HEADERS,
+      })),
+      {
+        source: "/brand/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=3600, must-revalidate" }],
+      },
+    ];
+  },
+  partialPrefetching: true,
+  experimental: {
+    agentUpgrade: "security",
+    ...(process.env.NEXT_BUILD_CPUS ? { cpus: Number(process.env.NEXT_BUILD_CPUS) } : {}),
+  },
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
+      },
+    },
+  },
+};
+
+export default nextConfig;

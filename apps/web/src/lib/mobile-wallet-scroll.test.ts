@@ -1,0 +1,45 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const walletFile = (file: string) => readFileSync(join(__dirname, "..", "app", "(app)", "wallet", file), "utf8");
+// The shell's frame and the hero card's markup live in their shared presentational modules.
+const walletShell = walletFile("wallet-shell.tsx") + walletFile("wallet-shell-layout.tsx");
+const walletOverview = walletFile("wallet-overview.tsx") + walletFile("wallet-hero-card.tsx");
+const appShell = readFileSync(join(__dirname, "..", "components", "app-shell.tsx"), "utf8");
+
+describe("mobile wallet first-scroll stability invariants", () => {
+  it("disables CSS scroll anchoring and declares vertical touch panning on the wallet scroll container", () => {
+    expect(walletShell).toContain("[overflow-anchor:none]");
+    expect(walletShell).toContain("touch-pan-y");
+  });
+
+  it("never mutates the --hero-h spacer mid-scroll and attaches the scroll listener once", () => {
+    expect(walletOverview).toContain("if (!heroHeightInitialized || scrollEl.scrollTop <= 0)");
+    expect(walletOverview).toContain("pendingHeroHeightMeasure");
+    expect(walletOverview).toContain("new ResizeObserver");
+    // The scroll/measure effect must not tear down the scroll listener on balance/status updates.
+    expect(walletOverview).toContain("}, [scrollRef, rootRef]);");
+    expect(walletOverview).not.toContain(
+      "}, [scrollRef, rootRef, remote.status, showNotice, totalPortfolio]);",
+    );
+  });
+
+  it("keeps the floating hero background non-blocking so swipes over the hero scroll smoothly while controls remain tappable", () => {
+    expect(walletOverview).toContain(
+      "wallet-scroll-driven pointer-events-none absolute top-0 inset-x-0 bottom-[40px] xl:bottom-0 z-10 bg-theme-hero",
+    );
+    expect(walletOverview).not.toContain(
+      "wallet-scroll-driven pointer-events-auto absolute top-0 inset-x-0 bottom-[40px] xl:bottom-0 z-10 bg-theme-hero",
+    );
+    // All interactive hero controls must keep pointer-events-auto.
+    expect(walletOverview).toContain('aria-label="Open profile"');
+    expect(walletOverview).toContain('aria-label="Open notifications"');
+    expect(walletOverview).toContain("data-action-circle=");
+    expect(walletOverview).toContain("pointer-events-auto grid size-14");
+  });
+
+  it("locks AppShell to Telegram stable viewport height when inside TMA with 100dvh fallback", () => {
+    expect(appShell).toContain("h-[var(--tg-viewport-stable-height,100dvh)]");
+  });
+});

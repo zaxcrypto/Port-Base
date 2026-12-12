@@ -1,0 +1,102 @@
+export const maxDuration = 10;
+
+import { connection } from "next/server";
+import { eq } from "drizzle-orm";
+import { db } from "@/db/client";
+import { settings } from "@/db/schema";
+import { networkModeRequest, networkModeResponse } from "@/lib/api/contract";
+import { circleWalletProvider } from "@/lib/circle";
+import { getCircleEnvironmentConfig } from "@/lib/env";
+import { apiError, badRequest, guarded } from "@/lib/http";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
+import { parseNetworkMode } from "@/lib/network-mode";
+import { limitRequest } from "@/lib/rate-limit";
+import { requireUser } from "@/lib/session";
+import { DEFAULT_SETTINGS } from "@/lib/settings";
+import { ensureWallet } from "@/lib/wallets";
+
+/**
+ * GET/PUT /api/settings/network-mode
+ * The user's deliberate cryptographic environment. Server-side social automation reads this stored
+ * value because webhooks and cron passes have no browser localStorage context. Testnet wallet creation
+ * happens only here, when testnet is first selected.
+ */
+export async function GET(request: Request) {
+  return guarded("settings/network-mode:get", async () => {
+    await connection();
+    const user = await requireUser();
+    if (user instanceof Response) return user;
+    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+    if (lockBlock) return lockBlock;
+    const limited = await limitRequest(`network-mode-read:${user.id}`, 120);
+    if (limited) return limited;
+    const database = db();
+    const [row] = await database
+      .select({ selectedNetworkMode: settings.selectedNetworkMode })
+      .from(settings)
+      .where(eq(settings.userId, user.id));
+    return Response.json(networkModeResponse.parse({ networkMode: parseNetworkMode(row?.selectedNetworkMode) }));
+  });
+}
+
+export async function PUT(request: Request) {
+  return guarded("settings/network-mode:put", async () => {
+    await connection();
+    const user = await requireUser();
+    if (user instanceof Response) return user;
+    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+    if (lockBlock) return lockBlock;
+    const limited = await limitRequest(`network-mode:${user.id}`, 30);
+    if (limited) return limited;
+    const parsed = networkModeRequest.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return badRequest(parsed.error);
+    const mode = parsed.data.networkMode;
+    const database = db();
+    const [current] = await database.select().from(settings).where(eq(settings.userId, user.id)).limit(1);
+    const values = current
+      ? {
+        dailyLimitUnits: current.dailyLimitUnits,
+        passkeyThresholdUnits: current.passkeyThresholdUnits,
+        socialPayLimitUnits: current.socialPayLimitUnits,
+        applyLimitsInternal: current.applyLimitsInternal,
+        xReplyLimitUnits: current.xReplyLimitUnits,
+        telegramPerTxLimitUnits: current.telegramPerTxLimitUnits,
+        telegramDailyLimitUnits: current.telegramDailyLimitUnits,
+        telegramRequireWebApprovalAboveUnits: current.telegramRequireWebApprovalAboveUnits,
+      }
+      : {
+        dailyLimitUnits: DEFAULT_SETTINGS.dailyLimit,
+        passkeyThresholdUnits: DEFAULT_SETTINGS.passkeyThreshold,
+        socialPayLimitUnits: DEFAULT_SETTINGS.socialPayLimit,
+        applyLimitsInternal: false,
+        telegramDailyLimitUnits: DEFAULT_SETTINGS.telegramDailyLimit ?? 100_000_000n,
+        telegramRequireWebApprovalAboveUnits: DEFAULT_SETTINGS.telegramRequireWebApprovalAbove ?? 50_000_000n,
+      };
+    if (mode === "testnet") {
+      try {
+        getCircleEnvironmentConfig("testnet");
+      } catch (error) {
+        return apiError(
+          503,
+          "SERVICE_UNAVAILABLE",
+          error instanceof Error
+            ? error.message
+            : "Circle testnet configuration missing CIRCLE_TEST_API_KEY, CIRCLE_TEST_ENTITY_SECRET, CIRCLE_TEST_WALLET_SET_ID",
+        );
+      }
+      // An existing wallet only revalidates against Circle here, so a transient upstream blip
+      // must never wedge the mode toggle itself - validation is best-effort, while first-time
+      // provisioning (no row yet) stays strictly fail-closed.
+      await ensureWallet(database, user.id, circleWalletProvider, {
+        networkMode: "testnet",
+        failOpenValidationOnUpstreamError: true,
+      });
+    }
+    await database
+      .insert(settings)
+      .values({ userId: user.id, ...values, selectedNetworkMode: mode })
+      .onConflictDoUpdate({ target: settings.userId, set: { selectedNetworkMode: mode } });
+    return Response.json(networkModeResponse.parse({ networkMode: mode }));
+  });
+}
+

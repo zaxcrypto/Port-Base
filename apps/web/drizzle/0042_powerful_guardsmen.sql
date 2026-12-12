@@ -1,0 +1,1 @@
+ALTER TABLE "bridge_transfers" ADD COLUMN "via_router" boolean DEFAULT false NOT NULL;

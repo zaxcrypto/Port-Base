@@ -1,0 +1,384 @@
+"use client";
+
+import Image from "next/image";
+import { useState, useSyncExternalStore } from "react";
+import { DrawerPortal } from "@/components/drawer-shell";
+import { toast } from "@/components/dynamic-island-toast";
+import { ReceiveDrawer } from "@/components/receive-drawer";
+import { FazerReceiptActions, FazerReceiptCard, FazerReceiptHeader } from "@/components/fazer-receipt";
+import { WizardFooter } from "@/components/wizard-footer";
+import { motion } from "motion/react";
+import { X } from "lucide-react";
+import { useVaults } from "../vault-context";
+import { formatStockAmount } from "@/lib/tokenized-stocks";
+import { useOnAnotherSite } from "@/lib/on-another-site";
+import { useInPlainView } from "@/lib/use-in-plain-view";
+import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
+import { useGasPreflight } from "@/lib/use-gas-preflight";
+import { cn } from "@/lib/utils";
+import { VaultProcessingState } from "./safe-logo";
+import type { BorrowMarket } from "../types";
+
+export interface VaultBorrowDrawerProps {
+  market: BorrowMarket | null;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+type BorrowStep = "input" | "executing" | "success";
+
+const emptySubscribe = () => () => {};
+
+function healthFactorClass(hf: number): string {
+  if (hf >= 1.5) return "text-success";
+  if (hf >= 1.2) return "text-amber-800 dark:text-amber-400";
+  return "text-destructive";
+}
+
+function healthFactorLabel(hf: number): string {
+  if (hf >= 1.5) return "Safe";
+  if (hf >= 1.2) return "Moderate";
+  return "High Risk";
+}
+
+export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawerProps) {
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const [step, setStep] = useState<BorrowStep>("input");
+  const [collateralStr, setCollateralStr] = useState("");
+  const [borrowStr, setBorrowStr] = useState("");
+  const onAnotherSite = useOnAnotherSite();
+  const [confirmEl, setConfirmEl] = useState<HTMLDivElement | null>(null);
+  const { plain: confirmPlain } = useInPlainView(confirmEl, onAnotherSite);
+  const confirmBlocked = onAnotherSite && !confirmPlain;
+  const [errorMsg, setErrorMsg] = useState("");
+  const [receiveOpen, setReceiveOpen] = useState(false);
+  const [preflightNonce, setPreflightNonce] = useState(0);
+  const [txResult, setTxResult] = useState<{ txHash: string; explorerUrl: string | null }>({ txHash: "", explorerUrl: null });
+
+  const [prevOpenKey, setPrevOpenKey] = useState("");
+  const currentOpenKey = isOpen ? `${market?.id || ""}` : "";
+  if (isOpen && prevOpenKey !== currentOpenKey) {
+    setPrevOpenKey(currentOpenKey);
+    setStep("input");
+    setCollateralStr("");
+    setBorrowStr("");
+    setErrorMsg("");
+    setTxResult({ txHash: "", explorerUrl: null });
+  }
+
+  const { stockBalances, borrow } = useVaults();
+
+  useLockBodyScroll(isOpen);
+
+  const available = market ? (stockBalances[market.symbol] ?? 0) : 0;
+  const collateralShares = parseFloat(collateralStr) || 0;
+  const collateralUsd = market ? collateralShares * market.priceUsd : 0;
+  const maxBorrowUsdc = market ? collateralUsd * market.lltv : 0;
+  const borrowUsdc = parseFloat(borrowStr) || 0;
+  const hf = market && borrowUsdc > 0 ? (collateralUsd * market.lltv) / borrowUsdc : Infinity;
+  const liquidationPrice = market && collateralShares > 0 ? borrowUsdc / (collateralShares * market.lltv) : 0;
+  const sliderPct = maxBorrowUsdc > 0 ? Math.min(100, (borrowUsdc / maxBorrowUsdc) * 100) : 0;
+
+  const valid =
+    Boolean(market) &&
+    collateralShares > 0 &&
+    collateralShares <= available + 1e-9 &&
+    borrowUsdc > 0 &&
+    borrowUsdc <= maxBorrowUsdc + 1e-9;
+  const gasPreflight = useGasPreflight(
+    "vault",
+    market?.symbol ?? "USDC",
+    valid ? String(collateralShares) : "",
+    Boolean(isOpen && step === "input" && valid),
+    preflightNonce,
+  );
+
+  if (!mounted || !market) return null;
+
+  const inputError =
+    collateralShares > available + 1e-9
+      ? `Exceeds available ${market.symbol} balance`
+      : borrowUsdc > maxBorrowUsdc + 1e-9
+        ? "Exceeds max borrowable USDC for this collateral"
+        : null;
+  const inputHint = !inputError && (collateralShares <= 0 || borrowUsdc <= 0) ? "Enter collateral and borrow amounts" : null;
+
+  const handleNumeric = (setter: (v: string) => void) => (val: string) => {
+    if (/^\d*\.?\d*$/.test(val)) {
+      setter(val);
+      setErrorMsg("");
+    }
+  };
+
+  const setCollateralPct = (pct: number) => {
+    // 8-decimal exact integer math: stocks carry 8 decimals, so a 1e6 floor would strand
+    // the last two digits on Max. On-chain balances are always integer base units, so
+    // rounding to the nearest unit exactly recovers them despite float64 noise.
+    const units = BigInt(Number.isFinite(available) && available > 0 ? Math.round(available * 1e8) : 0);
+    const partUnits = pct >= 1 ? units : (units * BigInt(Math.round(pct * 10_000))) / 10_000n;
+    if (partUnits <= 0n) {
+      setCollateralStr("");
+    } else {
+      const whole = partUnits / 100_000_000n;
+      const frac = (partUnits % 100_000_000n).toString().padStart(8, "0").replace(/0+$/, "");
+      setCollateralStr(frac ? `${whole.toString()}.${frac}` : whole.toString());
+    }
+    setErrorMsg("");
+  };
+
+  const setBorrowPct = (pct: number) => {
+    setBorrowStr((maxBorrowUsdc * pct).toFixed(2));
+    setErrorMsg("");
+  };
+
+  const handleConfirm = async () => {
+    if (confirmBlocked) return;
+    if (!valid) {
+      setErrorMsg("Check your collateral and borrow amounts");
+      return;
+    }
+    setStep("executing");
+    try {
+      const res = await borrow(market.id, collateralShares, borrowUsdc, gasPreflight?.route);
+      setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
+      setStep("success");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Borrow failed";
+      setErrorMsg(message);
+      toast.error(message);
+      setStep("input");
+    }
+  };
+
+  return (
+    <DrawerPortal isOpen={isOpen} onClose={step === "executing" ? () => {} : onClose} zIndex="z-[110]">
+      <motion.div
+        layout
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Borrow USDC against ${market.symbol}`}
+        initial={{ y: "100%" }}
+        animate={{ y: 0 }}
+        exit={{ y: "100%" }}
+        transition={{
+          y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+          layout: { duration: 0.25, ease: [0.16, 1, 0.3, 1] },
+        }}
+        className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[88dvh] transform-gpu"
+      >
+        <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 shrink-0" />
+
+        <div className={step === "success" ? "flex items-center justify-between px-6 pt-3 pb-1 shrink-0" : "flex items-center justify-between px-6 pt-3 pb-3 border-b border-border/40 shrink-0"}>
+          {step === "success" ? (
+            <FazerReceiptHeader onClose={onClose} />
+          ) : (
+            <>
+              <h2 className="text-[19px] font-bold tracking-tight text-foreground">
+                {step === "executing" ? "Processing Borrow" : `Borrow USDC`}
+              </h2>
+              {step !== "executing" ? (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="size-8 rounded-full bg-muted/60 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="size-4" />
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        <div className={step === "success" ? "flex-1 min-h-0 overflow-y-auto px-6 pb-4 pt-2 thin-scrollbar" : "flex-1 min-h-0 overflow-y-auto px-6 py-4 thin-scrollbar"}>
+          {step === "input" ? (
+            <div className="space-y-4">
+              {/* Collateral input */}
+              <div className="rounded-[20px] border border-border/70 bg-muted/35 p-3.5 dark:bg-white/[0.035]">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-muted-foreground">Collateral ({market.symbol})</span>
+                  <span className="text-muted-foreground">
+                    Balance <span className="font-semibold text-foreground">{formatStockAmount(available)} {market.symbol}</span>
+                  </span>
+                </div>
+                <div className="mt-2 flex items-center gap-2.5">
+                  <Image src={market.icon} alt={market.symbol} width={28} height={28} unoptimized className="size-7 rounded-full object-cover shrink-0" />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={collateralStr}
+                    onChange={(e) => handleNumeric(setCollateralStr)(e.target.value)}
+                    placeholder="0.0"
+                    className="min-w-0 flex-1 bg-transparent text-[22px] font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/50 fazer-num"
+                  />
+                  <span className="shrink-0 text-[13px] font-semibold text-muted-foreground fazer-num">
+                    ${collateralUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="mt-2.5 flex items-center gap-1.5">
+                  {[{ l: "25%", p: 0.25 }, { l: "50%", p: 0.5 }, { l: "Max", p: 1 }].map((q) => (
+                    <button
+                      key={q.l}
+                      type="button"
+                      onClick={() => setCollateralPct(q.p)}
+                      className="h-7 px-3 rounded-full bg-card border border-border/70 text-[11.5px] font-semibold text-foreground hover:bg-muted/70 active:scale-95 transition-all cursor-pointer"
+                    >
+                      {q.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Borrow amount input */}
+              <div className="rounded-[20px] border border-border/70 bg-muted/35 p-3.5 dark:bg-white/[0.035]">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-muted-foreground">Borrow USDC</span>
+                  <span className="text-muted-foreground">
+                    Max <span className="font-semibold text-foreground fazer-num">${maxBorrowUsdc.toFixed(2)}</span>
+                  </span>
+                </div>
+                <div className="mt-2 flex items-center gap-2.5">
+                  <Image src="/brand/usdc-token.svg" alt="USDC" width={28} height={28} unoptimized className="size-7 rounded-full object-cover shrink-0" />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={borrowStr}
+                    onChange={(e) => handleNumeric(setBorrowStr)(e.target.value)}
+                    placeholder="0.00"
+                    className="min-w-0 flex-1 bg-transparent text-[22px] font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/50 fazer-num"
+                  />
+                  <span className="shrink-0 text-[13px] font-semibold text-muted-foreground">USDC</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={sliderPct}
+                  onChange={(e) => setBorrowPct(Number(e.target.value) / 100)}
+                  className="mt-2.5 w-full accent-primary"
+                  aria-label="Borrow percentage of maximum"
+                />
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  {[{ l: "50% Safe", p: 0.5 }, { l: "80% Safe", p: 0.8 }, { l: "Max", p: 1 }].map((q) => (
+                    <button
+                      key={q.l}
+                      type="button"
+                      onClick={() => setBorrowPct(q.p)}
+                      className="h-7 px-3 rounded-full bg-card border border-border/70 text-[11.5px] font-semibold text-foreground hover:bg-muted/70 active:scale-95 transition-all cursor-pointer"
+                    >
+                      {q.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Risk summary */}
+              <div className="rounded-[20px] border border-border/70 bg-card p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-[12.5px]">
+                  <span className="font-medium text-muted-foreground">Borrow APY</span>
+                  <span className="font-semibold fazer-num text-foreground">{market.borrowApy.toFixed(2)}%</span>
+                </div>
+                <div className="flex items-center justify-between text-[12.5px]">
+                  <span className="font-medium text-muted-foreground">Health Factor</span>
+                  {borrowUsdc > 0 ? (
+                    <span className={cn("inline-flex items-center gap-1.5 text-[12px] font-semibold", healthFactorClass(hf))}>
+                      {healthFactorLabel(hf)}
+                      <span className="font-semibold fazer-num">{hf === Infinity ? "-" : hf.toFixed(2)}</span>
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground font-semibold">-</span>
+                  )}
+                </div>
+                <div className="flex items-center justify-between text-[12.5px]">
+                  <span className="font-medium text-muted-foreground">Liquidation Price</span>
+                  <span className="font-semibold fazer-num text-foreground">
+                    {collateralShares > 0 && borrowUsdc > 0 ? `$${liquidationPrice.toFixed(2)}` : "-"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[12.5px]">
+                  <span className="font-medium text-muted-foreground">You&apos;ll Receive</span>
+                  <span className="font-semibold fazer-num text-foreground">${borrowUsdc.toFixed(2)} USDC</span>
+                </div>
+                {valid ? (
+                  <div className="flex items-center justify-between text-[12.5px]">
+                    <span className="font-medium text-muted-foreground whitespace-nowrap">Network Fee</span>
+                    <span className="font-semibold fazer-num text-foreground whitespace-nowrap text-right">{gasPreflight?.displayFee ?? "Checking gas..."}</span>
+                  </div>
+                ) : null}
+              </div>
+
+            </div>
+          ) : null}
+
+          {step === "executing" ? (
+            <VaultProcessingState
+              assetSymbol={market.symbol}
+              assetIcon={market.icon}
+              title="Borrowing USDC on Base..."
+              description={`Locking ${market.symbol} collateral and releasing USDC to your wallet.`}
+            />
+          ) : null}
+
+          {step === "success" ? (
+            <FazerReceiptCard
+              showHeader={false}
+              title="Borrow Successful"
+              subtitle={`${formatStockAmount(collateralShares)} ${market.symbol} locked - $${borrowUsdc.toFixed(2)} USDC received`}
+              network={{ name: "Base", icon: "/brand/base.svg" }}
+              networkFee={gasPreflight?.displayFee ?? "Base network gas"}
+              fazerFee="0.00 USDC"
+              txHash={txResult.txHash ? { hash: txResult.txHash, explorerUrl: txResult.explorerUrl } : undefined}
+              expandedRows={[
+                { label: "Collateral Locked", value: `${formatStockAmount(collateralShares)} ${market.symbol}` },
+                { label: "Borrowed", value: `${borrowUsdc.toFixed(2)} USDC` },
+                { label: "Borrow APY", value: `${market.borrowApy.toFixed(2)}%` },
+              ]}
+              onDone={onClose}
+              doneLabel="Done"
+              hideActions
+            />
+          ) : null}
+        </div>
+
+        <WizardFooter hairline className="px-6">
+        {step === "input" ? (
+          <div className="w-full">
+            {valid && gasPreflight?.route === "INSUFFICIENT_GAS" && gasPreflight.message ? (
+              <p className="mb-2 text-center text-[13px] font-medium text-destructive">
+                {gasPreflight.message}
+                <button type="button" onClick={() => setReceiveOpen(true)} className="underline font-semibold ml-1 cursor-pointer">Receive ETH</button>
+              </p>
+            ) : inputError ? (
+              <p className="mb-2 text-center text-[13px] font-medium text-destructive">{inputError}</p>
+            ) : errorMsg ? (
+              <p className="mb-2 text-center text-[13px] font-medium text-destructive">{errorMsg}</p>
+            ) : inputHint ? (
+              <p className="mb-2 text-center text-[13px] font-medium text-primary">{inputHint}</p>
+            ) : null}
+            <div ref={setConfirmEl}>
+              <button
+              type="button"
+              disabled={!valid || !gasPreflight || !gasPreflight.canExecute || confirmBlocked}
+              onClick={() => void handleConfirm()}
+              className="h-12 w-full cursor-pointer rounded-full bg-theme-btn text-[15px] font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {valid && !gasPreflight ? "Checking gas..." : "Confirm Borrow"}
+              </button>
+            </div>
+          </div>
+        ) : step === "success" ? (
+          <FazerReceiptActions onDone={onClose} />
+        ) : null}
+        </WizardFooter>
+      </motion.div>
+      <ReceiveDrawer
+        isOpen={receiveOpen}
+        onClose={() => {
+          setReceiveOpen(false);
+          setPreflightNonce((n) => n + 1);
+        }}
+        zIndex="z-[120]"
+      />
+    </DrawerPortal>
+  );
+}

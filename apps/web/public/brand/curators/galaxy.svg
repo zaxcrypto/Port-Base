@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Outer circle segment -->
+  <circle cx="32" cy="30" r="23" fill="#000000" />
+  <!-- Bottom base block -->
+  <rect x="16" y="48" width="32" height="6" fill="#000000" />
+  <!-- Center White Square -->
+  <rect x="16" y="15" width="32" height="33" fill="#FFFFFF" />
+</svg>
+

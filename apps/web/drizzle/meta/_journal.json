@@ -1,0 +1,496 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1791613461526,
+      "tag": "0000_init",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1791613732505,
+      "tag": "0001_auth_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791615849237,
+      "tag": "0002_x_oauth_flows",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791621217232,
+      "tag": "0003_passkeys_step_up",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791622298092,
+      "tag": "0004_payment_processing_lease",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791622810495,
+      "tag": "0005_payment_submit_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1791623679793,
+      "tag": "0006_claims",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1791623856669,
+      "tag": "0007_relay",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1791624305757,
+      "tag": "0008_escrow_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1791625192310,
+      "tag": "0009_rate_limits_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1791625674566,
+      "tag": "0010_claim_abuse_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1792484700100,
+      "tag": "0011_payment_options",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1792507645918,
+      "tag": "0012_platforms",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1792558612871,
+      "tag": "0013_farcaster_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1792565337438,
+      "tag": "0014_identities",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1792567038366,
+      "tag": "0015_github",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1792579758408,
+      "tag": "0016_discord",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1792598480753,
+      "tag": "0017_telegram",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1793209938687,
+      "tag": "0018_x_replies",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1793372246829,
+      "tag": "0019_approval_passwords",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794755418347,
+      "tag": "0020_right_rictor",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1794762630997,
+      "tag": "0021_tidy_ravenous",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1794804200330,
+      "tag": "0022_dear_iron_fist",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1794837867643,
+      "tag": "0023_loud_phalanx",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1794938173705,
+      "tag": "0024_outbound_spend_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1794944960148,
+      "tag": "0025_fazer_profiles_and_transfers",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1794972760279,
+      "tag": "0026_social_escrow_protection",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1794975650142,
+      "tag": "0027_instantclaim_oauth_return_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1794978793984,
+      "tag": "0028_security_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795013757064,
+      "tag": "0029_x_reply_claim_codes_and_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795059273771,
+      "tag": "0030_x_claim_verified_reply",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795063052441,
+      "tag": "0031_realtime_e2ee_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795165222001,
+      "tag": "0032_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795173687100,
+      "tag": "0033_google_platform",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795185208865,
+      "tag": "0034_chat_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1795189843328,
+      "tag": "0035_chat_messages_page_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795195077481,
+      "tag": "0036_chat_calls_connected_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795204225660,
+      "tag": "0037_profile_privacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795229473010,
+      "tag": "0038_tiny_captain_cross",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1795239979133,
+      "tag": "0039_jittery_husk",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795279169830,
+      "tag": "0040_old_norman_osborn",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795283826865,
+      "tag": "0041_wild_toro",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795311702553,
+      "tag": "0042_powerful_guardsmen",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1795340320511,
+      "tag": "0043_ambitious_wolf_cub",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1795368826964,
+      "tag": "0044_yellow_lightspeed",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795402794551,
+      "tag": "0045_unique_iron_patriot",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1795412085292,
+      "tag": "0046_telegram_bot_guardrails_and_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1795419409213,
+      "tag": "0047_backfill_payment_short_codes",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795445522567,
+      "tag": "0048_tma_handoffs",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795457600324,
+      "tag": "0049_long_the_professor",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795479859819,
+      "tag": "0050_telegram_claim_dm",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795485780958,
+      "tag": "0051_useful_spot",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795495628751,
+      "tag": "0052_notifications_cap_and_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795496932315,
+      "tag": "0053_drop_self_attributed_peer_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795511000000,
+      "tag": "0054_two_factor_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795514000000,
+      "tag": "0055_mfa_internal_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795656000000,
+      "tag": "0056_pin_reset_outbound_cooldown",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1795750000000,
+      "tag": "0057_two_step_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795677312056,
+      "tag": "0058_approval_cooldown_nullable_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1795705000000,
+      "tag": "0059_profiles_username_immutable",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795755000000,
+      "tag": "0060_payment_verification_intents",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796039284378,
+      "tag": "0061_network_mode_isolation",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796109547609,
+      "tag": "0062_perf_hot_path_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796140114370,
+      "tag": "0063_app_lock_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796183429003,
+      "tag": "0064_organic_robbie_robertson",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796651791555,
+      "tag": "0065_noisy_miss_america",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796698512748,
+      "tag": "0066_base_multi_asset_lkg",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796876870450,
+      "tag": "0067_stored_claim_fee",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796877929187,
+      "tag": "0068_wallet_public",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797037658866,
+      "tag": "0069_bored_susan_delgado",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,726 @@
+import {
+  encodeAbiParameters,
+  encodeFunctionData,
+  hashDomain,
+  keccak256,
+  parseAbi,
+  recoverTypedDataAddress,
+  toHex,
+  type Address,
+  type Hex,
+} from "viem";
+import {
+  cctpChainsForMode,
+  cctpPublicClient,
+  type CctpChainId,
+} from "./cctp";
+import { signGatewayBurnIntentWithCircleWallet } from "./circle";
+import { parseNetworkMode, type NetworkMode } from "./network-mode";
+import { executeEvmRelayerTx } from "./relayer-engine";
+
+const usdcDomainAbi = parseAbi([
+  "function name() view returns (string)",
+  "function version() view returns (string)",
+  "function DOMAIN_SEPARATOR() view returns (bytes32)",
+  "function authorizationState(address authorizer, bytes32 nonce) view returns (bool)",
+]);
+
+export function isIntentBoundEip3009Enabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env.FAZER_INTENT_BOUND_EIP3009 === "true";
+}
+
+export const gaslessRouterAbi = parseAbi([
+  "struct BridgeParams { address from; uint256 amount; uint256 fee; uint32 destinationDomain; bytes32 mintRecipient; uint256 maxFee; uint32 minFinalityThreshold; bytes hookData; uint256 validAfter; uint256 validBefore; bytes32 nonce; bytes authSignature; }",
+  "function bridgeWithAuthorization(BridgeParams p) external",
+  "function transferWithAuthorizationFee(address from, address to, uint256 amount, uint256 fee, uint256 validAfter, uint256 validBefore, bytes32 nonce, bytes authSignature) external",
+  "function depositGatewayWithAuthorization(address depositor, uint256 amount, uint256 fee, uint256 validAfter, uint256 validBefore, bytes32 nonce, bytes authSignature) external",
+  "function paused() view returns (bool)",
+  "function feeBps() view returns (uint256)",
+  "function flatFeeCap() view returns (uint256)",
+]);
+
+
+const BRIDGE_INTENT_TYPEHASH = keccak256(
+  toHex("FazerBridgeIntent(address router,uint256 chainId,address from,uint256 amount,uint256 fee,uint32 destinationDomain,bytes32 mintRecipient,uint256 maxFee,uint32 minFinalityThreshold,bytes32 hookDataHash,bytes32 salt)"),
+);
+const TRANSFER_INTENT_TYPEHASH = keccak256(
+  toHex("FazerTransferIntent(address router,uint256 chainId,address from,address to,uint256 amount,uint256 fee,bytes32 salt)"),
+);
+const GATEWAY_DEPOSIT_INTENT_TYPEHASH = keccak256(
+  toHex("FazerGatewayDepositIntent(address router,uint256 chainId,address depositor,uint256 amount,uint256 fee,bytes32 salt)"),
+);
+const ESCROW_PAY_INTENT_TYPEHASH = keccak256(
+  toHex("DotsPayIntent(address escrow,uint256 chainId,address from,address token,address to,uint256 total,uint256 fee,bytes32 salt)"),
+);
+const ESCROW_DEPOSIT_INTENT_TYPEHASH = keccak256(
+  toHex("DotsDepositIntent(address escrow,uint256 chainId,address from,address token,uint256 total,uint256 fee,bytes32 recipient,uint256 refundDelay,bytes32 salt)"),
+);
+
+function intentHash(typehash: Hex, fields: Array<{ type: string }>, values: readonly unknown[]): Hex {
+  return keccak256(encodeAbiParameters([{ type: "bytes32" }, ...fields], [typehash, ...values]));
+}
+
+/** Matches FazerGaslessRouter.bridgeIntentNonce bit-for-bit; the EIP-3009 signature signs this bound nonce. */
+export function computeBridgeIntentNonce(params: {
+  router: Address;
+  chainId: bigint;
+  from: Address;
+  amount: bigint;
+  fee: bigint;
+  destinationDomain: number;
+  mintRecipient: Hex;
+  maxFee: bigint;
+  minFinalityThreshold: number;
+  hookDataHash: Hex;
+  salt: Hex;
+}): Hex {
+  return intentHash(
+    BRIDGE_INTENT_TYPEHASH,
+    [
+      { type: "address" },
+      { type: "uint256" },
+      { type: "address" },
+      { type: "uint256" },
+      { type: "uint256" },
+      { type: "uint32" },
+      { type: "bytes32" },
+      { type: "uint256" },
+      { type: "uint32" },
+      { type: "bytes32" },
+      { type: "bytes32" },
+    ],
+    [
+      params.router,
+      params.chainId,
+      params.from,
+      params.amount,
+      params.fee,
+      params.destinationDomain,
+      params.mintRecipient,
+      params.maxFee,
+      params.minFinalityThreshold,
+      params.hookDataHash,
+      params.salt,
+    ],
+  );
+}
+
+/** Matches FazerGaslessRouter.transferIntentNonce bit-for-bit. */
+export function computeTransferIntentNonce(params: {
+  router: Address;
+  chainId: bigint;
+  from: Address;
+  to: Address;
+  amount: bigint;
+  fee: bigint;
+  salt: Hex;
+}): Hex {
+  return intentHash(
+    TRANSFER_INTENT_TYPEHASH,
+    [
+      { type: "address" },
+      { type: "uint256" },
+      { type: "address" },
+      { type: "address" },
+      { type: "uint256" },
+      { type: "uint256" },
+      { type: "bytes32" },
+    ],
+    [params.router, params.chainId, params.from, params.to, params.amount, params.fee, params.salt],
+  );
+}
+
+/** Matches FazerGaslessRouter.gatewayDepositIntentNonce bit-for-bit. */
+export function computeGatewayDepositIntentNonce(params: {
+  router: Address;
+  chainId: bigint;
+  depositor: Address;
+  amount: bigint;
+  fee: bigint;
+  salt: Hex;
+}): Hex {
+  return intentHash(
+    GATEWAY_DEPOSIT_INTENT_TYPEHASH,
+    [
+      { type: "address" },
+      { type: "uint256" },
+      { type: "address" },
+      { type: "uint256" },
+      { type: "uint256" },
+      { type: "bytes32" },
+    ],
+    [params.router, params.chainId, params.depositor, params.amount, params.fee, params.salt],
+  );
+}
+
+/** Matches DotsPayEscrow.payIntentNonce bit-for-bit. */
+export function computeEscrowPayIntentNonce(params: {
+  escrow: Address;
+  chainId: bigint;
+  from: Address;
+  token: Address;
+  to: Address;
+  total: bigint;
+  fee: bigint;
+  salt: Hex;
+}): Hex {
+  return intentHash(
+    ESCROW_PAY_INTENT_TYPEHASH,
+    [
+      { type: "address" },
+      { type: "uint256" },
+      { type: "address" },
+      { type: "address" },
+      { type: "address" },
+      { type: "uint256" },
+      { type: "uint256" },
+      { type: "bytes32" },
+    ],
+    [params.escrow, params.chainId, params.from, params.token, params.to, params.total, params.fee, params.salt],
+  );
+}
+
+/** Matches DotsPayEscrow.depositIntentNonce bit-for-bit. */
+export function computeEscrowDepositIntentNonce(params: {
+  escrow: Address;
+  chainId: bigint;
+  from: Address;
+  token: Address;
+  total: bigint;
+  fee: bigint;
+  recipient: Hex;
+  refundDelay: bigint;
+  salt: Hex;
+}): Hex {
+  return intentHash(
+    ESCROW_DEPOSIT_INTENT_TYPEHASH,
+    [
+      { type: "address" },
+      { type: "uint256" },
+      { type: "address" },
+      { type: "address" },
+      { type: "uint256" },
+      { type: "uint256" },
+      { type: "bytes32" },
+      { type: "uint256" },
+      { type: "bytes32" },
+    ],
+    [
+      params.escrow,
+      params.chainId,
+      params.from,
+      params.token,
+      params.total,
+      params.fee,
+      params.recipient,
+      params.refundDelay,
+      params.salt,
+    ],
+  );
+}
+
+const EIP712_DOMAIN_TYPES = [
+  { name: "name", type: "string" },
+  { name: "version", type: "string" },
+  { name: "chainId", type: "uint256" },
+  { name: "verifyingContract", type: "address" },
+] as const;
+
+const RECEIVE_WITH_AUTHORIZATION_TYPES = {
+  EIP712Domain: EIP712_DOMAIN_TYPES,
+  ReceiveWithAuthorization: [
+    { name: "from", type: "address" },
+    { name: "to", type: "address" },
+    { name: "value", type: "uint256" },
+    { name: "validAfter", type: "uint256" },
+    { name: "validBefore", type: "uint256" },
+    { name: "nonce", type: "bytes32" },
+  ],
+} as const;
+
+export interface UsdcEip712Domain {
+  name: string;
+  version: string;
+  chainId: number;
+  verifyingContract: Address;
+}
+
+const domainCache = new Map<string, UsdcEip712Domain>();
+
+/**
+ * Reads and caches the exact EIP-712 domain (`name`, `version`, `chainId`, `verifyingContract`)
+ * from the chain's USDC contract and verifies its hash equals on-chain `DOMAIN_SEPARATOR()`.
+ * Prevents signature failures where Arbitrum/Avalanche return `"USD Coin"` while Base/Monad/Arc return `"USDC"`.
+ */
+export async function getUsdcEip712Domain(chainId: CctpChainId, inputMode: unknown = "mainnet"): Promise<UsdcEip712Domain> {
+  const mode = parseNetworkMode(inputMode);
+  const cfg = cctpChainsForMode(mode)[chainId];
+  if (cfg.isSolana || !cfg.chain) {
+    throw new Error(`${chainId} does not support EVM EIP-3009`);
+  }
+  const usdc = cfg.usdcAddress as Address;
+  const cacheKey = `${mode}:${cfg.chain.id}:${usdc.toLowerCase()}`;
+  const cached = domainCache.get(cacheKey);
+  if (cached) return cached;
+
+  const client = cctpPublicClient(chainId, mode);
+  const [name, version, onChainSeparator] = await Promise.all([
+    client.readContract({ address: usdc, abi: usdcDomainAbi, functionName: "name" }),
+    client.readContract({ address: usdc, abi: usdcDomainAbi, functionName: "version" }),
+    client.readContract({ address: usdc, abi: usdcDomainAbi, functionName: "DOMAIN_SEPARATOR" }),
+  ]);
+
+  const computed = hashDomain({
+    domain: {
+      name,
+      version,
+      chainId: BigInt(cfg.chain.id),
+      verifyingContract: usdc,
+    },
+    types: { EIP712Domain: EIP712_DOMAIN_TYPES },
+  });
+
+  if (computed.toLowerCase() !== onChainSeparator.toLowerCase()) {
+    throw new Error(
+      `USDC EIP-712 DOMAIN_SEPARATOR mismatch on ${cfg.name}: computed ${computed}, on-chain ${onChainSeparator}`,
+    );
+  }
+
+  const domain: UsdcEip712Domain = {
+    name,
+    version,
+    chainId: cfg.chain.id,
+    verifyingContract: usdc,
+  };
+  domainCache.set(cacheKey, domain);
+  return domain;
+}
+
+/**
+ * Deterministic 32-byte EIP-3009 nonce bound to `(scope, userId, idempotencyKey)`.
+ * Guarantees on-chain idempotency: even if two workers ever raced, USDC's `authorizationState`
+ * consumes this nonce once and makes double-charging gas or the 0.05% fee impossible.
+ */
+export function deterministicEip3009Nonce(
+  scope: string,
+  userId: string,
+  idempotencyKey: string,
+): Hex {
+  return keccak256(toHex(`fazer-eip3009:v1:${scope}:${userId}:${idempotencyKey}`));
+}
+
+/** Normalizes 65-byte ECDSA signatures so `v` is always `27` or `28`. */
+export function normalizeEcdsaSignature65(sig: Hex): Hex {
+  const clean = sig.startsWith("0x") ? sig.slice(2) : sig;
+  if (clean.length !== 130) {
+    throw new Error(`Expected 65-byte ECDSA signature, got ${clean.length / 2} bytes`);
+  }
+  const vByte = Number.parseInt(clean.slice(128, 130), 16);
+  const normalizedV = vByte < 27 ? vByte + 27 : vByte;
+  if (normalizedV !== 27 && normalizedV !== 28) {
+    throw new Error(`Invalid ECDSA recovery byte v=${vByte}`);
+  }
+  return (`0x${clean.slice(0, 128)}${normalizedV.toString(16).padStart(2, "0")}`) as Hex;
+}
+
+export interface SignedReceiveAuthorization {
+  from: Address;
+  to: Address;
+  value: bigint;
+  validAfter: bigint;
+  validBefore: bigint;
+  nonce: Hex;
+  signature: Hex;
+}
+
+/**
+ * Signs an off-chain EIP-3009 `ReceiveWithAuthorization` using the user's Circle Developer-Controlled
+ * EOA wallet (`signTypedData`, 0 native gas) and verifies `ecrecover` locally before returning.
+ */
+export async function signUsdcReceiveAuthorization(params: {
+  chainId: CctpChainId;
+  walletId: string;
+  from: Address;
+  to: Address;
+  value: bigint;
+  nonce: Hex;
+  validWindowSeconds?: number;
+  memo?: string;
+  networkMode?: NetworkMode;
+}): Promise<SignedReceiveAuthorization> {
+  const mode = parseNetworkMode(params.networkMode);
+  if (params.value <= 0n) {
+    throw new Error("EIP-3009 authorization value must be positive");
+  }
+  const domain = await getUsdcEip712Domain(params.chainId, mode);
+  const validAfter = 0n;
+  const validBefore = BigInt(Math.floor(Date.now() / 1000) + (params.validWindowSeconds ?? 900));
+
+  const typedData = {
+    domain,
+    types: RECEIVE_WITH_AUTHORIZATION_TYPES,
+    primaryType: "ReceiveWithAuthorization" as const,
+    message: {
+      from: params.from,
+      to: params.to,
+      value: params.value.toString(),
+      validAfter: validAfter.toString(),
+      validBefore: validBefore.toString(),
+      nonce: params.nonce,
+    },
+  };
+
+  const rawSig = await signGatewayBurnIntentWithCircleWallet({
+    walletId: params.walletId,
+    typedData,
+    memo: params.memo ?? `Fazer ${cctpChainsForMode(mode)[params.chainId].shortName} USDC Authorization`,
+    networkMode: mode,
+  });
+  const signature = normalizeEcdsaSignature65(rawSig);
+
+  const recovered = await recoverTypedDataAddress({
+    domain: {
+      name: domain.name,
+      version: domain.version,
+      chainId: BigInt(domain.chainId),
+      verifyingContract: domain.verifyingContract,
+    },
+    types: {
+      ReceiveWithAuthorization: RECEIVE_WITH_AUTHORIZATION_TYPES.ReceiveWithAuthorization,
+    },
+    primaryType: "ReceiveWithAuthorization",
+    message: {
+      from: params.from,
+      to: params.to,
+      value: params.value,
+      validAfter,
+      validBefore,
+      nonce: params.nonce,
+    },
+    signature,
+  });
+
+  if (recovered.toLowerCase() !== params.from.toLowerCase()) {
+    throw new Error(
+      `EIP-3009 signature recovery mismatch: expected ${params.from}, got ${recovered}`,
+    );
+  }
+
+  return {
+    from: params.from,
+    to: params.to,
+    value: params.value,
+    validAfter,
+    validBefore,
+    nonce: params.nonce,
+    signature,
+  };
+}
+
+/** Checks whether a deterministic EIP-3009 nonce was already consumed on-chain (for crash-recovery reconciliation). */
+export async function isEip3009NonceUsed(
+  chainId: CctpChainId,
+  authorizer: Address,
+  nonce: Hex,
+  inputMode: unknown = "mainnet",
+): Promise<boolean> {
+  const mode = parseNetworkMode(inputMode);
+  const cfg = cctpChainsForMode(mode)[chainId];
+  if (cfg.isSolana || !cfg.chain) return false;
+  try {
+    return await cctpPublicClient(chainId, mode).readContract({
+      address: cfg.usdcAddress as Address,
+      abi: usdcDomainAbi,
+      functionName: "authorizationState",
+      args: [authorizer, nonce],
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** Builds dummy `transferWithAuthorizationFee` calldata for accurate pre-flight gas estimation. */
+export function buildDummyGaslessSendCalldata(from: Address, to: Address, amountUnits: bigint, feeUnits: bigint): Hex {
+  const dummySig = (`0x${"11".repeat(64)}1b`) as Hex;
+  const dummyNonce = (`0x${"22".repeat(32)}`) as Hex;
+  return encodeFunctionData({
+    abi: gaslessRouterAbi,
+    functionName: "transferWithAuthorizationFee",
+    args: [from, to, amountUnits > 0n ? amountUnits : 1_000_000n, feeUnits, 0n, 4_000_000_000n, dummyNonce, dummySig],
+  });
+}
+
+/** Builds dummy `bridgeWithAuthorization` calldata for accurate pre-flight gas + L1 calldata estimation. */
+export function buildDummyGaslessBridgeCalldata(params: {
+  from: Address;
+  amountUnits: bigint;
+  feeUnits: bigint;
+  destinationDomain: number;
+  mintRecipientBytes32: Hex;
+  maxFeeUnits: bigint;
+  minFinalityThreshold: number;
+  hookData?: Hex;
+}): Hex {
+  const dummySig = (`0x${"11".repeat(64)}1b`) as Hex;
+  const dummyNonce = (`0x${"22".repeat(32)}`) as Hex;
+  const safeAmount = params.amountUnits > 10_000n ? params.amountUnits : 1_000_000n;
+  const safeMaxFee = params.maxFeeUnits < safeAmount ? params.maxFeeUnits : 0n;
+  return encodeFunctionData({
+    abi: gaslessRouterAbi,
+    functionName: "bridgeWithAuthorization",
+    args: [
+      {
+        from: params.from,
+        amount: safeAmount,
+        fee: params.feeUnits,
+        destinationDomain: params.destinationDomain,
+        mintRecipient: params.mintRecipientBytes32,
+        maxFee: safeMaxFee,
+        minFinalityThreshold: params.minFinalityThreshold,
+        hookData: params.hookData ?? "0x",
+        validAfter: 0n,
+        validBefore: 4_000_000_000n,
+        nonce: dummyNonce,
+        authSignature: dummySig,
+      },
+    ],
+  });
+}
+
+/** Builds dummy `depositGatewayWithAuthorization` calldata for accurate pre-flight gas estimation. */
+export function buildDummyGaslessGatewayDepositCalldata(
+  depositor: Address,
+  amountUnits: bigint,
+  feeUnits: bigint,
+): Hex {
+  const dummySig = (`0x${"11".repeat(64)}1b`) as Hex;
+  const dummyNonce = (`0x${"22".repeat(32)}`) as Hex;
+  return encodeFunctionData({
+    abi: gaslessRouterAbi,
+    functionName: "depositGatewayWithAuthorization",
+    args: [
+      depositor,
+      amountUnits > 0n ? amountUnits : 1_000_000n,
+      feeUnits,
+      0n,
+      4_000_000_000n,
+      dummyNonce,
+      dummySig,
+    ],
+  });
+}
+
+/**
+ * Executes a 1-transaction gasless CCTP V2 burn + atomic fee settlement on `sourceChain`:
+ * 1. User's Circle EOA signs off-chain EIP-3009 `ReceiveWithAuthorization` (`amount + fee`).
+ * 2. Fazer's relayer broadcasts `FazerGaslessRouter.bridgeWithAuthorization` paying native gas.
+ */
+export async function executeGaslessRouterBridge(params: {
+  sourceChain: CctpChainId;
+  walletId: string;
+  from: Address;
+  router: Address;
+  amountUnits: bigint;
+  feeUnits: bigint;
+  destinationDomain: number;
+  mintRecipientBytes32: Hex;
+  maxFeeUnits: bigint;
+  minFinalityThreshold: number;
+  hookData?: Hex;
+  nonce: Hex;
+  onAuthorized?: () => void;
+  onBurnHash?: (txHash: Hex) => Promise<void> | void;
+  networkMode?: NetworkMode;
+}): Promise<{ txHash: Hex; costWei: bigint }> {
+  const mode = parseNetworkMode(params.networkMode);
+  const sourceCfg = cctpChainsForMode(mode)[params.sourceChain];
+  if (!sourceCfg.chain) throw new Error(`${params.sourceChain} does not support EVM EIP-3009`);
+  const hookData = params.hookData ?? "0x";
+  const signedNonce = isIntentBoundEip3009Enabled()
+    ? computeBridgeIntentNonce({
+        router: params.router,
+        chainId: BigInt(sourceCfg.chain.id),
+        from: params.from,
+        amount: params.amountUnits,
+        fee: params.feeUnits,
+        destinationDomain: params.destinationDomain,
+        mintRecipient: params.mintRecipientBytes32,
+        maxFee: params.maxFeeUnits,
+        minFinalityThreshold: params.minFinalityThreshold,
+        hookDataHash: keccak256(hookData),
+        salt: params.nonce,
+      })
+    : params.nonce;
+  const auth = await signUsdcReceiveAuthorization({
+    chainId: params.sourceChain,
+    walletId: params.walletId,
+    from: params.from,
+    to: params.router,
+    value: params.amountUnits + params.feeUnits,
+    nonce: signedNonce,
+    memo: `Fazer Bridge ${sourceCfg.shortName}`,
+    networkMode: mode,
+  });
+  params.onAuthorized?.();
+
+  const data = encodeFunctionData({
+    abi: gaslessRouterAbi,
+    functionName: "bridgeWithAuthorization",
+    args: [
+      {
+        from: params.from,
+        amount: params.amountUnits,
+        fee: params.feeUnits,
+        destinationDomain: params.destinationDomain,
+        mintRecipient: params.mintRecipientBytes32,
+        maxFee: params.maxFeeUnits,
+        minFinalityThreshold: params.minFinalityThreshold,
+        hookData,
+        validAfter: auth.validAfter,
+        validBefore: auth.validBefore,
+        nonce: params.nonce,
+        authSignature: auth.signature,
+      },
+    ],
+  });
+
+  return executeEvmRelayerTx({
+    chainId: params.sourceChain,
+    to: params.router,
+    data,
+    onTxHash: params.onBurnHash,
+    networkMode: mode,
+  });
+}
+
+/**
+ * Executes a 1-transaction gasless P2P USDC transfer + atomic fee settlement on `chain`:
+ * Pulls `recipientUnits + feeUnits` from `from`, sends `recipientUnits` to `to`, and `feeUnits` to `treasury`.
+ */
+export async function executeGaslessRouterSend(params: {
+  chain: CctpChainId;
+  walletId: string;
+  from: Address;
+  to: Address;
+  router: Address;
+  recipientUnits: bigint;
+  feeUnits: bigint;
+  nonce: Hex;
+  onTxHash?: (txHash: Hex) => Promise<void> | void;
+  networkMode?: NetworkMode;
+}): Promise<{ txHash: Hex; costWei: bigint }> {
+  const mode = parseNetworkMode(params.networkMode);
+  const chainCfg = cctpChainsForMode(mode)[params.chain];
+  if (!chainCfg.chain) throw new Error(`${params.chain} does not support EVM EIP-3009`);
+  const signedNonce = isIntentBoundEip3009Enabled()
+    ? computeTransferIntentNonce({
+        router: params.router,
+        chainId: BigInt(chainCfg.chain.id),
+        from: params.from,
+        to: params.to,
+        amount: params.recipientUnits,
+        fee: params.feeUnits,
+        salt: params.nonce,
+      })
+    : params.nonce;
+  const auth = await signUsdcReceiveAuthorization({
+    chainId: params.chain,
+    walletId: params.walletId,
+    from: params.from,
+    to: params.router,
+    value: params.recipientUnits + params.feeUnits,
+    nonce: signedNonce,
+    memo: `Fazer Send ${cctpChainsForMode(mode)[params.chain].shortName}`,
+    networkMode: mode,
+  });
+
+  const data = encodeFunctionData({
+    abi: gaslessRouterAbi,
+    functionName: "transferWithAuthorizationFee",
+    args: [
+      params.from,
+      params.to,
+      params.recipientUnits,
+      params.feeUnits,
+      auth.validAfter,
+      auth.validBefore,
+      params.nonce,
+      auth.signature,
+    ],
+  });
+
+  return executeEvmRelayerTx({
+    chainId: params.chain,
+    to: params.router,
+    data,
+    onTxHash: params.onTxHash,
+    networkMode: mode,
+  });
+}
+
+/**
+ * Executes a 1-transaction gasless Circle Gateway deposit + atomic gas-fee recovery on `sourceChain`:
+ * Pulls `netDepositUnits + gasFeeUnits` from `depositor`, sends `gasFeeUnits` to `treasury`,
+ * and calls `GatewayWallet.depositFor(usdc, depositor, netDepositUnits)`.
+ */
+export async function executeGaslessRouterGatewayDeposit(params: {
+  sourceChain: CctpChainId;
+  walletId: string;
+  depositor: Address;
+  router: Address;
+  netDepositUnits: bigint;
+  gasFeeUnits: bigint;
+  nonce: Hex;
+  onAuthorized?: () => void;
+  onTxHash?: (txHash: Hex) => void;
+  networkMode?: NetworkMode;
+}): Promise<{ txHash: Hex; costWei: bigint }> {
+  const mode = parseNetworkMode(params.networkMode);
+  const sourceCfg = cctpChainsForMode(mode)[params.sourceChain];
+  if (!sourceCfg.chain) throw new Error(`${params.sourceChain} does not support EVM EIP-3009`);
+  const signedNonce = isIntentBoundEip3009Enabled()
+    ? computeGatewayDepositIntentNonce({
+        router: params.router,
+        chainId: BigInt(sourceCfg.chain.id),
+        depositor: params.depositor,
+        amount: params.netDepositUnits,
+        fee: params.gasFeeUnits,
+        salt: params.nonce,
+      })
+    : params.nonce;
+  const auth = await signUsdcReceiveAuthorization({
+    chainId: params.sourceChain,
+    walletId: params.walletId,
+    from: params.depositor,
+    to: params.router,
+    value: params.netDepositUnits + params.gasFeeUnits,
+    nonce: signedNonce,
+    memo: `Fazer Gateway Deposit ${sourceCfg.shortName}`,
+    networkMode: mode,
+  });
+  params.onAuthorized?.();
+
+  const data = encodeFunctionData({
+    abi: gaslessRouterAbi,
+    functionName: "depositGatewayWithAuthorization",
+    args: [
+      params.depositor,
+      params.netDepositUnits,
+      params.gasFeeUnits,
+      auth.validAfter,
+      auth.validBefore,
+      params.nonce,
+      auth.signature,
+    ],
+  });
+
+  return executeEvmRelayerTx({
+    chainId: params.sourceChain,
+    to: params.router,
+    data,
+    onTxHash: params.onTxHash,
+    networkMode: mode,
+  });
+}

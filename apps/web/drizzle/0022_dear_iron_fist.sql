@@ -1,0 +1,1 @@
+ALTER TABLE "bridge_settings" ALTER COLUMN "max_daily_user_auto_mints" SET DEFAULT 100;
