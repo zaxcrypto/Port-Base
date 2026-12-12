@@ -4,9 +4,9 @@ import { useEffect, useRef } from "react";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 
 /**
- * Behind the top of the landing page: two pools of cobalt light, drifting the way glaze sits on
- * porcelain, and a field of dots that the pointer lights up in ultramarine. Decorative; with reduced
- * motion it holds still and the pointer leaves it alone.
+ * Clean architectural Base Blue dot-matrix backdrop for the hero: crisp neutral canvas up top,
+ * a subtle pointer-reactive Base Blue dot field, and a soft Base Blue horizon mist along the
+ * bottom of the hero stage. Zero heavy corner blobs or concentric rings.
  */
 export function HeroBackdrop() {
   const ref = useRef<HTMLDivElement>(null);
@@ -46,20 +46,28 @@ export function HeroBackdrop() {
   }, [reduce]);
 
   return (
-    <div ref={ref} aria-hidden="true" className="group/backdrop pointer-events-none absolute inset-x-0 top-0 -z-10 h-[68rem] overflow-hidden">
-      {/* Soft, non-neon porcelain atmospheric washes */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_55%_42%_at_74%_24%,rgba(14,165,233,0.085),transparent_72%),radial-gradient(ellipse_48%_38%_at_18%_28%,rgba(37,99,235,0.045),transparent_72%)] dark:bg-[radial-gradient(ellipse_55%_42%_at_74%_24%,rgba(56,189,248,0.08),transparent_72%),radial-gradient(ellipse_48%_38%_at_18%_28%,rgba(59,130,246,0.05),transparent_72%)]" />
+    <div ref={ref} aria-hidden="true" className="group/backdrop pointer-events-none absolute inset-x-0 top-0 -z-10 h-[38rem] overflow-hidden sm:h-[42rem]">
+      {/* Architectural dot matrix across the hero stage, softly masked around the center copy */}
+      <div
+        className="absolute inset-0 bg-[radial-gradient(circle,rgba(0,82,255,0.22)_1px,transparent_1.35px)] bg-[length:20px_20px] opacity-65 dark:bg-[radial-gradient(circle,rgba(96,165,250,0.22)_1px,transparent_1.35px)] dark:opacity-50"
+        style={{
+          WebkitMaskImage: "radial-gradient(ellipse 88% 72% at 50% 44%, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.85) 56%, transparent 94%)",
+          maskImage: "radial-gradient(ellipse 88% 72% at 50% 44%, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.85) 56%, transparent 94%)",
+        }}
+      />
 
-      {/* Subtle architectural concentric rings behind the hero card */}
-      <div className="absolute inset-0 [mask-image:radial-gradient(ellipse_68%_50%_at_65%_26%,#000_15%,transparent_75%)]">
-        <div className="absolute left-1/2 top-[15rem] -translate-x-1/2 md:left-[68%] md:top-[17rem] size-[34rem] rounded-full border border-slate-900/[0.04] dark:border-white/[0.045]" />
-        <div className="absolute left-1/2 top-[15rem] -translate-x-1/2 md:left-[68%] md:top-[17rem] -mt-16 size-[42rem] rounded-full border border-slate-900/[0.03] dark:border-white/[0.035]" />
-        <div className="absolute left-1/2 top-[15rem] -translate-x-1/2 md:left-[68%] md:top-[17rem] -mt-32 size-[50rem] rounded-full border border-slate-900/[0.025] dark:border-white/[0.025]" />
-      </div>
+      {/* Pointer-lit Base Blue dot highlight */}
+      <div
+        className="absolute inset-0 bg-[radial-gradient(circle,#0052ff_1.2px,transparent_1.6px)] bg-[length:20px_20px] opacity-0 transition-opacity duration-500 group-data-[lit]/backdrop:opacity-55 dark:bg-[radial-gradient(circle,#60a5fa_1.2px,transparent_1.6px)]"
+        style={{
+          WebkitMaskImage: "radial-gradient(200px circle at var(--spot-x, 50%) var(--spot-y, 30%), #000, transparent 72%)",
+          maskImage: "radial-gradient(200px circle at var(--spot-x, 50%) var(--spot-y, 30%), #000, transparent 72%)",
+        }}
+      />
 
-      {/* Interactive dot matrix */}
-      <div className="absolute inset-0 bg-[radial-gradient(circle,var(--dot-field)_1px,transparent_1.5px)] bg-[length:22px_22px] opacity-25 [mask-image:radial-gradient(ellipse_70%_52%_at_50%_30%,#000_10%,transparent_70%)]" />
-      <div className="absolute inset-0 bg-[radial-gradient(circle,var(--dot)_1.1px,transparent_1.6px)] bg-[length:22px_22px] opacity-0 transition-opacity duration-500 group-data-[lit]/backdrop:opacity-40 [mask-image:radial-gradient(180px_circle_at_var(--spot-x,50%)_var(--spot-y,30%),#000,transparent_70%)]" />
+      {/* Clean luminous Base Blue horizon glow along the bottom edge of the hero stage */}
+      <div className="absolute inset-x-0 bottom-0 h-56 bg-[radial-gradient(75%_90%_at_50%_100%,rgba(0,82,255,0.16)_0%,rgba(0,82,255,0.06)_46%,transparent_78%)] dark:bg-[radial-gradient(75%_90%_at_50%_100%,rgba(0,82,255,0.28)_0%,rgba(0,82,255,0.1)_48%,transparent_78%)]" />
+      <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-border to-transparent" />
     </div>
   );
 }

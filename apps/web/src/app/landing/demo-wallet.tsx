@@ -5,9 +5,11 @@ import Image from "next/image";
 import { useEffect, useId, useState } from "react";
 import {
   ArrowDown,
-  ArrowDownLeft,
+  ArrowDownToLine,
+  ArrowLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  Bell,
   ChevronUp,
   Gift,
   House,
@@ -15,15 +17,19 @@ import {
   Loader2,
   MessageCircle,
   MoreHorizontal,
+  Plus,
+  RotateCcw,
+  ScanLine,
   Send,
   Settings,
   ShieldCheck,
   X,
 } from "lucide-react";
 import { FazerReceiptCard } from "@/components/fazer-receipt";
-import { TokenChainList } from "@/components/token-chain-list";
 import { FazerMark, Wordmark } from "@/components/wordmark";
 import { STATIC_CHAIN_ICONS } from "@/lib/static-chain-icons";
+import { BASE_BADGE_ICON_DATA_URI, getInlineTokenIcon } from "@/lib/token-icons";
+import { formatStockAmount, TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { cn } from "@/lib/utils";
 
@@ -35,12 +41,23 @@ type HomeTab = "tokens" | "defi" | "activity";
 type FlowStep = "form" | "review" | "confirming" | "done";
 
 const BALANCE = 8973.79;
-const MULTI_CHAIN = {
-  base: { usdc: 1240.5, gas: 0 },
-  arbitrum: { usdc: 612.2, gas: 0 },
-  optimism: { usdc: 180, gas: 0 },
-} as const;
-const ARC_BALANCE = BALANCE - 1240.5 - 612.2 - 180;
+
+/**
+ * The demo portfolio mirrors a real Base Mainnet wallet: USDC plus live tokenized stocks,
+ * priced with the seed fallbacks so the landing never touches the network. The USDC row is
+ * the remainder that keeps the hero total honest against the stock rows.
+ */
+const DEMO_STOCKS = [
+  { symbol: "TSLA", shares: 4.5 },
+  { symbol: "NVDA", shares: 8.2 },
+  { symbol: "AAPL", shares: 2.85 },
+] as const;
+const DEMO_STOCK_ROWS = DEMO_STOCKS.map(({ symbol, shares }) => {
+  const seed = TOKENIZED_STOCK_SEEDS.find((entry) => entry.symbol === symbol)!;
+  return { seed, shares, usdValue: shares * seed.fallbackPrice };
+});
+const STOCK_TOTAL = DEMO_STOCK_ROWS.reduce((sum, row) => sum + row.usdValue, 0);
+const USDC_BALANCE = BALANCE - STOCK_TOTAL;
 
 const ACTIVITY = [
   { handle: "@maya_design", platform: "x", amount: -50, when: "2m" },
@@ -135,43 +152,173 @@ function Segmented<T extends string>({
   );
 }
 
-function BalanceHero({ compact }: { compact: boolean }) {
+/**
+ * Mirrors the real wallet hero one-to-one: the full-bleed theme surface (rounded-b-[40px] on
+ * the phone, rounded-[32px] inside the desktop column), the dotted world map washed over it,
+ * glass avatar and bell up top, the centered balance, and the circular hero-liquid-glass quick
+ * actions riding on the surface itself. Mainnet carries no network pill at all - the real
+ * NetworkModeBadge renders null outside testnet, so the demo shows none either.
+ */
+function WalletHero({
+  compact,
+  extensionCompact,
+  onNavigate,
+}: {
+  compact: boolean;
+  extensionCompact?: boolean;
+  onNavigate: (v: DemoView) => void;
+}) {
+  const actions = extensionCompact
+    ? ([
+        { id: "send", label: "Send", icon: Send, wired: true },
+        { id: "receive", label: "Receive", icon: Plus, wired: false },
+        { id: "claim", label: "Claim", icon: ArrowDownToLine, wired: false },
+        { id: "refund", label: "Refund", icon: RotateCcw, wired: false },
+        { id: "settings", label: "Settings", icon: Settings, wired: false },
+      ] as const)
+    : ([
+        { id: "send", label: "Send", icon: ArrowUpRight, wired: true },
+        { id: "receive", label: "Receive", icon: Plus, wired: false },
+        { id: "claim", label: "Claim", icon: ArrowDownToLine, wired: false },
+        { id: "scan", label: "Scan", icon: ScanLine, wired: false },
+      ] as const);
+  const topRadius = extensionCompact ? "rounded-b-[36px]" : compact ? "rounded-b-[40px]" : "rounded-[32px]";
   return (
-    <div className={cn("relative overflow-hidden bg-theme-hero text-white", compact ? "rounded-b-[32px] px-5 pt-[calc(var(--demo-top)+8px)] pb-6" : "rounded-[28px] p-6")}>
-      <div className="flex items-center justify-between">
-        <span className="text-[12px] font-medium text-white/75">Total balance</span>
-        <span className="rounded-full bg-white/15 px-2.5 py-1 text-[10.5px] font-semibold">Arc Testnet</span>
+    <div
+      className={cn(
+        "relative overflow-hidden bg-theme-hero text-white",
+        topRadius,
+        extensionCompact
+          ? "px-5 pt-3.5 pb-4"
+          : compact
+            ? "px-5 pt-[calc(var(--demo-top)+6px)] pb-5"
+            : "px-8 pt-6 pb-6",
+      )}
+    >
+      {/* Dotted world map, treated exactly like the real hero (the base-blue palette styles
+          .wallet-hero-map globally, so the wash matches production pixel for pixel). */}
+      <div aria-hidden="true" className={cn("pointer-events-none absolute inset-0 overflow-hidden select-none", topRadius)}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/world-map-dots.jpg" alt="" className="wallet-hero-map size-full object-cover object-right grayscale opacity-20 mix-blend-soft-light" />
       </div>
-      <p className={cn("mt-2 font-bold leading-none tracking-tight", compact ? "text-[36px]" : "text-[44px]")}>
-        <span className="text-white/70">$</span>
-        {usd(BALANCE)}
-      </p>
-      <p className="mt-2 text-[12px] font-medium text-white/75">@alex · 4 networks</p>
+
+      {compact || extensionCompact ? (
+        <div className="relative z-10 flex items-center justify-between">
+          <span className="grid size-9 select-none place-items-center rounded-full border border-white/20 bg-white/10 text-[13px] font-bold text-white/90 ring-1 ring-white/10">
+            A
+          </span>
+          <span className="relative grid size-9 place-items-center rounded-full border border-white/20 bg-white/10 ring-1 ring-white/10">
+            <Bell className="size-4 stroke-[2] text-white" aria-hidden="true" />
+            <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-destructive" />
+          </span>
+        </div>
+      ) : null}
+
+      <div className={cn("relative z-10 flex flex-col items-center text-center", compact || extensionCompact ? "mt-2" : "mt-1")}>
+        <span className="text-[12px] font-medium text-white/75">Total balance</span>
+        <p className={cn("mt-1 font-bold leading-none tracking-tight", compact || extensionCompact ? "text-[38px]" : "text-[44px]")}>
+          <span className="text-white/70">$</span>
+          {usd(BALANCE)}
+        </p>
+        <p className="mt-2 text-[12px] font-medium text-white/75">@alex</p>
+      </div>
+
+      <nav
+        aria-label="Wallet actions"
+        className={cn("relative z-10 mt-4 flex items-center justify-center", extensionCompact ? "gap-3" : "gap-5 sm:gap-7")}
+      >
+        {actions.map(({ id, label, icon: Icon, wired }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => wired && onNavigate("send")}
+            className={cn("group flex cursor-pointer flex-col items-center gap-1.5 rounded-2xl", FOCUS)}
+          >
+            <span
+              className={cn(
+                "grid place-items-center rounded-full hero-liquid-glass text-white transition-transform active:scale-95",
+                extensionCompact ? "size-10.5" : "size-12",
+              )}
+            >
+              <Icon className={extensionCompact ? "size-[18px]" : "size-[20px]"} aria-hidden="true" />
+            </span>
+            <span className="text-[11px] font-medium text-white/85">{label}</span>
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }
 
-function QuickActions({ onNavigate }: { onNavigate: (v: DemoView) => void }) {
-  const items = [
-    { id: "send", label: "Send", icon: ArrowUpRight },
-    { id: "receive", label: "Receive", icon: ArrowDownLeft },
-    { id: "bridge", label: "Bridge", icon: ArrowLeftRight },
-    { id: "vaults", label: "Earn", icon: ShieldCheck },
-  ] as const;
+/**
+ * Static replica of the real BaseMainnetTokenList row: same geometry, same badge overlay,
+ * same typography, fed with local demo numbers so the landing never fetches.
+ */
+function DemoTokenRow({
+  symbol,
+  name,
+  icon,
+  price,
+  balance,
+  usdValue,
+  isStock,
+}: {
+  symbol: string;
+  name: string;
+  icon: string;
+  price: number;
+  balance: number;
+  usdValue: number;
+  isStock?: boolean;
+}) {
   return (
-    <div className="grid grid-cols-4 gap-2">
-      {items.map(({ id, label, icon: Icon }) => (
-        <button
-          key={id}
-          type="button"
-          onClick={() => id !== "receive" && onNavigate(id)}
-          className={cn("group flex cursor-pointer flex-col items-center gap-1.5 text-[11px] font-medium text-muted-foreground", FOCUS, "rounded-2xl")}
-        >
-          <span className="grid size-11 place-items-center rounded-2xl border border-border bg-card text-foreground shadow-2xs transition-transform group-hover:-translate-y-0.5">
-            <Icon className="size-[18px]" aria-hidden="true" />
+    <div className="flex items-center justify-between rounded-[22px] border border-border/80 bg-card p-3.5 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
+      <div className="flex min-w-0 items-center gap-3.5">
+        <div className="relative size-11 shrink-0">
+          <Image src={icon} alt={symbol} width={48} height={48} unoptimized className="size-full rounded-full object-cover" />
+          <div className="absolute -bottom-1 -right-1 flex size-5 items-center justify-center overflow-hidden rounded-full border-2 border-card bg-card shadow-xs">
+            <Image src={BASE_BADGE_ICON_DATA_URI} alt="Base" width={20} height={20} unoptimized className="size-full object-cover" />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-col">
+          <span className="text-[15px] font-bold leading-snug tracking-tight text-foreground">{symbol}</span>
+          <span className="mt-0.5 truncate text-[12px] leading-tight text-muted-foreground">
+            {name} · ${usd(price)}
           </span>
-          {label}
-        </button>
+        </div>
+      </div>
+      <div className="shrink-0 pl-2 text-right">
+        <div className="text-[15px] font-bold leading-snug tracking-tight text-foreground">${usd(usdValue)}</div>
+        <div className="mt-0.5 text-[12px] font-medium leading-tight text-muted-foreground">
+          {isStock ? formatStockAmount(balance) : usd(balance)} {symbol}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DemoMainnetTokenList() {
+  const rows = DEMO_STOCK_ROWS.map(({ seed, shares, usdValue }) => ({
+    symbol: seed.symbol,
+    name: `${seed.name} on Base`,
+    icon: getInlineTokenIcon(seed.symbol, seed.icon),
+    price: seed.fallbackPrice,
+    balance: shares,
+    usdValue,
+    isStock: true,
+  })).sort((a, b) => b.usdValue - a.usdValue);
+  return (
+    <div className="space-y-2 pb-4">
+      <DemoTokenRow
+        symbol="USDC"
+        name="USD Coin on Base"
+        icon={getInlineTokenIcon("USDC", "/tokens/usdc.svg")}
+        price={1}
+        balance={USDC_BALANCE}
+        usdValue={USDC_BALANCE}
+      />
+      {rows.map((row) => (
+        <DemoTokenRow key={row.symbol} {...row} />
       ))}
     </div>
   );
@@ -180,10 +327,9 @@ function QuickActions({ onNavigate }: { onNavigate: (v: DemoView) => void }) {
 function HomeView({ compact, onNavigate }: { compact: boolean; onNavigate: (v: DemoView) => void }) {
   const [tab, setTab] = useState<HomeTab>("tokens");
   return (
-    <div className="space-y-4">
-      <BalanceHero compact={compact} />
-      <div className={cn("space-y-4", compact && "px-4")}>
-        <QuickActions onNavigate={onNavigate} />
+    <div>
+      <WalletHero compact={compact} onNavigate={onNavigate} />
+      <div className={cn("mt-4 space-y-4", compact && "px-4")}>
         <Segmented
           options={[
             { id: "tokens", label: "Tokens" },
@@ -203,7 +349,7 @@ function HomeView({ compact, onNavigate }: { compact: boolean; onNavigate: (v: D
             transition={{ duration: 0.24, ease: EASE }}
           >
             {tab === "tokens" ? (
-              <TokenChainList inDrawer currentWalletBalance={ARC_BALANCE} multiChainBalances={MULTI_CHAIN} />
+              <DemoMainnetTokenList />
             ) : tab === "defi" ? (
               <div className="space-y-2">
                 {VAULTS.slice(0, 1).map((v) => (
@@ -275,7 +421,17 @@ function PrimaryButton({ children, onClick, disabled, testId }: { children: Reac
   );
 }
 
-function SendView({ compact, onDone, recipient = "@maya_design" }: { compact: boolean; onDone: () => void; recipient?: string }) {
+function SendView({
+  compact,
+  onDone,
+  onBack,
+  recipient = "@maya_design",
+}: {
+  compact: boolean;
+  onDone: () => void;
+  onBack?: () => void;
+  recipient?: string;
+}) {
   const [amount, setAmount] = useState(50);
   const [step, setStep] = useState<FlowStep>("form");
   useConfirmTimer(step, setStep, 900);
@@ -286,7 +442,7 @@ function SendView({ compact, onDone, recipient = "@maya_design" }: { compact: bo
         <FazerReceiptCard
           title={`${amount} USDC sent`}
           subtitle={`to ${recipient}`}
-          network={{ name: "Arc Testnet", icon: STATIC_CHAIN_ICONS.arc }}
+          network={{ name: "Base", icon: STATIC_CHAIN_ICONS.base }}
           txHash={{ hash: "0x7c1e4a9b2f03d8e6a51c94b07e2d3f8a6b19c0de42f7a8135e6b0c9d2a4f1e88" }}
           onDone={onDone}
         />
@@ -297,7 +453,19 @@ function SendView({ compact, onDone, recipient = "@maya_design" }: { compact: bo
   return (
     <div className={cn("space-y-4", compact && "px-4 pt-[var(--demo-top)]")}>
       <div className="flex items-center justify-between">
-        <h3 className="text-[17px] font-semibold tracking-tight">Send</h3>
+        <div className="flex items-center gap-1.5">
+          {onBack ? (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to your wallet"
+              className={cn("grid size-8 -ml-1.5 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", FOCUS)}
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+            </button>
+          ) : null}
+          <h3 className="text-[17px] font-semibold tracking-tight">Send</h3>
+        </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[12px] font-semibold">
           <Image src="/brand/x.svg" alt="" width={14} height={14} className="size-3.5" />
           {recipient}
@@ -333,9 +501,9 @@ function SendView({ compact, onDone, recipient = "@maya_design" }: { compact: bo
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} transition={{ duration: 0.28, ease: EASE }} className="overflow-hidden">
             <FeeRows
               rows={[
-                { label: "Network", value: "Arc Testnet" },
-                { label: "Network Fee", value: "Free · Sponsored", success: true },
-                { label: "Fazer Fee", value: "Free · Sponsored", success: true },
+                { label: "Network", value: "Base" },
+                { label: "Network Fee", value: "< 0.01 USDC" },
+                { label: "Fazer Fee", value: "0.05%" },
               ]}
             />
           </motion.div>
@@ -367,8 +535,8 @@ function BridgeView({ compact, onDone }: { compact: boolean; onDone: () => void 
       <div data-testid="demo-receipt" className={cn("pt-2", compact && "px-4 pt-[var(--demo-top)]")}>
         <FazerReceiptCard
           title="100 USDC bridged"
-          subtitle="Arc to Base"
-          network={{ name: "Base Sepolia", icon: STATIC_CHAIN_ICONS.base }}
+          subtitle="Base to Arbitrum"
+          network={{ name: "Arbitrum One", icon: STATIC_CHAIN_ICONS.arbitrum }}
           networkFee="0.02 USDC"
           txHash={{ hash: "0x3fa98c21d7e0b45a6c13e9f2b8d07a4c51e6f9b2a0d3c8e7f41b26a95c0e7d13" }}
           onDone={onDone}
@@ -394,11 +562,11 @@ function BridgeView({ compact, onDone }: { compact: boolean; onDone: () => void 
     <div className={cn("space-y-3", compact && "px-4 pt-[var(--demo-top)]")}>
       <h3 className="text-[17px] font-semibold tracking-tight">Bridge</h3>
       <div className="relative space-y-2">
-        {chain("Arc", STATIC_CHAIN_ICONS.arc, "From")}
+        {chain("Base", STATIC_CHAIN_ICONS.base, "From")}
         <span className="absolute left-1/2 top-1/2 z-10 grid size-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-border bg-card text-muted-foreground">
           <ArrowDown className="size-4" aria-hidden="true" />
         </span>
-        {chain("Base", STATIC_CHAIN_ICONS.base, "To")}
+        {chain("Arbitrum", STATIC_CHAIN_ICONS.arbitrum, "To")}
       </div>
       <FeeRows
         rows={[
@@ -595,12 +763,25 @@ export function DemoWalletApp({ surface, initialView = "home", recipient }: { su
 
   if (surface === "extension") {
     return (
-      <div data-testid="demo-extension" className="no-scrollbar flex h-full flex-col overflow-y-auto bg-background p-4 text-foreground">
-        <div className="mb-4 flex items-center justify-between">
-          <Wordmark className="text-[19px]" />
-          <span className="rounded-full border border-border bg-card px-2.5 py-1 text-[11.5px] font-semibold">${usd(BALANCE)}</span>
-        </div>
-        <ViewSwitch view={view}>{renderView(view === "home" ? "send" : view, false, setView, recipient)}</ViewSwitch>
+      <div data-testid="demo-extension" className="no-scrollbar flex h-full flex-col overflow-y-auto bg-background text-foreground">
+        <ViewSwitch view={view}>
+          {view === "home" ? (
+            <div className="pb-6">
+              <WalletHero compact={false} extensionCompact onNavigate={setView} />
+              <div className="mt-3.5 space-y-3 px-4">
+                <DemoMainnetTokenList />
+              </div>
+            </div>
+          ) : (
+            <div className="p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <Wordmark className="text-[18px]" />
+                <span className="rounded-full border border-border bg-card px-2.5 py-1 text-[11.5px] font-semibold">${usd(BALANCE)}</span>
+              </div>
+              <SendView compact={false} recipient={recipient} onBack={() => setView("home")} onDone={() => setView("home")} />
+            </div>
+          )}
+        </ViewSwitch>
       </div>
     );
   }

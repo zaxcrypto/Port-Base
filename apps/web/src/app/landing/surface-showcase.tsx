@@ -66,7 +66,7 @@ function PillToggle<T extends string>({
 function SocialProfilePage({ onPay, paid }: { onPay: () => void; paid: boolean }) {
   return (
     <div className="mx-auto h-full max-w-[600px] border-x border-border bg-card text-foreground">
-      <div className="h-[150px] bg-muted" />
+      <div className="h-[150px] bg-gradient-to-br from-[#0052FF]/15 via-muted to-muted/60" />
       <div className="px-5">
         <div className="-mt-[46px] flex items-end justify-between">
           <span className="grid size-[92px] place-items-center rounded-full border-4 border-card bg-theme-btn text-[34px] font-bold text-white">M</span>
@@ -87,7 +87,7 @@ function SocialProfilePage({ onPay, paid }: { onPay: () => void; paid: boolean }
           </div>
         </div>
         <p className="mt-3 flex items-center gap-1 text-[20px] font-extrabold">
-          Maya <BadgeCheck className="size-5 text-muted-foreground" aria-hidden="true" />
+          Maya <BadgeCheck className="size-5 text-primary" aria-hidden="true" />
         </p>
         <p className="text-[14px] text-muted-foreground">@maya_design</p>
         <p className="mt-3 text-[15px]">Product designer. Making money feel human.</p>
@@ -95,13 +95,23 @@ function SocialProfilePage({ onPay, paid }: { onPay: () => void; paid: boolean }
           <span className="inline-flex items-center gap-1"><MapPin className="size-4" aria-hidden="true" /> Lisbon</span>
           <span className="inline-flex items-center gap-1"><CalendarDays className="size-4" aria-hidden="true" /> Joined 2019</span>
         </div>
-        <div className="mt-6 space-y-3">
-          {[0, 1].map((i) => (
-            <div key={i} className="space-y-2 border-t fazer-hairline pt-4">
-              <div className="h-3 w-3/4 rounded-full bg-muted" />
-              <div className="h-3 w-1/2 rounded-full bg-muted" />
+        <div className="mt-3 flex gap-4 text-[13.5px]">
+          <span><strong className="font-bold text-foreground">418</strong> <span className="text-muted-foreground">Following</span></span>
+          <span><strong className="font-bold text-foreground">14.2K</strong> <span className="text-muted-foreground">Followers</span></span>
+        </div>
+        <div className="mt-5 border-t fazer-hairline pt-4">
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-theme-btn text-[14px] font-bold text-white">M</span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-1.5 text-[14px]">
+                <span className="font-bold text-foreground">Maya</span>
+                <span className="text-muted-foreground">@maya_design · 2h</span>
+              </div>
+              <p className="text-[14.5px] leading-snug text-foreground/90">
+                Shipping the new Base wallet icon set tonight. Hit Pay above if you want the Figma pack early.
+              </p>
             </div>
-          ))}
+          </div>
         </div>
       </div>
     </div>
@@ -111,7 +121,7 @@ function SocialProfilePage({ onPay, paid }: { onPay: () => void; paid: boolean }
 /** Chrome window with a real Pay button that opens the Fazer Popup or Side Panel. */
 export function ExtensionShowcase() {
   const [mode, setMode] = useState<BrowserMode>("sidepanel");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [session, setSession] = useState(0);
 
   const openPay = () => {
@@ -193,7 +203,7 @@ export function SurfaceShowcase() {
                   </MacBookFrame>
                 </div>
                 <div className="sm:hidden">
-                  <IphoneFrame>
+                  <IphoneFrame statusTone="light">
                     <DemoWalletApp surface="phone" />
                   </IphoneFrame>
                 </div>

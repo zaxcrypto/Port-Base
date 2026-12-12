@@ -1,6 +1,7 @@
+import Image from "next/image";
 import Link from "next/link";
-import { NetworkChip } from "@/components/network";
 import { Wordmark } from "@/components/wordmark";
+import { BASE_BADGE_ICON_DATA_URI } from "@/lib/token-icons";
 
 const columns = [
   {
@@ -8,16 +9,16 @@ const columns = [
     links: [
       { href: "/send", label: "Send" },
       { href: "/claim", label: "Claim" },
-      { href: "/bridge", label: "Bridge" },
+      { href: "/swap", label: "Swap" },
       { href: "/vaults", label: "Vaults" },
-      { href: "/gateway", label: "Gateway" },
+      { href: "/chat", label: "Chat" },
     ],
   },
   {
     title: "Surfaces",
     links: [
       { href: "/sign-in", label: "Web App" },
-      { href: "#surfaces-extension", label: "Chrome Extension", anchor: true },
+      { href: "#features", label: "Chrome Extension", anchor: true },
       { href: "https://t.me/Usefazer_Bot", label: "Telegram Mini App", external: true },
     ],
   },
@@ -42,9 +43,12 @@ export function SiteFooter() {
         <div className="space-y-4">
           <Wordmark className="text-[22px]" />
           <p className="max-w-xs text-[14.5px] leading-relaxed text-muted-foreground">
-            Unified USDC across social handles and chains - built on Arc.
+            Social USDC payments, tokenized stocks, and encrypted chat - built on Base.
           </p>
-          <NetworkChip />
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[12px] font-medium text-foreground">
+            <Image src={BASE_BADGE_ICON_DATA_URI} alt="Base" width={14} height={14} unoptimized className="size-3.5 rounded-full" />
+            Base Mainnet
+          </span>
         </div>
 
         {columns.map((column) => (
@@ -87,7 +91,7 @@ export function SiteFooter() {
 
       <div className="border-t fazer-hairline">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-[12.5px] text-muted-foreground sm:px-6">
-          <p>Currently live on Arc Testnet. Testnet USDC carries no monetary value.</p>
+          <p>Live on Base Mainnet. Smart accounts powered by Coinbase CDP.</p>
           <Link href="/terms" prefetch={false} className="font-medium hover:text-foreground transition-colors">
             Terms
           </Link>

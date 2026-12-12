@@ -88,7 +88,7 @@ describe("Fazer landing page (/)", () => {
 
   it("renders the public page with every section, navigation, and CTA", async () => {
     const headerHtml = renderToStaticMarkup(createElement(SiteHeader));
-    for (const anchor of ["#features", "#surfaces", "#security", "#faq"]) expect(headerHtml).toContain(anchor);
+    for (const anchor of ["#features", "#security", "#faq"]) expect(headerHtml).toContain(anchor);
     expect(headerHtml).toContain("Open Fazer");
     expect(headerHtml).toContain("fixed");
 
@@ -111,7 +111,7 @@ describe("Fazer landing page (/)", () => {
     expect(footerHtml).toContain("Terms");
 
     const pageHtml = renderToStaticMarkup(await Home());
-    for (const id of ["surfaces", "features", "security", "faq"]) expect(pageHtml).toContain(`id="${id}"`);
+    for (const id of ["features", "security", "faq"]) expect(pageHtml).toContain(`id="${id}"`);
     expect(pageHtml).toContain("Safe at every step.");
     expect(pageHtml).toContain("Fail-closed App Lock");
   });

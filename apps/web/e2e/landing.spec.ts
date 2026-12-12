@@ -38,7 +38,7 @@ for (const viewport of [
       expect(header && title && header.y + header.height <= title.y).toBeTruthy();
       await expectNoHorizontalOverflow(page);
 
-      for (const id of ["surfaces", "features", "security", "faq"]) {
+      for (const id of ["features", "security", "faq"]) {
         await page.locator(`#${id}`).scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
       }
@@ -47,26 +47,12 @@ for (const viewport of [
       expect(requests.prefetches).toEqual([]);
     });
 
-    test("the interactive phone demo runs live Fazer UI: tabs, views, and a payment receipt in place", async ({ page }) => {
+    test("the security controls toggle cleanly in place", async ({ page }) => {
       await page.goto("/");
-      await page.locator("#surfaces").scrollIntoViewIfNeeded();
-      await page.getByTestId("surface-telegram").click();
-      const phone = page.getByTestId("iphone-mockup-tma");
-      await expect(phone).toBeVisible();
-
-      await phone.getByTestId("demo-tab-activity").click();
-      await expect(phone.getByTestId("demo-activity-list")).toBeVisible();
-      await expect(phone.getByText("@ravi.eth")).toBeVisible();
-
-      await phone.getByTestId("demo-nav-bridge").click();
-      await expect(phone.getByText("You'll receive")).toBeVisible();
-
-      await phone.getByTestId("demo-nav-send").click();
-      await phone.getByTestId("demo-preset-25").click();
-      await phone.getByTestId("demo-review").click();
-      await phone.getByTestId("demo-pay").click();
-      await expect(phone.getByTestId("demo-receipt")).toBeVisible();
-      await expect(phone.getByText("25 USDC sent")).toBeVisible();
+      await page.locator("#security").scrollIntoViewIfNeeded();
+      await expect(page.getByText("3 of 3 active")).toBeVisible();
+      await page.getByRole("switch", { name: "Toggle daily spend limit" }).click();
+      await expect(page.getByText("2 of 3 active")).toBeVisible();
       expect(new URL(page.url()).pathname).toBe("/");
     });
   });
@@ -78,20 +64,6 @@ test("hero copy and devices settle fully visible with reduced motion", async ({ 
   const h1 = page.getByRole("heading", { level: 1 });
   await expect(h1).toHaveCSS("opacity", "1");
   await expect(page.getByRole("link", { name: "Launch Fazer" }).first()).toHaveCSS("opacity", "1");
-});
-
-test("the extension demo opens the Side Panel from the profile Pay button", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await page.locator("#surfaces").scrollIntoViewIfNeeded();
-  await page.getByTestId("surface-extension").click();
-  const browser = page.getByTestId("extension-mockup");
-  await expect(browser).toBeVisible();
-  await browser.getByTestId("demo-extension-pay").click();
-  await expect(browser.getByTestId("demo-extension")).toBeVisible();
-  await browser.getByTestId("demo-review").click();
-  await browser.getByTestId("demo-pay").click();
-  await expect(browser.getByTestId("demo-receipt")).toBeVisible();
 });
 
 test("captures landing screenshots for visual review", async ({ page }) => {
@@ -115,13 +87,6 @@ test("captures landing screenshots for visual review", async ({ page }) => {
       await page.evaluate(() => window.scrollTo(0, 620));
       await page.waitForTimeout(500);
       await page.screenshot({ path: `${dir}/${vp.name}-${scheme}-devices.png` });
-      for (const s of ["web", "extension", "telegram"] as const) {
-        await page.locator("#surfaces").scrollIntoViewIfNeeded();
-        await page.getByTestId(`surface-${s}`).click();
-        await page.waitForTimeout(700);
-        await page.getByTestId(`surface-${s}`).evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 100));
-        await page.screenshot({ path: `${dir}/${vp.name}-${scheme}-surface-${s}.png` });
-      }
       await page.locator("#security").evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 40));
       await page.waitForTimeout(400);
       await page.screenshot({ path: `${dir}/${vp.name}-${scheme}-security.png` });

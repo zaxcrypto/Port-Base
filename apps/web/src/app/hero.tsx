@@ -2,7 +2,6 @@
 
 import { useCallback, useRef, useState } from "react";
 import { motion, useScroll, useTransform } from "motion/react";
-import Image from "next/image";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { DEMO_ARC_BALANCE, DEMO_RECIPIENTS, demoTotal } from "@/features/landing-demo/data";
@@ -14,16 +13,42 @@ import { LiveScreen } from "./landing/live-screen";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
-const LOGOS = [
-  { src: "/brand/x.svg", label: "X" },
-  { src: "/brand/telegram.svg", label: "Telegram" },
-  { src: "/brand/discord.svg", label: "Discord" },
-  { src: "/brand/github.svg", label: "GitHub" },
-  { src: "/brand/google.svg", label: "Google" },
-  { src: "/brand/arc-network.svg", label: "Arc" },
-  { src: "/brand/base.svg", label: "Base" },
-  { src: "/brand/arbitrum.svg", label: "Arbitrum" },
-  { src: "/brand/solana.svg", label: "Solana" },
+function ChromeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4 shrink-0" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" fill="#4285F4" />
+      <path d="M12 2a10 10 0 0 1 8.66 5H12a5 5 0 0 0-4.33 2.5L4.34 4.2A9.96 9.96 0 0 1 12 2Z" fill="#EA4335" />
+      <path d="M12 22a10 10 0 0 1-7.66-17.8l3.33 5.3A5 5 0 0 0 12 17l-3.3 5.45A10.1 10.1 0 0 1 12 22Z" fill="#34A853" />
+      <path d="M20.66 7A10 10 0 0 1 12 22l3.33-5.75A5 5 0 0 0 12 7h8.66Z" fill="#FBBC05" />
+      <circle cx="12" cy="12" r="4" fill="#fff" />
+      <circle cx="12" cy="12" r="3" fill="#4285F4" />
+    </svg>
+  );
+}
+
+function AppleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4 shrink-0 fill-current" aria-hidden="true">
+      <path d="M16.37 12.64c-.02-2.06 1.68-3.05 1.76-3.1-.96-1.4-2.45-1.59-2.98-1.61-1.27-.13-2.48.75-3.12.75-.64 0-1.64-.73-2.7-.71-1.39.02-2.67.81-3.38 2.05-1.44 2.5-.37 6.2 1.03 8.23.69 1 1.51 2.11 2.58 2.07 1.04-.04 1.43-.67 2.68-.67 1.25 0 1.61.67 2.7.65 1.12-.02 1.82-1.01 2.5-2.01.79-1.15 1.11-2.27 1.13-2.33-.02-.01-2.18-.84-2.2-3.32ZM14.32 6.57c.57-.69.95-1.65.85-2.61-.82.03-1.82.55-2.41 1.24-.53.61-.99 1.59-.86 2.53.91.07 1.85-.46 2.42-1.16Z" />
+    </svg>
+  );
+}
+
+function PlayStoreIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" aria-hidden="true">
+      <path d="M3.6 2.4a1.4 1.4 0 0 0-.6 1.16v16.88a1.4 1.4 0 0 0 .6 1.16l9.6-9.6-9.6-9.6Z" fill="#00D2FF" />
+      <path d="M16.6 15.4 13.2 12l3.4-3.4 3.84 2.2c.88.5.88 1.9 0 2.4l-3.84 2.2Z" fill="#FFCE00" />
+      <path d="M16.6 15.4 13.2 12 3.6 21.6c.42.26.98.26 1.54-.06l11.46-6.14Z" fill="#FF3A44" />
+      <path d="M16.6 8.6 5.14 2.46A1.48 1.48 0 0 0 3.6 2.4L13.2 12l3.4-3.4Z" fill="#00F076" />
+    </svg>
+  );
+}
+
+const MARQUEE_ITEMS = [
+  { label: "Chrome Extension", badge: "Soon", icon: ChromeIcon },
+  { label: "iOS App", badge: "Soon", icon: AppleIcon },
+  { label: "Android App", badge: "Soon", icon: PlayStoreIcon },
 ] as const;
 
 type HeroStatus = Omit<DemoStatusMessage, "type">;
@@ -60,46 +85,80 @@ export function Hero() {
   return (
     <section
       aria-labelledby="hero-title"
-      className="relative px-5 pt-[calc(var(--landing-nav-h)+56px)] pb-24 sm:px-6 lg:pt-[calc(var(--landing-nav-h)+88px)] lg:pb-32"
+      style={{ paddingTop: "calc(var(--landing-nav-h) + 48px)" }}
+      className="relative px-5 pb-24 sm:px-6 lg:pb-32"
     >
       <div className="mx-auto max-w-6xl">
-        <div className="mx-auto max-w-3xl text-center">
+        <div className="mx-auto max-w-2xl text-center">
+          <motion.p
+            {...enter(0)}
+            className="font-mono text-[10.5px] font-medium uppercase tracking-[0.16em] text-primary"
+          >
+            {"{ The social wallet on Base }"}
+          </motion.p>
+
           <motion.h1
             id="hero-title"
-            {...enter(0)}
-            className="text-[clamp(44px,7vw,84px)] font-semibold leading-[0.98] tracking-[-0.05em] text-balance text-foreground"
+            {...enter(0.04)}
+            style={{ fontSize: "clamp(32px, 4.4vw, 52px)" }}
+            className="mt-3.5 font-semibold leading-[1.06] tracking-[-0.04em] text-balance text-foreground"
           >
             Money that moves like a message.
           </motion.h1>
 
-          <motion.p {...enter(0.06)} className="mx-auto mt-6 max-w-lg text-[17px] leading-relaxed text-muted-foreground text-pretty sm:text-[19px]">
-            Pay any @handle in USDC. Instantly, everywhere.
+          <motion.p {...enter(0.08)} className="mx-auto mt-3.5 max-w-lg text-[15px] leading-relaxed text-muted-foreground text-pretty sm:text-[16px]">
+            Pay any @handle in USDC or tokenized stocks, and earn on Base.
           </motion.p>
 
-          <motion.div {...enter(0.12)} className="mt-9 flex flex-wrap items-center justify-center gap-3">
-            <Button asChild size="xl" className="rounded-full bg-theme-btn px-8 font-semibold text-white shadow-none hover:opacity-95">
+          <motion.div {...enter(0.12)} className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            <Button asChild size="lg" className="h-11 rounded-full bg-theme-btn px-7 text-[14px] font-semibold text-white shadow-none hover:opacity-95">
               <Link href="/sign-in" prefetch={false}>
                 Launch Fazer
               </Link>
             </Button>
             <Button
               asChild
-              size="xl"
+              size="lg"
               variant="secondary"
-              className="rounded-full border border-border bg-card px-7 font-semibold hover:bg-muted/60"
+              className="h-11 rounded-full border border-border bg-card px-6 text-[14px] font-semibold hover:bg-muted/60"
             >
-              <a href="#surfaces">Watch it work</a>
+              <a href="#features">Watch it work</a>
             </Button>
           </motion.div>
 
-          <motion.div {...enter(0.18)} className="mt-10 flex flex-wrap items-center justify-center gap-3" aria-label="Supported platforms and networks">
-            {LOGOS.map((l) => (
-              <Image key={l.label} src={l.src} alt={l.label} title={l.label} width={22} height={22} className="size-[22px] rounded-full opacity-80 transition-opacity hover:opacity-100" />
-            ))}
+          {/* Slow horizontal marquee of upcoming native apps (seamless GPU loop, zero clutter) */}
+          <motion.div
+            {...enter(0.16)}
+            aria-label="Upcoming apps"
+            className="mx-auto mt-7 max-w-md overflow-hidden"
+            style={{
+              WebkitMaskImage: "linear-gradient(to right, transparent, black 14%, black 86%, transparent)",
+              maskImage: "linear-gradient(to right, transparent, black 14%, black 86%, transparent)",
+            }}
+          >
+            <motion.div
+              animate={reduce ? undefined : { x: ["0%", "-50%"] }}
+              transition={reduce ? undefined : { duration: 18, ease: "linear", repeat: Infinity }}
+              className="flex w-max items-center gap-2.5 pr-2.5"
+            >
+              {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS, ...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <span
+                    key={`${item.label}-${idx}`}
+                    className="inline-flex shrink-0 items-center gap-2 rounded-full border border-border/80 bg-card/90 px-3.5 py-1.5 text-[12px] font-medium whitespace-nowrap text-foreground shadow-2xs"
+                  >
+                    <Icon />
+                    <span>{item.label}</span>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{item.badge}</span>
+                  </span>
+                );
+              })}
+            </motion.div>
           </motion.div>
         </div>
 
-        <motion.div ref={stageRef} {...enter(0.24)} className="relative mt-16 sm:mt-20 lg:mt-24">
+        <motion.div ref={stageRef} {...enter(0.22)} className="relative mt-14 sm:mt-16 lg:mt-18">
           <div className="relative mx-auto max-w-5xl lg:pr-28">
             <motion.div style={{ y: macY }} className="hidden sm:block">
               <MacBookFrame testId="macbook-mockup">

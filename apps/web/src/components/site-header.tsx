@@ -9,7 +9,6 @@ import { Wordmark } from "@/components/wordmark";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { href: "#surfaces", label: "Surfaces" },
   { href: "#features", label: "Features" },
   { href: "#security", label: "Security" },
   { href: "#faq", label: "FAQ" },

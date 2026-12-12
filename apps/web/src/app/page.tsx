@@ -2,7 +2,6 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { ArrowLeftRight, Fingerprint, Lock, Send, Sparkles, TrendingUp, Wallet } from "lucide-react";
 import { HeroBackdrop } from "@/components/hero-backdrop";
 import { Reveal } from "@/components/reveal";
 import { SiteFooter } from "@/components/site-footer";
@@ -11,29 +10,17 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { hasSessionCookie } from "@/lib/landing-entry";
 import { requireAuthSessionAllowUnverifiedMfa } from "@/lib/session";
 import { Hero } from "./hero";
-import { SurfaceShowcase } from "./landing/surface-showcase";
+import { CapabilityCards } from "./landing/capability-cards";
+import { SecuritySection } from "./landing/security-section";
 import { TmaGate } from "./tma-gate";
 
 /** The session check runs before the page, so the route blocks on the request instead of prerendering. */
 export const instant = false;
 
-const FEATURES = [
-  { icon: Send, title: "Pay any @handle", body: "X, Telegram, Discord, GitHub, Google." },
-  { icon: ArrowLeftRight, title: "CCTP bridge 1:1", body: "Native USDC across chains." },
-  { icon: TrendingUp, title: "Morpho yield", body: "Curated USDC vaults." },
-  { icon: Sparkles, title: "Sponsored gas", body: "50 free Arc transfers a day." },
-] as const;
-
-const SECURITY_PILLARS = [
-  { icon: Lock, title: "Fail-closed App Lock", body: "Server-verified on every surface." },
-  { icon: Fingerprint, title: "Passkey & 6-digit PIN", body: "Required for every outbound payment." },
-  { icon: Wallet, title: "Circle EOA wallets", body: "No seed phrase to lose." },
-] as const;
-
 const QUESTIONS = [
   {
-    q: "Is Fazer live with real money?",
-    a: "Not yet. Fazer runs on Arc Testnet and other testnets, so test USDC has no real value.",
+    q: "Is Fazer live on Base Mainnet?",
+    a: "Yes. Fazer runs on Base Mainnet with native USDC, tokenized stocks, instant swaps, encrypted chat, and curated Morpho yield vaults.",
   },
   {
     q: "How do @handle payments work?",
@@ -41,7 +28,7 @@ const QUESTIONS = [
   },
   {
     q: "What does Fazer charge?",
-    a: "0% platform fee, with gas sponsored for up to 50 Arc transfers a day. Bridging uses Circle CCTP for 1:1 native USDC.",
+    a: "0.05% platform fee on Base Mainnet sends, with gas-abstracted smart accounts and live market quotes on swaps.",
   },
   {
     q: "Where can I use Fazer?",
@@ -49,7 +36,7 @@ const QUESTIONS = [
   },
   {
     q: "Who holds the keys?",
-    a: "Wallets run on Circle infrastructure, so there is no seed phrase to expose. Fazer adds its own Passkey, PIN, and 2FA layer on top.",
+    a: "Mainnet wallets run on Coinbase CDP smart accounts, so there is no seed phrase to expose. Fazer enforces its own Passkey, PIN, and 2FA layer on top.",
   },
 ] as const;
 
@@ -74,65 +61,18 @@ export default async function Home() {
         <main>
           <Hero />
 
-          <section id="surfaces" aria-labelledby="surfaces-title" className={`${SECTION} max-w-6xl py-24 lg:py-36`}>
-            <Reveal className="mx-auto max-w-2xl text-center">
-              <p className={EYEBROW}>Every surface</p>
-              <h2 id="surfaces-title" className={`${SECTION_HEADING} mt-4 text-[clamp(34px,5.4vw,60px)]`}>
-                Everywhere you are.
-              </h2>
-            </Reveal>
-            <Reveal delay={0.06} className="mt-12 lg:mt-16">
-              <SurfaceShowcase />
-            </Reveal>
-          </section>
-
           <section id="features" aria-labelledby="features-title" className={`${SECTION} max-w-6xl py-24 lg:py-32`}>
             <Reveal className="mx-auto max-w-2xl text-center">
               <p className={EYEBROW}>Capabilities</p>
               <h2 id="features-title" className={`${SECTION_HEADING} mt-4 text-[clamp(34px,5.4vw,60px)]`}>
-                Built for speed.
+                Built for everyday use.
               </h2>
             </Reveal>
-            <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {FEATURES.map((f, i) => {
-                const Icon = f.icon;
-                return (
-                  <Reveal key={f.title} delay={i * 0.05} className="surface rounded-[28px] p-7">
-                    <span className="grid size-11 place-items-center rounded-2xl border border-border bg-muted/60 text-foreground">
-                      <Icon className="size-5" aria-hidden="true" />
-                    </span>
-                    <h3 className="mt-10 text-[19px] font-semibold tracking-[-0.025em] text-foreground">{f.title}</h3>
-                    <p className="mt-1.5 text-[14.5px] text-muted-foreground">{f.body}</p>
-                  </Reveal>
-                );
-              })}
-            </div>
+            <CapabilityCards />
           </section>
 
           <section id="security" aria-labelledby="security-title" className={`${SECTION} max-w-6xl py-24 lg:py-32`}>
-            <div className="surface rounded-[32px] px-7 py-14 sm:px-12 lg:px-16 lg:py-20">
-              <Reveal className="mx-auto max-w-2xl text-center">
-                <p className={EYEBROW}>Security</p>
-                <h2 id="security-title" className={`${SECTION_HEADING} mt-4 text-[clamp(32px,5vw,56px)]`}>
-                  Safe at every step.
-                </h2>
-                <p className="mt-4 text-[16.5px] text-muted-foreground">Enforced on the server before a cent moves.</p>
-              </Reveal>
-              <div className="mt-14 grid gap-4 md:grid-cols-3">
-                {SECURITY_PILLARS.map((pillar, i) => {
-                  const Icon = pillar.icon;
-                  return (
-                    <Reveal key={pillar.title} delay={i * 0.06} className="rounded-[24px] border border-border/80 bg-muted/40 p-7 text-center">
-                      <span className="mx-auto grid size-12 place-items-center rounded-2xl border border-border bg-card text-foreground">
-                        <Icon className="size-5" aria-hidden="true" />
-                      </span>
-                      <h3 className="mt-6 text-[18px] font-semibold tracking-[-0.02em] text-foreground">{pillar.title}</h3>
-                      <p className="mt-1.5 text-[14.5px] text-muted-foreground">{pillar.body}</p>
-                    </Reveal>
-                  );
-                })}
-              </div>
-            </div>
+            <SecuritySection />
           </section>
 
           <section id="faq" aria-labelledby="faq-title" className={`${SECTION} max-w-3xl py-24 lg:py-32`}>
