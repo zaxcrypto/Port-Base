@@ -46,6 +46,7 @@ export const TOKENIZED_STOCK_SEEDS: TokenizedStockSeed[] = [
   { symbol: "SPACEX", apiSymbol: "SPCXc", name: "Space Exploration Technologies Corp.", contractAddress: "0xb2000000000000000000007b9fcbd005511aCBd5", icon: "/tokens/spacex.png", remoteIconUrl: "https://metadata.coinbase.com/equity_icons/79fa65beabbe27c7b84a38b8f67a492793a0c203a5312c8feddc23e4b7c66b79.png", multiplier: 1, fallbackPrice: 140.35, decimals: 8 },
   { symbol: "GOOGL", apiSymbol: "GOOGLc", name: "Alphabet Inc.", contractAddress: "0xb2000000000000000000002D0BA3164cc74f58B7", icon: "/tokens/googl.png", remoteIconUrl: "https://metadata.coinbase.com/equity_icons/0e80e31df40f7c42b49a3c7f6d23c6351625d73f235aeb69006ddee9221702b0.png", multiplier: 1.0003771186767842, fallbackPrice: 291.61, decimals: 8 },
   { symbol: "CRCL", apiSymbol: "CRCLc", name: "Circle Internet Group Inc.", contractAddress: "0xB20000000000000000000019f6E7C675b73C2e4D", icon: "/tokens/crcl.png", remoteIconUrl: "https://metadata.coinbase.com/equity_icons/f217835f2637739f460cc9335a59ec96011c1b9510a40cee3243aeef50eb7a45.png", multiplier: 1, fallbackPrice: 50.3, decimals: 8 },
+  { symbol: "SNDK", apiSymbol: "SNDKc", name: "Sandisk Corporation", contractAddress: "0xb200000000000000000000397293Cb8cda9a10c5", icon: "/tokens/sndk.svg", remoteIconUrl: "https://storage.googleapis.com/jumper-strapi-media-prod/uploads/sndk_a77625509b/sndk_a77625509b.svg", multiplier: 1, fallbackPrice: 690.91, decimals: 8 },
 ];
 
 export const TOKENIZED_STOCK_SYMBOLS = TOKENIZED_STOCK_SEEDS.map((stock) => stock.symbol);

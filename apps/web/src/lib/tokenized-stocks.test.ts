@@ -8,7 +8,7 @@ describe("TOKENIZED_STOCK_SEEDS", () => {
     expect(coin).toBeDefined();
     expect(coin?.contractAddress).toBeNull();
     const live = TOKENIZED_STOCK_SEEDS.filter((seed) => seed.symbol !== "COIN");
-    expect(live.length).toBe(11);
+    expect(live.length).toBe(12);
     for (const seed of live) {
       expect(seed.contractAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
     }
@@ -17,6 +17,8 @@ describe("TOKENIZED_STOCK_SEEDS", () => {
   it("resolves seeds by display symbol or api symbol", () => {
     expect(tokenizedStockSeed("nvda")?.symbol).toBe("NVDA");
     expect(tokenizedStockSeed("AAPLc")?.symbol).toBe("AAPL");
+    expect(tokenizedStockSeed("MSFTc")?.symbol).toBe("MSFT");
+    expect(tokenizedStockSeed("SNDKc")?.symbol).toBe("SNDK");
     expect(tokenizedStockSeed("nope")).toBeNull();
   });
 });
