@@ -57,9 +57,12 @@ describe("Morpho Base live market resilience", () => {
     const mod = await importFreshMorphoBase();
     const result = await mod.fetchMorphoBaseMarkets();
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.morpho.org/graphql");
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("https://blue-api.morpho.org/graphql");
+    // Both GraphQL endpoints are tried before the on-chain fallback; unrelated upstream reads
+    // (stock price feeds for borrow-market valuation) may fire their own fetches alongside.
+    const graphQlCalls = fetchMock.mock.calls.filter((call) => String(call[0]).includes("graphql"));
+    expect(graphQlCalls.length).toBe(2);
+    expect(graphQlCalls[0]?.[0]).toBe("https://api.morpho.org/graphql");
+    expect(graphQlCalls[1]?.[0]).toBe("https://blue-api.morpho.org/graphql");
     expect(mocks.multicall).toHaveBeenCalledTimes(2);
     expect(mocks.multicall.mock.calls[0]?.[0]).toMatchObject({
       multicallAddress: "0xcA11bde05977b3631167028862bE2a173976CA11",

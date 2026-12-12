@@ -57,11 +57,79 @@ export async function coinbaseTokenizedStocks(): Promise<CoinbaseTokenizedStock[
   return sharedFeedRefresh();
 }
 
-export function hydrateTokenizedStock(seed: TokenizedStockSeed, apiToken: CoinbaseTokenizedStock | undefined, balance: number): TokenizedStockAsset {
+const lifiPriceCache = new Map<string, { at: number; price: number | null }>();
+const lifiPriceInFlight = new Map<string, Promise<number | null>>();
+
+async function fetchLifiTokenPriceUsd(contractAddress: string): Promise<number | null> {
+  try {
+    const res = await fetch(`https://li.quest/v1/token?chain=8453&token=${contractAddress}`, {
+      signal: AbortSignal.timeout(5_000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { priceUSD?: string };
+    const price = Number(json.priceUSD);
+    return Number.isFinite(price) && price > 0 ? price : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * LI.FI's live DEX market price for one tokenized-stock contract, cached for 45 seconds with
+ * single-flight dedupe. Null when LI.FI carries no price or is unreachable - callers then keep
+ * the static seed fallback, which exists only to keep offline dev mode deterministic.
+ */
+export function tokenizedStockMarketPriceUsd(contractAddress: string): Promise<number | null> {
+  const cached = lifiPriceCache.get(contractAddress);
+  if (cached && Date.now() - cached.at < FEED_TTL_MS) return Promise.resolve(cached.price);
+  const existing = lifiPriceInFlight.get(contractAddress);
+  if (existing) return existing;
+  const flight = fetchLifiTokenPriceUsd(contractAddress)
+    .then((price) => {
+      lifiPriceCache.set(contractAddress, { at: Date.now(), price });
+      return price;
+    })
+    .finally(() => {
+      lifiPriceInFlight.delete(contractAddress);
+    });
+  lifiPriceInFlight.set(contractAddress, flight);
+  return flight;
+}
+
+/**
+ * Live market prices for the seeds whose Coinbase feed row carries no nav price, keyed by seed
+ * symbol. The hardcoded seed fallback never expires, so without this a token Coinbase stops
+ * pricing (NFLXc, December 2026) would be valued at a months-old constant instead of the market.
+ */
+export async function tokenizedStockMarketPrices(
+  seeds: TokenizedStockSeed[],
+  feedTokens: CoinbaseTokenizedStock[],
+): Promise<Map<string, number>> {
+  const missingNav = seeds.filter((seed) => {
+    if (!seed.contractAddress) return false;
+    const apiToken = feedTokens.find((token) => token.symbol?.toUpperCase() === seed.apiSymbol.toUpperCase());
+    return typeof apiToken?.nav_price !== "number";
+  });
+  const entries = await Promise.all(
+    missingNav.map(async (seed) => {
+      const price = await tokenizedStockMarketPriceUsd(seed.contractAddress as string);
+      return [seed.symbol, price] as const;
+    }),
+  );
+  const priced = new Map<string, number>();
+  for (const [symbol, price] of entries) if (price != null) priced.set(symbol, price);
+  return priced;
+}
+
+export function hydrateTokenizedStock(seed: TokenizedStockSeed, apiToken: CoinbaseTokenizedStock | undefined, balance: number, marketPrice?: number | null): TokenizedStockAsset {
   const multiplier = typeof apiToken?.multiplier === "number" ? apiToken.multiplier : seed.multiplier;
   const navPrice = typeof apiToken?.nav_price === "number" ? apiToken.nav_price : null;
-  const reference = navPrice ?? seed.fallbackPrice;
-  const price = reference * (multiplier || 1);
+  // The multiplier converts between share NAV and one token unit; a live market price already
+  // prices one token unit, so it is used as-is and always beats the static seed fallback.
+  const price = navPrice != null
+    ? navPrice * (multiplier || 1)
+    : marketPrice ?? seed.fallbackPrice * (multiplier || 1);
   return {
     symbol: seed.symbol,
     apiSymbol: seed.apiSymbol,

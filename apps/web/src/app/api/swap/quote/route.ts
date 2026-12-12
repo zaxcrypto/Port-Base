@@ -14,7 +14,7 @@ import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { buildReferenceSwapQuote, defaultSwapSlippageBps, isSwapAssetSymbol, MIN_SWAP_AMOUNT_USD, swapAssetMeta } from "@/lib/swap";
 import { signSwapQuotePayload } from "@/lib/swap-quote-token";
-import { coinbaseTokenizedStocks, hydrateTokenizedStock } from "@/lib/tokenized-stock-feed";
+import { coinbaseTokenizedStocks, hydrateTokenizedStock, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
 import { mockMode } from "@/lib/api/mocks";
 import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
 
@@ -288,12 +288,13 @@ export async function GET(request: Request) {
     const buy = swapAssetMeta(buyToken);
     if (!sell || !buy) return apiError(400, "BAD_REQUEST", "Unsupported swap asset");
     const feedTokens = await coinbaseTokenizedStocks();
+    const marketPrices = await tokenizedStockMarketPrices(TOKENIZED_STOCK_SEEDS, feedTokens);
     const priceFor = (symbol: string, fallback: number) => {
       if (symbol === "USDC") return 1;
       const seed = TOKENIZED_STOCK_SEEDS.find((item) => item.symbol === symbol);
       if (!seed) return fallback;
       const apiToken = feedTokens.find((token) => token.symbol?.toUpperCase() === seed.apiSymbol.toUpperCase());
-      return hydrateTokenizedStock(seed, apiToken, 0).price;
+      return hydrateTokenizedStock(seed, apiToken, 0, marketPrices.get(symbol) ?? null).price;
     };
     const quote = buildReferenceSwapQuote({
       sellToken,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { hydrateTokenizedStock } from "./tokenized-stock-feed";
 import { formatStockAmount, TOKENIZED_STOCK_SEEDS, tokenizedStockSeed } from "./tokenized-stocks";
 
@@ -43,6 +43,31 @@ describe("hydrateTokenizedStock", () => {
     expect(asset.usdValue).toBeCloseTo(1.5 * asset.price);
     expect(asset.live).toBe(true);
   });
+
+  it("uses the live market price when the feed row carries no nav price", () => {
+    // Regression, December 2026: Coinbase's feed stopped carrying nav_price for NFLXc while the
+    // stock traded near $62. Valuations silently used the months-old $108.42 seed fallback, so a
+    // holder of 0.016 NFLX saw $1.74 instead of ~$1.00 - money that was never there.
+    const nflx = tokenizedStockSeed("NFLX")!;
+    const asset = hydrateTokenizedStock(nflx, { symbol: "NFLXc", decimals: 8 }, 0.01602558, 62.33);
+    expect(asset.price).toBeCloseTo(62.33);
+    expect(asset.usdValue).toBeCloseTo(0.01602558 * 62.33);
+  });
+
+  it("never multiplies a live market price by the nav multiplier", () => {
+    const asset = hydrateTokenizedStock(seed, { symbol: "NVDAc", multiplier: 1.001, decimals: 8 }, 1, 150);
+    expect(asset.price).toBeCloseTo(150);
+  });
+
+  it("prefers nav price over market price when both exist", () => {
+    const asset = hydrateTokenizedStock(seed, { symbol: "NVDAc", nav_price: 200, multiplier: 1.001, decimals: 8 }, 1, 150);
+    expect(asset.price).toBeCloseTo(200 * 1.001);
+  });
+
+  it("keeps the seed fallback only when no live price exists at all", () => {
+    const asset = hydrateTokenizedStock(seed, { symbol: "NVDAc", decimals: 8 }, 1, null);
+    expect(asset.price).toBeCloseTo(seed.fallbackPrice * seed.multiplier);
+  });
 });
 
 describe("formatStockAmount", () => {
@@ -84,5 +109,32 @@ describe("formatStockAmount", () => {
     expect(formatStockAmount(2.5)).toBe("2.5");
     expect(formatStockAmount(1000000)).toBe("1,000,000");
     expect(formatStockAmount(0.00246985)).toBe("0.00246985");
+  });
+});
+
+describe("tokenizedStockMarketPrices", () => {
+  it("queries LI.FI only for seeds whose feed row lacks a nav price", async () => {
+    const { tokenizedStockMarketPrices } = await import("./tokenized-stock-feed");
+    const { TOKENIZED_STOCK_SEEDS: seeds } = await import("./tokenized-stocks");
+    const called: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      called.push(url);
+      return new Response(JSON.stringify({ priceUSD: "62.33" }), { status: 200 });
+    }));
+    try {
+      const feed = [
+        { symbol: "NVDAc", nav_price: 200, decimals: 8 },
+        { symbol: "NFLXc", decimals: 8 },
+      ];
+      const prices = await tokenizedStockMarketPrices(seeds, feed);
+      const nflx = seeds.find((s) => s.symbol === "NFLX")!;
+      const nvda = seeds.find((s) => s.symbol === "NVDA")!;
+      expect(called.some((u) => u.includes(nvda.contractAddress!))).toBe(false);
+      expect(called.some((u) => u.includes(nflx.contractAddress!))).toBe(true);
+      expect(prices.get("NFLX")).toBeCloseTo(62.33);
+      expect(prices.has("NVDA")).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

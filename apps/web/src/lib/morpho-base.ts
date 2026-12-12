@@ -1,7 +1,7 @@
 import { formatUnits, isAddress, type Address, type Hex } from "viem";
 import type { BorrowMarket, UserBorrowPosition, Vault, VaultCollateral, VaultHistoricalApyPoint } from "@/features/vaults/types";
 import { getBaseMainnetClient } from "@/lib/cdp";
-import { coinbaseTokenizedStocks, hydrateTokenizedStock } from "@/lib/tokenized-stock-feed";
+import { coinbaseTokenizedStocks, hydrateTokenizedStock, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
 import { mockMode } from "@/lib/api/mocks";
 import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
 
@@ -562,11 +562,12 @@ function strictlyLiveBorrowMarkets(markets: BorrowMarket[]): BorrowMarket[] {
 
 async function buildBorrowMarkets(liveMarkets: MorphoMarketItem[]): Promise<BorrowMarket[]> {
   const apiTokens = await coinbaseTokenizedStocks().catch(() => []);
+  const marketPrices = await tokenizedStockMarketPrices(TOKENIZED_STOCK_SEEDS, apiTokens).catch(() => new Map<string, number>());
   return TOKENIZED_STOCK_SEEDS.map((seed) => {
     const apiToken = apiTokens.find(
       (t) => t.symbol?.toUpperCase() === seed.apiSymbol.toUpperCase() || t.symbol?.toUpperCase() === seed.symbol,
     );
-    const hydrated = hydrateTokenizedStock(seed, apiToken, 0);
+    const hydrated = hydrateTokenizedStock(seed, apiToken, 0, marketPrices.get(seed.symbol) ?? null);
     const live = liveMarkets
       .filter((m) => {
         const sym = m.collateralAsset?.symbol?.toUpperCase();

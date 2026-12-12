@@ -7,7 +7,7 @@ import { guarded } from "@/lib/http";
 import { log } from "@/lib/log";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
-import { coinbaseTokenizedStocks, hydrateTokenizedStock } from "@/lib/tokenized-stock-feed";
+import { coinbaseTokenizedStocks, hydrateTokenizedStock, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
 import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
 
 export const maxDuration = 10;
@@ -41,11 +41,12 @@ export async function GET(request: Request) {
     const visibleSeeds = mockMode()
       ? TOKENIZED_STOCK_SEEDS
       : TOKENIZED_STOCK_SEEDS.filter((seed) => seed.contractAddress);
+    const marketPrices = await tokenizedStockMarketPrices(visibleSeeds, tokens);
     const stocks = visibleSeeds.map((seed) => {
       const apiToken = tokens.find(
         (token) => token.symbol?.toUpperCase() === seed.apiSymbol.toUpperCase(),
       );
-      return hydrateTokenizedStock(seed, apiToken, balances[seed.symbol] ?? 0);
+      return hydrateTokenizedStock(seed, apiToken, balances[seed.symbol] ?? 0, marketPrices.get(seed.symbol) ?? null);
     });
     return Response.json({
       stocks,
