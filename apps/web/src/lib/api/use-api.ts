@@ -207,11 +207,19 @@ export function useApi<S extends z.ZodType>(
     };
   }, [path, schema, version, ttlMs, timeoutMs, enabled, mode, modeIsolated]);
 
-  useEffect(() => subscribeNetworkMode(() => {
-    const next = readNetworkMode();
-    setMode((current: NetworkMode) => (current === next ? current : next));
-    setVersion((v) => v + 1);
-  }), []);
+  useEffect(() => {
+    // A same-value notification (another tab re-writing the stored mode, a storage echo) must
+    // not refetch every mounted useApi in the tree: only a true environment switch invalidates
+    // the data. Tracked imperatively so the guard never depends on render timing.
+    let current = readNetworkMode();
+    return subscribeNetworkMode(() => {
+      const next = readNetworkMode();
+      if (next === current) return;
+      current = next;
+      setMode(next);
+      setVersion((v) => v + 1);
+    });
+  }, []);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const set = useCallback(

@@ -71,6 +71,34 @@ import { LoadFailed } from "./load-failed";
 const OAUTH_PLATFORMS = PLATFORMS.filter((p) => PLATFORM_INFO[p].signIn === "oauth");
 
 /**
+ * Re-runs `reload` when the tab comes back to the foreground, at most once per `cooldownMs`.
+ * `focus` and `visibilitychange` both fire for a single tab switch, and a user bouncing
+ * rapidly between the sign-in and claim tabs must not turn each hop into a fresh request
+ * against the public (auth-latch-exempt) claim endpoints. The clock is armed when the effect
+ * attaches, because attaching means the data was just fetched or is in flight.
+ */
+function useFocusRefetch(active: boolean, reload: () => void, cooldownMs = 5_000) {
+  const lastFiredAtRef = useRef(0);
+  useEffect(() => {
+    if (!active) return;
+    lastFiredAtRef.current = Date.now();
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastFiredAtRef.current < cooldownMs) return;
+      lastFiredAtRef.current = now;
+      reload();
+    };
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [active, reload, cooldownMs]);
+}
+
+/**
  * How signing in went, when an OAuth platform's callback brings people back with `?<platform>=verified`
  * or `?<platform>_error=`. The query is then dropped, so a reload is quiet.
  */
@@ -874,18 +902,7 @@ export function ClaimLink({ token }: { token: string }) {
   // Silently re-check the claim session when returning to this tab so expiry returns cleanly to Step 1.
   const hasSessionAccount = session.remote.status === "ready" && session.remote.data.account !== null;
   const reloadClaimSession = session.reload;
-  useEffect(() => {
-    if (!hasSessionAccount) return;
-    const check = () => {
-      if (document.visibilityState === "visible") reloadClaimSession();
-    };
-    window.addEventListener("focus", check);
-    document.addEventListener("visibilitychange", check);
-    return () => {
-      window.removeEventListener("focus", check);
-      document.removeEventListener("visibilitychange", check);
-    };
-  }, [hasSessionAccount, reloadClaimSession]);
+  useFocusRefetch(hasSessionAccount, reloadClaimSession);
 
   const handleSessionExpired = () => {
     session.set({ account: null, payments: [] });
@@ -2699,35 +2716,41 @@ export function AccountClaims({
   const checkState = useClaimCheck(selectedPlatform, submittedHandle);
 
   // From the side panel, X sign-in happens in another tab: check again until it's done.
+  // The poll backs off (2.5s in the first minute, then 15s) and stops entirely after ten
+  // minutes: a sign-in the user abandoned must never keep hammering the public claim endpoint
+  // for as long as the panel stays open.
   const waiting = inPanel && session.remote.status === "ready" && session.remote.data.account === null;
   const hasSessionAccount = session.remote.status === "ready" && session.remote.data.account !== null;
   const reloadSession = session.reload;
   useEffect(() => {
     if (!waiting) return;
-    const check = () => {
-      if (document.visibilityState === "visible") reloadSession();
+    const startedAt = Date.now();
+    let lastFiredAt = 0;
+    let stopped = false;
+    let timeout = 0;
+    const fire = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastFiredAt < 2_000) return;
+      lastFiredAt = now;
+      reloadSession();
     };
-    const timer = window.setInterval(check, 2500);
-    window.addEventListener("focus", check);
+    const tick = () => {
+      if (stopped || Date.now() - startedAt > 10 * 60_000) return;
+      fire();
+      timeout = window.setTimeout(tick, Date.now() - startedAt < 60_000 ? 2_500 : 15_000);
+    };
+    timeout = window.setTimeout(tick, 2_500);
+    window.addEventListener("focus", fire);
     return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", check);
+      stopped = true;
+      window.clearTimeout(timeout);
+      window.removeEventListener("focus", fire);
     };
   }, [waiting, reloadSession]);
 
   // Silently re-check the claim session when returning to this tab so expiry returns cleanly to Step 1.
-  useEffect(() => {
-    if (!hasSessionAccount) return;
-    const check = () => {
-      if (document.visibilityState === "visible") reloadSession();
-    };
-    window.addEventListener("focus", check);
-    document.addEventListener("visibilitychange", check);
-    return () => {
-      window.removeEventListener("focus", check);
-      document.removeEventListener("visibilitychange", check);
-    };
-  }, [hasSessionAccount, reloadSession]);
+  useFocusRefetch(hasSessionAccount, reloadSession);
 
   if (session.remote.status === "loading") return <ClaimSkeleton />;
   if (session.remote.status === "failed") return <LoadFailed what="your claims" error={session.remote.error} onRetry={session.reload} />;
