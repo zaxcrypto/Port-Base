@@ -338,9 +338,13 @@ export async function bridgeClaimedEscrowUsdcIfNeeded(database: Database, paymen
  * Submits any due escrow refunds via Circle Relayer, waits for Circle confirmation when targeting a
  * specific payment, and syncs the on-chain `Refunded` event so expired funds return without waiting for cron.
  */
+/** How long a direct refund call waits on Circle before syncing state; jobs pass a tighter cap. */
+export const REFUND_JOB_CONFIRM_WAIT_MS = 30_000;
+
 export async function submitAndSettleRefund(
   database: Database,
   paymentId?: string,
+  opts?: { confirmWaitMs?: number },
 ): Promise<void> {
   try {
     const modes = paymentId
@@ -372,7 +376,7 @@ export async function submitAndSettleRefund(
           .from(payments)
           .where(eq(payments.id, paymentId));
         if (row?.status === "held" && row.refundCircleTxId) {
-          await waitForCircleTxConfirmed(row.refundCircleTxId, 90_000, mode).catch(() => {});
+          await waitForCircleTxConfirmed(row.refundCircleTxId, opts?.confirmWaitMs ?? 90_000, mode).catch(() => {});
         }
       }
 

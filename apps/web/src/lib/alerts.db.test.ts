@@ -85,4 +85,52 @@ describeDb("alerts", () => {
     expect(write).toHaveBeenCalled();
     write.mockRestore();
   });
+  it("a failed delivery is retried after the lease, not suppressed for the full window", async () => {
+    const t0 = new Date("2026-10-10T07:00:00Z");
+    const calls: number[] = [];
+    const fail503 = (async () => (calls.push(1), new Response(null, { status: 503 }))) as typeof fetch;
+    await sendAlerts(t.db, [{ key: "lease-503", text: "x" }], { webhookUrl: "https://hooks.example/x", fetchImpl: fail503, now: t0 });
+    // One minute later the lease still holds: no hammering on every pass.
+    await sendAlerts(t.db, [{ key: "lease-503", text: "x" }], { webhookUrl: "https://hooks.example/x", fetchImpl: fail503, now: new Date(t0.getTime() + 60_000) });
+    expect(calls).toHaveLength(1);
+    // Three minutes later the lease expired, so the pass retries, and on success the hour starts.
+    const ok = fakeWebhook();
+    await sendAlerts(t.db, [{ key: "lease-503", text: "x" }], { webhookUrl: "https://hooks.example/x", fetchImpl: ok.impl, now: new Date(t0.getTime() + 3 * 60_000) });
+    expect(calls).toHaveLength(1);
+    expect(ok.bodies).toHaveLength(1);
+    await sendAlerts(t.db, [{ key: "lease-503", text: "x" }], { webhookUrl: "https://hooks.example/x", fetchImpl: ok.impl, now: new Date(t0.getTime() + 13 * 60_000) });
+    expect(ok.bodies).toHaveLength(1);
+  });
+
+  it("an unreachable webhook behaves like a failed delivery", async () => {
+    const t0 = new Date("2026-10-10T08:00:00Z");
+    const calls: number[] = [];
+    const down = (async () => (calls.push(1), Promise.reject(new Error("down")))) as unknown as typeof fetch;
+    await sendAlerts(t.db, [{ key: "lease-down", text: "x" }], { webhookUrl: "https://hooks.example/x", fetchImpl: down, now: t0 });
+    await sendAlerts(t.db, [{ key: "lease-down", text: "x" }], { webhookUrl: "https://hooks.example/x", fetchImpl: down, now: new Date(t0.getTime() + 60_000) });
+    expect(calls).toHaveLength(1);
+    await sendAlerts(t.db, [{ key: "lease-down", text: "x" }], { webhookUrl: "https://hooks.example/x", fetchImpl: down, now: new Date(t0.getTime() + 3 * 60_000) });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a delivered alert stays quiet for an hour, then resends", async () => {
+    const t0 = new Date("2026-10-10T09:00:00Z");
+    const ok = fakeWebhook();
+    const alert = [{ key: "lease-ok", text: "x" }];
+    await sendAlerts(t.db, alert, { webhookUrl: "https://hooks.example/x", fetchImpl: ok.impl, now: t0 });
+    await sendAlerts(t.db, alert, { webhookUrl: "https://hooks.example/x", fetchImpl: ok.impl, now: new Date(t0.getTime() + 59 * 60_000) });
+    await sendAlerts(t.db, alert, { webhookUrl: "https://hooks.example/x", fetchImpl: ok.impl, now: new Date(t0.getTime() + 61 * 60_000) });
+    expect(ok.bodies).toHaveLength(2);
+  });
+
+  it("two concurrent passes deliver the same alert exactly once", async () => {
+    const t0 = new Date("2026-10-10T10:00:00Z");
+    const ok = fakeWebhook();
+    const alert = [{ key: "lease-race", text: "x" }];
+    await Promise.all([
+      sendAlerts(t.db, alert, { webhookUrl: "https://hooks.example/x", fetchImpl: ok.impl, now: t0 }),
+      sendAlerts(t.db, alert, { webhookUrl: "https://hooks.example/x", fetchImpl: ok.impl, now: t0 }),
+    ]);
+    expect(ok.bodies).toHaveLength(1);
+  });
 });

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { payments } from "@/db/schema";
 import { authEnv } from "@/lib/auth";
-import { submitAndSettleRefund } from "@/lib/claim-bridge";
+import { REFUND_JOB_CONFIRM_WAIT_MS, submitAndSettleRefund } from "@/lib/claim-bridge";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { MAX_WEBHOOK_BODY_BYTES, readBodyCapped } from "@/lib/request-body";
 import {
@@ -73,7 +73,7 @@ async function handlePost(request: Request) {
     return Response.json({ ok: true, rescheduled });
   }
 
-  await submitAndSettleRefund(database, paymentId);
+  await submitAndSettleRefund(database, paymentId, { confirmWaitMs: REFUND_JOB_CONFIRM_WAIT_MS });
 
   // The refund tx may still be confirming: queue one short sync hop so the Refunded event lands
   // in the DB (and its notification) without waiting for the next cron pass.
@@ -88,7 +88,14 @@ async function handlePost(request: Request) {
     hop < REFUND_MAX_HOPS &&
     (await scheduleRefundJob({ site, paymentId, hop: hop + 1, delaySeconds: REFUND_SYNC_DELAY_S }));
 
-  return Response.json({ ok: true, status: after?.status ?? "held", syncScheduled });
+  // Still held with nothing submitted (the relayer was down or skipped it): try again soon.
+  const retryScheduled =
+    after?.status === "held" &&
+    after.refundCircleTxId === null &&
+    hop < REFUND_MAX_HOPS &&
+    (await scheduleRefundJob({ site, paymentId, hop: hop + 1, delaySeconds: 60 }));
+
+  return Response.json({ ok: true, status: after?.status ?? "held", syncScheduled, retryScheduled });
 }
 
 export async function POST(request: Request) {

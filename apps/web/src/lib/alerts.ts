@@ -1,4 +1,4 @@
-import { lt, sql } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import { alertsSent } from "@/db/schema";
 import type { Reconciliation } from "./indexer";
@@ -54,6 +54,9 @@ export function alertsFromReport(report: { stuck: string[]; reconciliation?: Pic
 }
 
 const RESEND_AFTER_MS = 60 * 60 * 1000;
+/** A claimed send owns the alert for this long even when its delivery fails, so a dead webhook is
+    retried minutes later instead of being silenced for the full resend window. */
+const ALERT_LEASE_MS = 2 * 60 * 1000;
 
 export async function sendAlerts(db: Database, alerts: Alert[], p: { webhookUrl?: string; fetchImpl?: typeof fetch; now?: Date }): Promise<void> {
   const now = p.now ?? new Date();
@@ -61,13 +64,16 @@ export async function sendAlerts(db: Database, alerts: Alert[], p: { webhookUrl?
     log.error("alert", { alert: alert.key, detail: alert.text });
     if (!p.webhookUrl) continue;
 
-    // Claim the right to send atomically, so concurrent passes do not double-post.
+    // Claim the right to send atomically, so concurrent passes do not double-post. The stamped
+    // value is a lease, not a delivery record: it sits inside the resend window, so a failed send
+    // becomes claimable again once the lease expires while concurrent passes stay blocked.
+    const leaseUntil = new Date(now.getTime() - RESEND_AFTER_MS + ALERT_LEASE_MS);
     const [claimed] = await db
       .insert(alertsSent)
-      .values({ key: alert.key, lastSentAt: now })
+      .values({ key: alert.key, lastSentAt: leaseUntil })
       .onConflictDoUpdate({
         target: alertsSent.key,
-        set: { lastSentAt: now },
+        set: { lastSentAt: leaseUntil },
         setWhere: lt(alertsSent.lastSentAt, sql`${new Date(now.getTime() - RESEND_AFTER_MS)}`),
       })
       .returning({ key: alertsSent.key });
@@ -76,12 +82,17 @@ export async function sendAlerts(db: Database, alerts: Alert[], p: { webhookUrl?
     const text = `Fazer alert: ${alert.text}`;
     try {
       const res = await (p.fetchImpl ?? fetch)(p.webhookUrl, {
-    signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(10_000),
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text, content: text }),
       });
-      if (!res.ok) log.error("alert webhook failed", { status: res.status, alert: alert.key });
+      if (!res.ok) {
+        log.error("alert webhook failed", { status: res.status, alert: alert.key });
+      } else {
+        // Confirmed delivery: the full resend window starts now.
+        await db.update(alertsSent).set({ lastSentAt: now }).where(eq(alertsSent.key, alert.key));
+      }
     } catch (error) {
       log.error("alert webhook unreachable", { alert: alert.key, error: error instanceof Error ? error.message : String(error) });
     }
