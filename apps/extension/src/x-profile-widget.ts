@@ -187,23 +187,6 @@ export function findSidebarColumn(doc: Document): HTMLElement | null {
   return best?.aside ?? null;
 }
 
-/**
- * The module card a heading belongs to: walk up to the first rounded container (X sidebar cards
- * round at 16px in both apps); when nothing rounds, the heading's highest ancestor still inside
- * the sidebar. Never climbs past the sidebar column itself.
- */
-function moduleCardFor(heading: Element, column: HTMLElement, styles: (el: Element) => CSSStyleDeclaration): HTMLElement | null {
-  let node: HTMLElement | null = heading.parentElement;
-  let topInside: HTMLElement | null = null;
-  for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
-    if (node === column) break;
-    if (!column.contains(node)) break;
-    topInside = node;
-    if (cornerRadius(node, styles) >= 8) return node;
-  }
-  return topInside;
-}
-
 export interface SidebarAnchor {
   /** The element our host inserts into. */
   parent: HTMLElement;
@@ -214,20 +197,38 @@ export interface SidebarAnchor {
 }
 
 /**
- * Where Zone B goes inside the sidebar: directly above the "Live on X" (or "What's happening" /
- * "You might like") module card when one is on screen; otherwise just below the search input's
- * block; otherwise the top of the column. Null when there is no sidebar on screen at all - X
- * lazy-loads it, so callers keep re-checking on the mutation stream.
+ * The topmost sidebar module card, found geometrically: a wide, tall, mildly rounded block.
+ * Cards round at 16-20px while search inputs and buttons are pills (huge radius) and rows are
+ * square, so the radius band plus the size floor singles out modules in either X app. Heading
+ * names and load order never matter - Zone B belongs at the top of the stack, above whichever
+ * module X puts first ("Live on X" when it exists).
+ */
+function firstModuleCard(column: HTMLElement, styles: (el: Element) => CSSStyleDeclaration): HTMLElement | null {
+  const colWidth = column.getBoundingClientRect().width;
+  if (colWidth <= 0) return null;
+  let best: { el: HTMLElement; top: number } | null = null;
+  for (const el of Array.from(column.querySelectorAll<HTMLElement>("div, section")) ) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width < colWidth * 0.55 || rect.height < 80) continue;
+    const radius = cornerRadius(el, styles);
+    if (radius < 8 || radius > 48) continue;
+    if (!best || rect.top < best.top) best = { el, top: rect.top };
+  }
+  return best?.el ?? null;
+}
+
+/**
+ * Where Zone B goes inside the sidebar: directly above the topmost module card when one is on
+ * screen; otherwise just below the search input's block; otherwise the top of the column. Null
+ * when there is no sidebar on screen at all - X lazy-loads it, so callers keep re-checking on
+ * the mutation stream.
  */
 export function findSidebarAnchor(doc: Document, styles: (el: Element) => CSSStyleDeclaration): SidebarAnchor | null {
   const column = findSidebarColumn(doc);
   if (!column) return null;
 
-  const heading = findModuleHeading(column);
-  if (heading) {
-    const card = moduleCardFor(heading, column, styles);
-    if (card && card.parentElement) return { parent: card.parentElement as HTMLElement, before: card, precise: true };
-  }
+  const card = firstModuleCard(column, styles);
+  if (card && card.parentElement) return { parent: card.parentElement as HTMLElement, before: card, precise: true };
 
   // Below the search box: climb from the input while the parent still wraps the search area.
   const input = column.querySelector<HTMLElement>('[data-testid="SearchBox_Search_Input"]') ?? column.querySelector<HTMLElement>("input");
@@ -557,11 +558,12 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       zoneBPrecise = false;
       return;
     }
-    // Cheap path: once the host is mounted at the precise module anchor, X so rarely reorders
-    // sidebar modules that re-measuring computed styles every frame would be waste. When React
-    // wipes the sidebar our host disconnects and lands back here; a fallback-placed host keeps
-    // looking for the precise module anchor as the lazy sidebar content loads in.
-    if (zoneBHost.isConnected && zoneBPrecise) return;
+    // When React wipes the sidebar our host disconnects and lands back here; a fallback-placed
+    // host keeps looking for the precise module anchor as the lazy sidebar content loads in.
+    // Locked-in fast path: skip re-measuring only while the host is still the first element of
+    // its stack. X renders its sidebar modules in one atomic pass, but if anything ever lands
+    // above us (a late module, an upsell) we fall through and re-anchor at the true top.
+    if (zoneBHost.isConnected && zoneBPrecise && !zoneBHost.previousElementSibling) return;
     const sidebar = findSidebarAnchor(document, getComputedStyle);
     const action = zoneBPlacementAction(zoneBHost.isConnected, zoneBPrecise, sidebar);
     if (action === "skip") return;
