@@ -84,6 +84,7 @@ export function proxy(request: NextRequest) {
       path === "/api/security/app-lock/status" ||
       path === "/api/settings/network-mode" ||
       path === "/api/send/quote" ||
+      path === "/api/public/x-profile" ||
       path.startsWith("/api/resolve/") ||
       path.startsWith("/api/verify/intents") ||
       path.startsWith("/api/payments/"));

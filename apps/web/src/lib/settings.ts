@@ -40,6 +40,8 @@ export interface UserSettings {
   appLockEnabled?: boolean;
   /** Inactivity window before App Lock re-engages, in minutes: 30, 60, 120, or 300 (default 30). */
   appLockTimeoutMinutes?: number;
+  /** When false, the public X-profile endpoint reports this user's pending funds as hidden (default true). */
+  showPublicPendingOnX?: boolean;
 }
 
 /** Hard ceiling on the daily limit a user may configure: 1,000,000 USDC. */
@@ -73,6 +75,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   },
   appLockEnabled: true,
   appLockTimeoutMinutes: 30,
+  showPublicPendingOnX: true,
 };
 
 export async function getSettings(db: Database, userId: string): Promise<UserSettings> {
@@ -95,6 +98,7 @@ export async function getSettings(db: Database, userId: string): Promise<UserSet
     selectedNetworkMode: parseNetworkMode(row.selectedNetworkMode),
     appLockEnabled: row.appLockEnabled,
     appLockTimeoutMinutes: row.appLockTimeoutMinutes,
+    showPublicPendingOnX: row.showPublicPendingOnX,
   };
 }
 
@@ -133,7 +137,8 @@ const changed = (current: UserSettings, next: UserSettings) =>
     (current.telegramRequireWebApprovalAbove ?? DEFAULT_TELEGRAM_WEB_APPROVAL_UNITS) ||
   parseNetworkMode(next.selectedNetworkMode) !== parseNetworkMode(current.selectedNetworkMode) ||
   Boolean(next.appLockEnabled ?? true) !== Boolean(current.appLockEnabled ?? true) ||
-  (next.appLockTimeoutMinutes ?? 30) !== (current.appLockTimeoutMinutes ?? 30);
+  (next.appLockTimeoutMinutes ?? 30) !== (current.appLockTimeoutMinutes ?? 30) ||
+  Boolean(next.showPublicPendingOnX ?? true) !== Boolean(current.showPublicPendingOnX ?? true);
 
 /**
  * Whether `next` weakens protection anywhere: a higher cap, a newly-enabled spend path, internal limits
@@ -214,6 +219,7 @@ export async function updateSettings(
     selectedNetworkMode: parseNetworkMode(next.selectedNetworkMode ?? current.selectedNetworkMode),
     appLockEnabled: next.appLockEnabled ?? Boolean(current.appLockEnabled ?? true),
     appLockTimeoutMinutes: next.appLockTimeoutMinutes ?? current.appLockTimeoutMinutes ?? 30,
+    showPublicPendingOnX: next.showPublicPendingOnX ?? Boolean(current.showPublicPendingOnX ?? true),
   };
 
   // Bounds: every cap stays inside [0, dailyLimit] (telegram's rolling/web-approval knobs inside the
@@ -298,6 +304,7 @@ export async function updateSettings(
     selectedNetworkMode: parseNetworkMode(resolvedNext.selectedNetworkMode),
     appLockEnabled: Boolean(resolvedNext.appLockEnabled ?? true),
     appLockTimeoutMinutes: resolvedNext.appLockTimeoutMinutes ?? 30,
+    showPublicPendingOnX: Boolean(resolvedNext.showPublicPendingOnX ?? true),
   };
   // Switching X replies or Telegram bot on starts from now, so earlier messages never pay; staying on keeps the start.
   const xRepliesFrom = resolvedNext.xReplies ? (current.xReplies ? undefined : (p.now ?? new Date())) : null;
