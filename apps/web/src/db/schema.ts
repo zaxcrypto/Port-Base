@@ -1796,6 +1796,31 @@ export const userTwoStep = pgTable("user_two_step", {
 });
 
 /**
+ * Relayered bridge claims, one row per destination mint Fazer paid gas for through
+ * /api/bridge/claim. The caps (5 per user per day, 200 per chain per day on mainnet) are
+ * enforced against this ledger before any relayer gas is spent, so dust-transfer mining cannot
+ * burn the relayer down a few cents at a time. Rows write only after a confirmed mint.
+ */
+export const bridgeRelayerClaims = pgTable(
+  "bridge_relayer_claims",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    networkMode: text("network_mode", { enum: NETWORK_MODES }).$type<NetworkMode>().notNull().default("mainnet"),
+    destChain: text("dest_chain").notNull(),
+    mintTxHash: text("mint_tx_hash"),
+    amountUnits: text("amount_units").notNull().default("0"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("bridge_relayer_claims_user_day").on(t.userId, t.networkMode, t.createdAt),
+    index("bridge_relayer_claims_chain_day").on(t.destChain, t.networkMode, t.createdAt),
+  ],
+);
+
+/**
  * Relayer ETH top-ups into user smart accounts, one row per sponsorship. The top-up exists to
  * bootstrap gasless execution, never to fund an account: caps (3 per user per day, 10 lifetime
  * per smart account) are enforced against this ledger before any new top-up is signed, so a

@@ -505,6 +505,13 @@
       "when": 1797192281891,
       "tag": "0071_smart_account_gas_topups",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797194063792,
+      "tag": "0072_bridge_relayer_claims",
+      "breakpoints": true
     }
   ]
 }

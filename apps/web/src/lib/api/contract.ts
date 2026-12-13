@@ -138,6 +138,8 @@ export const apiErrorCode = z.enum([
   "QUOTE_UNAVAILABLE",
   "NETWORK_MODE_MISMATCH",
   "PAYLOAD_TOO_LARGE",
+  "MANUAL_CLAIM_REQUIRED",
+  "BELOW_RELAYER_MINIMUM",
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCode>;
 
