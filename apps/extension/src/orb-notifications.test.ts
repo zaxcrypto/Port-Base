@@ -384,12 +384,12 @@ test("formatOrbSummary sanitizes dashes/emojis and background + content wiring m
   assert.ok(manifest.permissions.includes("idle"));
 
   const content = readFileSync(new URL("./content.ts", import.meta.url), "utf8");
-  assert.ok(content.includes(":host([data-notify]), :host([data-idle][data-notify]) { opacity: 1 !important; }"));
+  assert.ok(content.includes("button[data-notify], button[data-idle][data-notify] { opacity: 1 !important; }"));
   assert.ok(content.includes("overflow: visible;"));
   assert.ok(content.includes("notifyHost.dataset.dotsPay = \"notify\""));
   assert.ok(content.includes("mountTarget: document.documentElement"));
-  assert.ok(content.includes(":host([data-attention]) .orb, button[data-attention] .orb"));
-  assert.ok(content.includes(":host([data-attention]) .eye, button[data-attention] .eye"));
+  assert.ok(content.includes("button[data-attention] .orb {"));
+  assert.ok(content.includes("button[data-attention] .eye {"));
   assert.ok(content.includes("translateY(-8px)"));
   assert.ok(content.includes("translateY(-4px)"));
   assert.ok(content.includes("scaleY(0.12)"));
@@ -817,22 +817,22 @@ test("orb notification stack keeps data-stack suppression on the orb host while 
   toastRows = 1;
   dom.refreshVisibility();
   assert.equal(portalHost.hidden, false);
-  assert.equal(host.dataset.stack, "");
-  assert.equal(host.dataset.notify, "");
+  assert.equal(button.dataset.stack, "");
+  assert.equal(button.dataset.notify, "");
   assert.equal(callRowVisible, false);
 
   // A call row joins: row 0 shows, suppression stays.
   dom.revealPortal();
   assert.equal(callRowVisible, true);
-  assert.equal(portalHost.dataset.call, "");
-  assert.equal(host.dataset.stack, "");
+  assert.equal(portalHost.dataset.call, undefined, "portal host never carries call state");
+  assert.equal(button.dataset.stack, "");
 
   // Call ends while the toast remains: portal stays up, call flag clears.
   dom.hide();
   assert.equal(callRowVisible, false);
   assert.equal(portalHost.hidden, false);
   assert.equal(portalHost.dataset.call, undefined);
-  assert.equal(host.dataset.stack, "");
+  assert.equal(button.dataset.stack, "");
 
   // Last row dismisses: portal drops and the hover pill is free to render again.
   toastRows = 0;
@@ -931,13 +931,13 @@ test("bindOrbNotificationDom + createOrbPillController mounts top-level unclippe
   assert.equal(documentElement.children.length, 1);
   assert.equal(portalHost.parentNode, documentElement);
   assert.equal(portalHost.hidden, false);
-  assert.equal(portalHost.dataset.active, "");
+  assert.equal(portalHost.dataset.active, undefined, "portal host never carries active state");
   assert.equal(portalHost.dataset.side, "right");
   assert.equal(portalHost.dataset.vdir, "up");
   assert.equal(portalHost.style.right, "90px");
   assert.equal(portalHost.style.top, "auto");
   assert.equal(portalHost.style.bottom, "71px");
-  assert.equal(host.dataset.stack, "");
+  assert.equal(button.dataset.stack, "");
   assert.equal(portalHost.style.getPropertyPriority("position"), "important");
   assert.equal(portalHost.style.getPropertyPriority("z-index"), "important");
   assert.equal(portalHost.style.getPropertyPriority("display"), "important");
@@ -945,13 +945,13 @@ test("bindOrbNotificationDom + createOrbPillController mounts top-level unclippe
   assert.equal(portalHost.style.getPropertyPriority("opacity"), "important");
   assert.equal(portalLabel.textContent, "Received 10.00 USDC on Arc Testnet");
 
-  assert.equal(host.dataset.notify, "");
+  assert.equal(button.dataset.notify, "");
   assert.equal(button.dataset.notify, "");
   assert.equal(pill.dataset.notify, "");
   const pillWidthPx = Number.parseFloat(portalHost.style.getPropertyValue("--dots-notify-pill"));
   assert.ok(pillWidthPx >= 220 && pillWidthPx <= 320);
 
-  assert.equal(host.dataset.attention, "");
+  assert.equal(button.dataset.attention, "");
   assert.equal(button.dataset.attention, "");
   assert.equal(portalPill.animations.length, 1);
   assert.equal(orb.animations.length, 1);
@@ -965,7 +965,7 @@ test("bindOrbNotificationDom + createOrbPillController mounts top-level unclippe
   const [fId, fCb] = [...frames.entries()][0]!;
   frames.delete(fId);
   fCb();
-  assert.equal(host.dataset.attention, "");
+  assert.equal(button.dataset.attention, "");
   assert.equal(button.dataset.attention, "");
   assert.equal(portalPill.animations.length, 2);
   assert.equal(orb.animations.length, 2);
@@ -997,8 +997,8 @@ test("bindOrbNotificationDom + createOrbPillController mounts top-level unclippe
   assert.equal(portalHost.style.getPropertyValue("opacity"), "1");
   assert.equal(portalHost.style.getPropertyPriority("display"), "important");
   assert.equal(portalLabel.textContent, "Refund received: 5.00 USDC");
-  assert.equal(host.dataset.attention, "");
-  assert.equal(host.dataset.blink, "");
+  assert.equal(button.dataset.attention, "");
+  assert.equal(button.dataset.blink, "");
   assert.equal(orb.animations.length, 2);
 });
 
@@ -1317,12 +1317,12 @@ test("anti-spam filter drops noisy events and incoming calls use the remaining 4
   assert.equal(ORB_CALL_RING_MS, 45_000);
   const callTimer = [...timers.values()].find((v) => v.ms === ORB_CALL_RING_MS - 1_000);
   assert.ok(callTimer, "incoming call should use the remaining server ring window, not restart 45s locally");
-  assert.equal(host.dataset.call, "");
-  assert.equal(portalHost.dataset.call, "");
+  assert.equal(button.dataset.call, "");
+  assert.equal(portalHost.dataset.call, undefined, "portal host never carries call state");
   assert.equal(ctrl.getCurrentItem()?.route, "/chat");
 
   ctrl.dismiss();
-  assert.equal(host.dataset.call, undefined);
+  assert.equal(button.dataset.call, undefined);
   assert.equal(portalHost.dataset.call, undefined);
 });
 
@@ -1592,6 +1592,9 @@ function createFakeDomDocument() {
         let stopped = false;
         const event = {
           type,
+          // The fake DOM simulates real user input, which browsers always stamp as trusted;
+          // a test for synthetic-script behavior opts out by passing isTrusted: false.
+          isTrusted: true,
           stopPropagation() {
             stopped = true;
           },
@@ -1669,9 +1672,13 @@ test("Dynamic Island orb pill uses zero external images, reuses DOM nodes, has n
   assert.equal(pillDom.caption.dataset.visible, "");
   assert.equal(pillDom.label.textContent, "@dev");
 
-  const fakeAccept = pillDom.acceptButton as unknown as { dispatch: (t: string) => void };
+  const fakeAccept = pillDom.acceptButton as unknown as { dispatch: (t: string, e?: Record<string, unknown>) => void };
   const fakeDecline = pillDom.declineButton as unknown as { dispatch: (t: string) => void };
   fakeDecline.dispatch("click");
+  // Accepting arms only through a genuine gesture: trusted keydown, then the click it produces.
+  fakeAccept.dispatch("click");
+  assert.deepEqual(accepted, [], "a bare click never accepts - no genuine gesture armed it");
+  fakeAccept.dispatch("keydown", { key: "Enter" });
   fakeAccept.dispatch("click");
   assert.deepEqual(declined, ["call-1"]);
   assert.deepEqual(accepted, ["call-1"]);
@@ -2057,6 +2064,7 @@ test("orb pill morphs into live-call mode with handle, live timer, mute and soli
   assert.equal(dom.pill.dataset.phase, "incoming");
   assert.equal(dom.liveTime.textContent, "Incoming call");
   assert.equal(dom.declineButton.getAttribute("aria-label"), "Decline call");
+  (dom.acceptButton as unknown as { dispatch: (t: string, e?: Record<string, unknown>) => void }).dispatch("keydown", { key: "Enter" });
   (dom.acceptButton as unknown as { dispatch: (t: string) => void }).dispatch("click");
   (dom.declineButton as unknown as { dispatch: (t: string) => void }).dispatch("click");
   assert.equal(accepted, 1);

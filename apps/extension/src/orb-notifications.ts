@@ -511,6 +511,7 @@ export interface OrbPillPresentation {
   callId: string | null;
 }
 
+import { createAcceptGestureTracker, isGenuineEvent } from "./orb-gesture.ts";
 import { ORB_TOKEN_ICON_DATA_URIS } from "./orb-token-icons.gen.ts";
 
 // Plain English event words that generic titles start with ("Deposit Received"): never tickers,
@@ -1251,6 +1252,31 @@ export function createOrbNotificationPillDom(
     });
   }
 
+  // Genuine-gesture tracking for Accept: only browser-stamped input counts, and a pointer press
+  // must land down-and-up inside the button within a human window. Anything else - a script
+  // dispatch, or a clickjack that slid the button under the cursor mid-press - never arms it.
+  const acceptGesture = createAcceptGestureTracker();
+  const acceptRect = () =>
+    typeof acceptButton.getBoundingClientRect === "function" ? acceptButton.getBoundingClientRect() : null;
+  acceptButton.addEventListener("pointerdown", (event) => {
+    if (!isGenuineEvent(event as unknown as { isTrusted?: boolean })) return;
+    const pointer = event as unknown as { clientX?: number; clientY?: number };
+    if (typeof pointer.clientX !== "number" || typeof pointer.clientY !== "number") return;
+    acceptGesture.notePointerDown({ x: pointer.clientX, y: pointer.clientY }, Date.now());
+  });
+  acceptButton.addEventListener("pointerup", (event) => {
+    if (!isGenuineEvent(event as unknown as { isTrusted?: boolean })) return;
+    const pointer = event as unknown as { clientX?: number; clientY?: number };
+    const rect = acceptRect();
+    if (!rect || typeof pointer.clientX !== "number" || typeof pointer.clientY !== "number") return;
+    acceptGesture.notePointerUp({ x: pointer.clientX, y: pointer.clientY }, rect, Date.now());
+  });
+  acceptButton.addEventListener("keydown", (event) => {
+    if (!isGenuineEvent(event as unknown as { isTrusted?: boolean })) return;
+    const key = (event as unknown as { key?: string }).key;
+    if (key === "Enter" || key === " " || key === "Spacebar") acceptGesture.noteTrustedKeyDown(Date.now());
+  });
+
   pill.append(visual, copy, actions);
 
   /** Non-null while the pill is morphed into live-call mode. */
@@ -1260,6 +1286,8 @@ export function createOrbNotificationPillDom(
   declineButton.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    // Script-dispatched presses never steer a live call; only browser-stamped user input counts.
+    if (!isGenuineEvent(event)) return;
     // In live-call mode the same solid red button ends an established call, while a rehydrated
     // incoming ring still uses it as Decline.
     if (liveCallId) {
@@ -1272,15 +1300,23 @@ export function createOrbNotificationPillDom(
   acceptButton.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    // Accepting activates the microphone, so it is the strictest control on the orb: trusted
+    // input is not enough on its own - the press must be a genuine pointer sequence or keyboard
+    // activation tracked moments before this click, never a bare or synthetic one.
+    if (!isGenuineEvent(event)) return;
+    if (!acceptGesture.isArmed(Date.now())) return;
+    acceptGesture.reset();
     if (liveCallId && pill.dataset.phase !== "incoming") return;
     callbacks?.onAcceptCall?.(liveCallId ?? latestPresentation?.callId ?? null);
   });
   muteButton.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (!isGenuineEvent(event)) return;
     callbacks?.onMute?.();
   });
   pill.addEventListener("click", (event) => {
+    if (!isGenuineEvent(event)) return;
     const path = typeof event.composedPath === "function" ? event.composedPath() : [];
     if (path.includes(actions) || path.includes(acceptButton) || path.includes(declineButton) || path.includes(muteButton)) {
       return;
@@ -3219,18 +3255,16 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
   }
 
   function clearAttention(): boolean {
-    const wasActive =
-      "attention" in els.host.dataset || "attention" in els.button.dataset || attentionFrame !== 0;
+    const wasActive = "attention" in els.button.dataset || attentionFrame !== 0;
     clearTimer(attentionTimer);
     attentionTimer = undefined;
     clearTimer(reducedBlinkTimer);
     reducedBlinkTimer = undefined;
-    delete els.host.dataset.blink;
+    delete els.button.dataset.blink;
     if (attentionFrame) {
       cancelFr(attentionFrame);
       attentionFrame = 0;
     }
-    delete els.host.dataset.attention;
     delete els.button.dataset.attention;
     return wasActive;
   }
@@ -3288,17 +3322,19 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
   /**
    * Single source of truth for stack visibility: while the call row or any toast row is
    * visible the host stays mounted, the orb keeps its notify state, and `data-stack` on the
-   * orb host suppresses the wallet hover pill (hover may only highlight the orb itself).
+   * orb button suppresses the wallet hover pill (hover may only highlight the orb itself).
+   * Activity state lives exclusively on elements inside the closed shadow tree: the hosts
+   * the page can see carry nothing that would reveal call or notification timing.
    */
   function refreshVisibility(): void {
     if (!els.portalHost) {
-      // No portal host: still mirror stack state on the orb host for suppression rules.
+      // No portal host: still mirror stack state on the orb button for suppression rules.
       if (callPillActive) {
-        els.host.dataset.notify = "";
-        els.host.dataset.stack = "";
+        els.button.dataset.notify = "";
+        els.button.dataset.stack = "";
       } else {
-        delete els.host.dataset.notify;
-        delete els.host.dataset.stack;
+        delete els.button.dataset.notify;
+        delete els.button.dataset.stack;
       }
       return;
     }
@@ -3308,24 +3344,19 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
         els.mountTarget.append(els.portalHost);
       }
       els.portalHost.hidden = false;
-      els.portalHost.dataset.active = "";
       applyPortalHostStyles(els.portalHost, true);
-      els.host.dataset.notify = "";
       els.button.dataset.notify = "";
       els.pill.dataset.notify = "";
-      els.host.dataset.stack = "";
+      els.button.dataset.stack = "";
       syncPosition();
       return;
     }
-    delete els.portalHost.dataset.active;
     els.portalHost.hidden = true;
     applyPortalHostStyles(els.portalHost, false);
-    delete els.host.dataset.notify;
     delete els.button.dataset.notify;
     delete els.pill.dataset.notify;
-    delete els.host.dataset.stack;
-    delete els.host.dataset.call;
-    delete els.portalHost.dataset.call;
+    delete els.button.dataset.stack;
+    delete els.button.dataset.call;
   }
 
   function triggerAttention(restartWithFrame: boolean, side: "left" | "right", slide = true): void {
@@ -3336,13 +3367,12 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
       attentionFrame = 0;
       if (!els.host.isConnected) return;
       cancelActiveAnimations();
-      els.host.dataset.attention = "";
       els.button.dataset.attention = "";
       if (reduced) {
-        els.host.dataset.blink = "";
+        els.button.dataset.blink = "";
         reducedBlinkTimer = setTimer(() => {
           reducedBlinkTimer = undefined;
-          delete els.host.dataset.blink;
+          delete els.button.dataset.blink;
         }, 130);
       } else {
         try {
@@ -3395,7 +3425,6 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
       }
       attentionTimer = setTimer(() => {
         attentionTimer = undefined;
-        delete els.host.dataset.attention;
         delete els.button.dataset.attention;
       }, 700);
     };
@@ -3409,15 +3438,12 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
 
   return {
     show(summary: string, item?: OrbNotificationItem): number {
-      delete els.host.dataset.notify;
       delete els.button.dataset.notify;
       delete els.pill.dataset.notify;
       if (item && isIncomingCallNotification(item)) {
-        els.host.dataset.call = "";
-        if (els.portalHost) els.portalHost.dataset.call = "";
+        els.button.dataset.call = "";
       } else {
-        delete els.host.dataset.call;
-        if (els.portalHost) delete els.portalHost.dataset.call;
+        delete els.button.dataset.call;
       }
       const hadAttention = clearAttention();
 
@@ -3465,8 +3491,7 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
     hide(): void {
       clearAttention();
       cancelActiveAnimations();
-      delete els.host.dataset.call;
-      if (els.portalHost) delete els.portalHost.dataset.call;
+      delete els.button.dataset.call;
       els.button.style.removeProperty("--dots-notify-pill");
       els.pill.style.removeProperty("--dots-notify-pill");
       els.label.textContent = els.defaultLabel;
@@ -3512,7 +3537,6 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
     revealPortal(): void {
       if (!els.portalHost) return;
       const wasVisible = callPillActive;
-      els.portalHost.dataset.call = "";
       markCallPill(true);
       if (els.portalPill) {
         els.portalPill.style.setProperty("display", "inline-flex", "important");

@@ -154,6 +154,32 @@ function asValidCallId(value: unknown): string | null {
   return typeof value === "string" && CALL_ID_UUID_RE.test(value) ? value : null;
 }
 
+/**
+ * Per-tab sliding-window rate limit for orb call-control messages. Genuine use is a handful of
+ * presses per call; anything beyond a dozen control messages in ten seconds from one tab is a
+ * hostile page driving the surface, so the worker stops listening to that tab's call controls.
+ */
+const ORB_CONTROL_WINDOW_MS = 10_000;
+const ORB_CONTROL_MAX_PER_WINDOW = 12;
+const orbControlHits = new Map<number, number[]>();
+function orbControlRateLimited(tabId: number | null): boolean {
+  if (tabId === null) return false;
+  const now = Date.now();
+  const hits = (orbControlHits.get(tabId) ?? []).filter((at) => now - at < ORB_CONTROL_WINDOW_MS);
+  if (hits.length >= ORB_CONTROL_MAX_PER_WINDOW) {
+    orbControlHits.set(tabId, hits);
+    return true;
+  }
+  hits.push(now);
+  orbControlHits.set(tabId, hits);
+  return false;
+}
+function orbControlSenderAllowed(sender: chrome.runtime.MessageSender): boolean {
+  if (!isTrustedControlSender(sender)) return false;
+  const tabId = typeof sender.tab?.id === "number" ? sender.tab.id : null;
+  return !orbControlRateLimited(tabId);
+}
+
 assertRuntimeWebOrigin(WEB_ORIGIN, typeof IS_PRODUCTION !== "undefined" && IS_PRODUCTION);
 void purgeLocalOriginsFromStorage(chrome.storage.local, WEB_ORIGIN);
 void chrome.storage.session.remove(EXTENSION_CALL_KEY_STORAGE_KEY).catch(() => { });
@@ -2007,8 +2033,18 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       }
     }
     if (type === ORB_OPEN_MIC_PERMISSION_MESSAGE) {
+      if (!orbControlSenderAllowed(sender)) {
+        sendResponse?.({ ok: false });
+        return true;
+      }
       const rawCallId = (message as { callId?: unknown }).callId;
       const callId = asValidCallId(rawCallId);
+      // The permission helper is part of the microphone activation path: it opens only for the
+      // exact call the worker itself is tracking, never for an arbitrary caller-supplied id.
+      if (!callId || activeCallState?.callId !== callId) {
+        sendResponse?.({ ok: false });
+        return true;
+      }
       // micNeeded is published by the website-owned call provider, so this explicit recovery tap
       // belongs to the website permission helper. Extension accept permission prompts use the
       // separate extension-origin helper and never navigate to this web route.
@@ -2395,7 +2431,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       return true;
     }
     if (type === CALL_ACTION_MESSAGE && isCallActionMessage(message)) {
-      if (!isTrustedControlSender(sender)) {
+      if (!orbControlSenderAllowed(sender)) {
         sendResponse?.({ ok: false });
         return true;
       }
@@ -2415,6 +2451,11 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
           .catch(() => ({}) as Record<string, unknown>);
         const lockHint = asAppLockSyncHint(lockStored[APP_LOCK_SYNC_KEY]);
         if ((lockHint?.locked === true || unifiedState.appLock.locked) && action !== "END") {
+          sendResponse?.({ ok: false });
+          return;
+        }
+        if (action === "TOGGLE_MUTE" && (!callId || activeCallState?.callId !== callId)) {
+          // Mute only exists while this exact call is live on the worker; anything else is dropped.
           sendResponse?.({ ok: false });
           return;
         }
@@ -2479,8 +2520,19 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       return true;
     }
     if (type === ORB_ACCEPT_CALL_MESSAGE) {
+      if (!orbControlSenderAllowed(sender)) {
+        sendResponse?.({ ok: false, opened: false });
+        return true;
+      }
       const rawCallId = (message as { callId?: unknown }).callId;
       const callId = asValidCallId(rawCallId);
+      // Accepting activates the microphone, so the message alone never suffices: the worker
+      // itself must be holding a ringing incoming call with this exact id. A crafted accept for
+      // a call that is not ringing - or never existed - dies here, before any media path opens.
+      if (!callId || activeCallState?.callId !== callId || activeCallState.phase !== "incoming") {
+        sendResponse?.({ ok: false, opened: false });
+        return true;
+      }
       const handle = (message as { handle?: unknown }).handle;
       const avatar = (message as { avatar?: unknown }).avatar;
       const ringStartedAtMs = (message as { ringStartedAtMs?: unknown }).ringStartedAtMs;
@@ -2499,8 +2551,19 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       return true;
     }
     if (type === ORB_DECLINE_CALL_MESSAGE) {
+      // Decline hangs up a real ringing call, so it obeys the same sender trust, rate limit and
+      // tracked-call validation as every other orb control - a hostile page must never hang up
+      // on the user's callers by steering the surface.
+      if (!orbControlSenderAllowed(sender)) {
+        sendResponse?.({ declined: false });
+        return true;
+      }
       const rawCallId = (message as { callId?: unknown }).callId;
       const callId = asValidCallId(rawCallId);
+      if (!callId || activeCallState?.callId !== callId) {
+        sendResponse?.({ declined: false });
+        return true;
+      }
       void sendCallEndedToOrbTabs(callId);
       if (callId) {
         // A decline is terminal the moment the user presses it: blocklist the id immediately so
