@@ -13,8 +13,8 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-const REPO_URL = "https://github.com/zaxcrypto/Port-Base";
-const SECURITY_MD_URL = "https://github.com/zaxcrypto/Port-Base/blob/main/docs/SECURITY.md";
+const REPO_URL = "https://github.com/zaxcrypto/Fazer-Base-Pc";
+const SECURITY_MD_URL = "https://github.com/zaxcrypto/Fazer-Base-Pc/blob/main/docs/SECURITY.md";
 
 const TOC_ITEMS = [
   { id: "overview", label: "Overview & Architecture" },
@@ -181,10 +181,11 @@ export default function DocsPage() {
 
             <div className="mt-8 border-l-2 border-[#0052FF] pl-5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">
-                Source Repository
+                Public Verification Repository
               </p>
               <p className="mt-2 text-[15px] leading-[1.7] text-foreground/85">
-                All smart contracts, web application code, extension code, and automated test suites are published at{" "}
+                Verified Base Mainnet escrow smart contracts, Foundry test suites, and public technical documentation
+                are published at{" "}
                 <a
                   href={REPO_URL}
                   target="_blank"
