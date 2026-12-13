@@ -36,6 +36,10 @@ function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<strin
 const FAZER_MARK_PATH =
   "M205.802 836.233 L438.256 620.612 L659.488 574.923 L478.334 550.876 L476.731 548.471 L699.566 522.02 L824.611 418.618 L459.097 475.529 L353.29 615.803 L274.737 711.189 L288.363 683.134 L338.06 598.97 L404.59 493.965 L451.883 425.03 L804.571 349.683 L921.6 256.701 L402.186 272.733 L133.661 194.179 L102.4 187.767 L301.188 366.516 L499.977 345.675 L548.872 343.27 L322.831 406.594Z";
 
+/** Base and Arc chain marks, embedded so the widget never depends on a network asset. */
+export const BASE_CHAIN_ICON_URI = "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgY2xpcC1wYXRoPSJ1cmwoI2NsaXAwXzE1MDFfMzM1NSkiPgo8bWFzayBpZD0ibWFzazBfMTUwMV8zMzU1IiBzdHlsZT0ibWFzay10eXBlOmx1bWluYW5jZSIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMCIgeT0iMCIgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIj4KPHBhdGggZD0iTTMyIDE2QzMyIDcuMTYzNDQgMjQuODM2NiAwIDE2IDBDNy4xNjM0NCAwIDAgNy4xNjM0NCAwIDE2QzAgMjQuODM2NiA3LjE2MzQ0IDMyIDE2IDMyQzI0LjgzNjYgMzIgMzIgMjQuODM2NiAzMiAxNloiIGZpbGw9IndoaXRlIi8+CjwvbWFzaz4KPGcgbWFzaz0idXJsKCNtYXNrMF8xNTAxXzMzNTUpIj4KPHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0zMiAxNkMzMiAyNC44MzY1IDI0LjgyNCAzMiAxNS45NzIxIDMyQzcuNTczODYgMzIgMC42ODQyNDIgMjUuNTUyMiAwIDE3LjM0NUgyMS4xODUzVjE0LjY1NTFIMEMwLjY4NDI0MiA2LjQ0Nzg5IDcuNTczODYgMCAxNS45NzIxIDBDMjQuODI0IDAgMzIgNy4xNjM0NCAzMiAxNloiIGZpbGw9IiMwMjMyRkYiLz4KPC9nPgo8L2c+CjxkZWZzPgo8Y2xpcFBhdGggaWQ9ImNsaXAwXzE1MDFfMzM1NSI+CjxyZWN0IHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgZmlsbD0id2hpdGUiLz4KPC9jbGlwUGF0aD4KPC9kZWZzPgo8L3N2Zz4K";
+export const ARC_CHAIN_ICON_URI = "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNTAwIiBoZWlnaHQ9IjUwMCIgdmlld0JveD0iMCAwIDUwMCA1MDAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CiAgPGNpcmNsZSBjeD0iMjUwIiBjeT0iMjUwIiByPSIyNTAiIGZpbGw9IiMxQjMxNTgiLz4KICA8cGF0aCBkPSJNMjUwLjQ2NiA4NUMyOTEuMzg3IDg1IDMyNy43NjIgMTIwLjQ1MyAzNTIuODk5IDE4NC44MjhDMzY1Ljk3MyAyMTguMzEgMzc1LjU5MiAyNTguMDkxIDM4MS4yOTEgMzAxLjM2OEMzODEuODAxIDMwNS4yMzMgMzgyLjIzNCAzMDkuMTYxIDM4Mi42NzkgMzEzLjA4MUMzODIuODI0IDMxMy4zMjMgMzgyLjkxMSAzMTMuNTQ4IDM4Mi44ODEgMzEzLjczMUMzODIuODgxIDMxMy43MzEgMzg2LjIzMSAzMzQuNjQ5IDM4Ni45NDIgMzcxLjAwMUgzODYuNTY0QzM4MS41OTcgMzY2LjkyNCAzMjMuMDExIDMyMC44ODkgMjI1Ljg5NCAzMzQuMjE5QzIyNy4zNTkgMzE3Ljc4NCAyMjkuMzc0IDMwMS43OTMgMjMxLjk3OCAyODYuNDY1QzIzMi4xMTEgMjg1LjY4MiAyMzIuMjY1IDI4NC45MjUgMjMyLjQgMjg0LjE0N0MyNzAuNDkxIDI4Mi45OTkgMzAzLjgzMSAyODcuNDIyIDMyOS4zOTcgMjkzLjIxOUMzMjkuMzAyIDI5Mi42MTIgMzI5LjIyMyAyOTEuOTg4IDMyOS4xMjYgMjkxLjM4NEMzMjMuODcxIDI1OC42NTggMzE2LjExOCAyMjguNjk3IDMwNi4xMjEgMjAzLjA5M0MyODkuNzc2IDE2MS4yMjcgMjY4LjQ0NyAxMzUuMjE2IDI1MC40NjYgMTM1LjIxNkMyMzIuNDg2IDEzNS4yMTYgMjExLjE1NyAxNjEuMjI4IDE5NC44MTIgMjAzLjA5M0MxOTAuODU2IDIxMy4yMTkgMTg3LjI1NCAyMjQuMDE5IDE4NC4wMjQgMjM1LjQxQzE3OS40ODMgMjUxLjM3MiAxNzUuNjY4IDI2OC40ODQgMTcyLjYyMSAyODYuNDY0QzE2OC4xMTIgMzEzLjAxNyAxNjUuMjk1IDM0MS40OTYgMTY0LjI1NyAzNzEuMDAxSDExNEMxMTYuMzE5IDMwMC45ODQgMTI4LjE5IDIzNS42MzkgMTQ4LjAzMyAxODQuODI4QzE3My4xNjUgMTIwLjQ1MyAyMDkuNTQ1IDg1LjAwMDIgMjUwLjQ2NiA4NVoiIGZpbGw9IndoaXRlIi8+Cjwvc3ZnPgo=";
+
 /** The X letterform, drawn as a simple geometric hint of the host platform, not its artwork. */
 function lockIcon(size: number): SVGSVGElement {
   return svgEl(
@@ -52,9 +56,13 @@ function copyIcon(size: number): SVGSVGElement {
   return svgEl(
     "svg",
     { viewBox: "0 0 24 24", width: String(size), height: String(size), fill: "none", "aria-hidden": "true" },
+    svgEl("rect", { x: "9", y: "9", width: "13", height: "13", rx: "2", stroke: "currentColor", "stroke-width": "1.8" }),
     svgEl("path", {
-      d: "M8 8V6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2v2a2 2 0 0 1-2 2H5a2 2 0 0 1 2-2h3zm2-2v9h9V6h-9zM5 10v9h10v-2h-7a2 2 0 0 1-2-2v-5H5z",
-      fill: "currentColor",
+      d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1",
+      stroke: "currentColor",
+      "stroke-width": "1.8",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
     }),
   );
 }
@@ -305,20 +313,22 @@ function zoneAStyle(theme: WidgetTheme): string {
 :host { all: initial; display: block; margin: 4px 0 2px; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 .bar {
-  display: flex; flex-direction: column; gap: 2px; max-width: 340px; border-radius: 16px;
-  border: 1px solid ${theme.border}; background: ${theme.card}; padding: 6px 10px; ${SHARED_FONT}
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; border-radius: 9999px;
+  border: 1px solid ${theme.border}; background: ${theme.card}; padding: 5px 12px; ${SHARED_FONT}
 }
-.row { display: flex; align-items: center; gap: 6px; min-height: 22px; }
-.chain { font-size: 11.5px; font-weight: 500; color: ${theme.muted}; letter-spacing: 0.01em; flex: 0 0 auto; }
-.addr { font-size: 12.5px; font-weight: 600; color: ${theme.ink}; font-variant-numeric: tabular-nums; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.chain-icon { width: 15px; height: 15px; border-radius: 9999px; flex: 0 0 auto; display: block; }
+.chain { font-size: 12px; font-weight: 500; color: ${theme.muted}; letter-spacing: 0.01em; flex: 0 0 auto; white-space: nowrap; }
+.addr { font-size: 12.5px; font-weight: 600; color: ${theme.ink}; font-variant-numeric: tabular-nums; white-space: nowrap; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.sep { width: 1px; height: 14px; background: ${theme.border}; flex: 0 0 auto; margin: 0 1px; }
 .copy {
-  display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 9999px; flex: 0 0 auto;
-  background: transparent; color: ${theme.muted}; cursor: pointer; transition: background-color 140ms, color 140ms;
+  display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 9999px; flex: 0 0 auto;
+  background: transparent; color: ${theme.muted}; cursor: pointer; transition: background-color 140ms, color 140ms; padding: 0;
 }
-.copy:hover { background: ${theme.dark ? "rgba(255,255,255,0.08)" : "rgba(15,20,25,0.06)"}; color: ${theme.ink}; }
+.copy:hover { background: ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.07)"}; color: ${theme.ink}; }
 .copy.copied { color: rgb(0, 186, 124); }
-.mark { margin-left: auto; display: grid; place-items: center; width: 20px; height: 20px; color: #4d4dff; flex: 0 0 auto; }
-.mark svg { width: 13px; height: 13px; }
+.mark { display: grid; place-items: center; width: 18px; height: 18px; color: #4d4dff; flex: 0 0 auto; margin-left: 1px; }
+.mark svg { width: 12px; height: 12px; }
 .muted-pill {
   display: inline-flex; align-items: center; gap: 8px; max-width: 340px; border-radius: 9999px;
   border: 1px solid ${theme.border}; background: ${theme.card}; padding: 5px 12px; ${SHARED_FONT}
@@ -465,15 +475,24 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       zoneARoot.append(pill);
       return;
     }
-    const rows: { chain: string; address: string }[] = [];
-    if (data.addresses.baseMainnet) rows.push({ chain: "Base Mainnet", address: data.addresses.baseMainnet });
-    if (data.addresses.arcTestnet) rows.push({ chain: "Arc Testnet", address: data.addresses.arcTestnet });
+    const rows: { chain: string; address: string; icon: string }[] = [];
+    if (data.addresses.baseMainnet) rows.push({ chain: "Base Mainnet", address: data.addresses.baseMainnet, icon: BASE_CHAIN_ICON_URI });
+    if (data.addresses.arcTestnet) rows.push({ chain: "Arc Testnet", address: data.addresses.arcTestnet, icon: ARC_CHAIN_ICON_URI });
     if (rows.length === 0) return;
     const bar = document.createElement("div");
     bar.className = "bar";
     rows.forEach((row, index) => {
-      const line = document.createElement("div");
-      line.className = "row";
+      if (index > 0) {
+        const sep = document.createElement("span");
+        sep.className = "sep";
+        bar.append(sep);
+      }
+      const group = document.createElement("span");
+      group.className = "group";
+      const icon = document.createElement("img");
+      icon.className = "chain-icon";
+      icon.src = row.icon;
+      icon.alt = "";
       const chain = document.createElement("span");
       chain.className = "chain";
       chain.textContent = row.chain;
@@ -484,22 +503,20 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       const copy = document.createElement("button");
       copy.type = "button";
       copy.className = "copy";
-      copy.setAttribute("aria-label", "Copy address");
-      copy.append(copyIcon(13));
+      copy.setAttribute("aria-label", `Copy ${row.chain} address`);
+      copy.append(copyIcon(12));
       copy.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
         void copyText(row.address, copy);
       });
-      line.append(chain, addr, copy);
-      if (index === rows.length - 1) {
-        const mark = document.createElement("span");
-        mark.className = "mark";
-        mark.append(fazerMark(13));
-        line.append(mark);
-      }
-      bar.append(line);
+      group.append(icon, chain, addr, copy);
+      bar.append(group);
     });
+    const mark = document.createElement("span");
+    mark.className = "mark";
+    mark.append(fazerMark(12));
+    bar.append(mark);
     zoneARoot.append(bar);
   }
 
