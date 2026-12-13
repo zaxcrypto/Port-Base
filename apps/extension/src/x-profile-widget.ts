@@ -173,7 +173,7 @@ function zoneAStyle(theme: WidgetTheme): string {
 }
 .copy:hover { background: ${theme.dark ? "rgba(255,255,255,0.08)" : "rgba(15,20,25,0.06)"}; color: ${theme.ink}; }
 .copy.copied { color: rgb(0, 186, 124); }
-.mark { margin-left: auto; display: grid; place-items: center; width: 20px; height: 20px; color: ${theme.muted}; opacity: 0.85; flex: 0 0 auto; }
+.mark { margin-left: auto; display: grid; place-items: center; width: 20px; height: 20px; color: #4d4dff; flex: 0 0 auto; }
 .mark svg { width: 13px; height: 13px; }
 .muted-pill {
   display: inline-flex; align-items: center; gap: 8px; max-width: 340px; border-radius: 9999px;
@@ -289,14 +289,15 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     if (!data.connected) {
       const pill = document.createElement("div");
       pill.className = "muted-pill";
+      const mark = document.createElement("span");
+      mark.className = "mark";
+      mark.style.marginLeft = "0";
+      mark.append(fazerMark(13));
+      pill.append(mark);
       const text = document.createElement("span");
       text.className = "muted-text";
       text.textContent = "Not a Fazer user yet";
       pill.append(text);
-      const mark = document.createElement("span");
-      mark.className = "mark";
-      mark.append(fazerMark(13));
-      pill.append(mark);
       zoneARoot.append(pill);
       return;
     }
