@@ -123,6 +123,17 @@ const CANONICAL_TOKENIZED_STOCK_MARKETS = [
   },
 ] as const;
 
+/**
+ * The server-side allowlist of curated Morpho Blue tokenized-stock markets. Live borrows may only
+ * ever execute in one of these markets: execution reads the market's exact params on-chain from
+ * Morpho Blue's own `idToMarketParams` and proves they hash back to the approved ID, so a market
+ * anyone created with a hostile oracle can never be selected, no matter how much liquidity it holds.
+ */
+export function canonicalTokenizedMarket(marketId: string): (typeof CANONICAL_TOKENIZED_STOCK_MARKETS)[number] | null {
+  const clean = marketId.trim().toLowerCase();
+  return CANONICAL_TOKENIZED_STOCK_MARKETS.find((market) => market.marketId.toLowerCase() === clean) ?? null;
+}
+
 const QUERY = `query BaseVaultsAndMarkets {
   vaults(first: 10, orderBy: TotalAssetsUsd, orderDirection: Desc, where: { chainId_in: [8453], assetSymbol_in: ["USDC"], listed: true }) {
     items {
