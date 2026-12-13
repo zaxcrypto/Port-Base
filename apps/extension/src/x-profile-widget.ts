@@ -344,13 +344,18 @@ function zoneAStyle(theme: WidgetTheme): string {
 .acc-title b { font-weight: 700; }
 .acc-head:hover .acc-title { text-decoration: underline; text-decoration-color: ${theme.muted}; text-underline-offset: 3px; }
 .chev { display: grid; place-items: center; width: 18px; height: 18px; color: ${theme.muted}; flex: 0 0 auto; margin-left: 2px; }
-.acc-body { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 6px 0 6px 36px; }
+.acc-chips { display: flex; align-items: center; margin-left: 5px; flex: 0 0 auto; }
+.acc-chips img { width: 17px; height: 17px; border-radius: 9999px; display: block; border: 1.5px solid ${theme.card}; }
+.acc-chips img + img { margin-left: -5px; }
+.acc-body { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 8px 0 8px 36px; }
 .acc-body[hidden] { display: none; }
-.rail { position: absolute; left: 9px; top: -2px; bottom: 14px; border-left: 2px dotted ${theme.dark ? "rgba(255,255,255,0.18)" : "rgba(15,20,25,0.18)"}; }
-.acc-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.acc-chain { width: 30px; height: 30px; border-radius: 9999px; flex: 0 0 auto; display: block; }
-.acc-rowmeta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.rail { position: absolute; left: 9px; top: -2px; bottom: 16px; border-left: 2px dotted ${theme.dark ? "rgba(255,255,255,0.18)" : "rgba(15,20,25,0.18)"}; }
+.acc-row { display: flex; align-items: center; gap: 12px; min-width: 0; border-radius: 12px; padding: 4px 8px 4px 4px; margin: -4px -8px -4px -4px; transition: background-color 140ms; }
+.acc-row:hover { background: ${theme.dark ? "rgba(255,255,255,0.04)" : "rgba(15,20,25,0.04)"}; }
+.acc-chain { width: 38px; height: 38px; border-radius: 9999px; flex: 0 0 auto; display: block; box-shadow: 0 0 0 1px ${theme.border}; }
+.acc-rowmeta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; gap: 1px; }
 .acc-rowtitle { font-size: 15px; font-weight: 700; color: ${theme.ink}; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-addrline { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .acc-rowaddr { font-size: 14px; font-weight: 400; color: ${theme.muted}; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .copy {
   display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 9999px; flex: 0 0 auto;
@@ -528,10 +533,18 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     const who = document.createElement("b");
     who.textContent = `@${rawHandle ?? handle ?? ""}`;
     title.append(who, document.createTextNode(" on Fazer"));
+    const chips = document.createElement("span");
+    chips.className = "acc-chips";
+    for (const row of rows) {
+      const chip = document.createElement("img");
+      chip.src = row.icon;
+      chip.alt = "";
+      chips.append(chip);
+    }
     const chev = document.createElement("span");
     chev.className = "chev";
     chev.append(chevronIcon(14, zoneAExpanded));
-    headButton.append(mark, title, chev);
+    headButton.append(mark, title, chips, chev);
     acc.append(headButton);
 
     const body = document.createElement("div");
@@ -556,18 +569,21 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       addr.className = "acc-rowaddr";
       addr.textContent = truncateAddress(row.address);
       addr.title = row.address;
-      meta.append(chain, addr);
       const copy = document.createElement("button");
       copy.type = "button";
       copy.className = "copy";
       copy.setAttribute("aria-label", `Copy ${row.chain} address`);
-      copy.append(copyIcon(13));
+      copy.append(copyIcon(12));
       copy.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
         void copyText(row.address, copy);
       });
-      line.append(icon, meta, copy);
+      const addrLine = document.createElement("span");
+      addrLine.className = "acc-addrline";
+      addrLine.append(addr, copy);
+      meta.append(chain, addrLine);
+      line.append(icon, meta);
       body.append(line);
     }
     acc.append(body);
