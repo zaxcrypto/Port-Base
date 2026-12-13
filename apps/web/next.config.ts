@@ -5,6 +5,9 @@ const EMBED_PERMISSIONS_POLICY = "camera=(self), microphone=(self), geolocation=
 const EXTENSION_EMBED_HEADERS = [
   {
     key: "Content-Security-Policy",
+    // frame-ancestors cannot pin extension IDs: CSP matches the bare chrome-extension: scheme
+    // only (a browser platform limitation), so every real trust decision lives in the pinned-ID
+    // checks of src/lib/fazer-extension-ids.ts instead.
     // frame-ancestors is enforced against the WHOLE ancestor chain, not just the direct parent:
     // the orb floats /panel inside an extension page which itself sits inside whatever site
     // the user is browsing, so an allowlist of named sites can never cover the orb's every-site
@@ -48,6 +51,14 @@ const EXTENSION_EMBED_ROUTES = [
 
 const nextConfig: NextConfig = {
   /* config options here */
+  // Pinned Fazer extension IDs reach client bundles inlined at build time (they are exactly as
+  // public as the extension itself). `src/lib/fazer-extension-ids.ts` resolves them; unset means
+  // no extension is trusted anywhere, which is the safe default for a production deployment.
+  env: {
+    FAZER_EXTENSION_IDS: process.env.FAZER_EXTENSION_IDS ?? "",
+    FAZER_EXTENSION_IDS_DEV: process.env.FAZER_EXTENSION_IDS_DEV ?? "",
+    ALLOWED_EXTENSION_IDS: process.env.ALLOWED_EXTENSION_IDS ?? "",
+  },
   images: {
     remotePatterns: [
       {

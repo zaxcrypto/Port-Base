@@ -8,6 +8,9 @@ import {
 } from "./extension-bridge";
 import { readNetworkMode, subscribeNetworkMode } from "./network-mode-client";
 
+// The bridge only talks to the pinned extension origin - pin the test ID used throughout.
+process.env.FAZER_EXTENSION_IDS = "abcdefghijklmnopabcdefghijklmnop";
+
 describe("extension-bridge handshake and first-party proxy fallback", () => {
   afterEach(() => {
     resetExtensionBridgeForTests();
@@ -26,7 +29,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     };
     const fakeWindow = {
       parent: parentWin,
-      location: { ancestorOrigins: ["chrome-extension://ext-id-1"] },
+      location: { ancestorOrigins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop"] },
       localStorage: {
         getItem: (key: string) => storage.get(key) ?? null,
         setItem: (key: string, value: string) => storage.set(key, value),
@@ -42,7 +45,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: fakeWindow });
 
     initExtensionBridge();
-    expect(posted[0]).toEqual({ data: { type: "fazer/iframe-ready" }, origin: "chrome-extension://ext-id-1" });
+    expect(posted[0]).toEqual({ data: { type: "fazer/iframe-ready" }, origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop" });
 
     const bootstrapState = {
       auth: { authenticated: true, userId: "user_1", handle: "zax", email: "zax@fazer.pro", checkedAt: 100 },
@@ -68,7 +71,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: { type: "fazer/bootstrap-state", state: bootstrapState },
       } as MessageEvent);
     }
@@ -89,7 +92,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: {
           type: "fazer/api-proxy/response",
           requestId: reqMsg.requestId,
@@ -117,7 +120,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
       for (const listener of listeners) {
         listener({
           source: parentWin,
-          origin: "chrome-extension://ext-id-1",
+          origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
           data: { type: "fazer/api-proxy/response", requestId: req.requestId, ok: status < 400, status, data, etag: null },
         } as MessageEvent);
       }
@@ -135,7 +138,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: {
           type: "fazer/bootstrap-state",
           state: {
@@ -165,6 +168,59 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("ignores bootstrap state and proxy responses from any non-pinned extension origin", async () => {
+    const FOREIGN = "chrome-extension://pppponmlkjihgfedpppponmlkjihgfed";
+    const posted: Array<{ data: unknown; origin: string }> = [];
+    const listeners = new Set<(event: MessageEvent) => void>();
+    const parentWin = {
+      postMessage: (data: unknown, origin: string) => {
+        posted.push({ data, origin });
+      },
+    };
+    const fakeWindow = {
+      parent: parentWin,
+      location: { ancestorOrigins: [FOREIGN] },
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {},
+      },
+      addEventListener: (type: string, fn: (event: MessageEvent) => void) => {
+        if (type === "message") listeners.add(fn);
+      },
+      removeEventListener: (type: string, fn: (event: MessageEvent) => void) => {
+        if (type === "message") listeners.delete(fn);
+      },
+      dispatchEvent: () => true,
+    };
+    Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: fakeWindow });
+
+    // A frame whose only extension ancestor is foreign is not an extension frame at all: no handshake.
+    initExtensionBridge();
+    expect(posted).toEqual([]);
+
+    // And even when a message claims to carry bootstrap state, a foreign origin never lands it.
+    for (const listener of listeners) {
+      listener({
+        source: parentWin,
+        origin: FOREIGN,
+        data: {
+          type: "fazer/bootstrap-state",
+          state: {
+            auth: { authenticated: true, userId: "attacker", handle: null, email: null, checkedAt: 1 },
+            appLock: { locked: false, lockedAt: null, updatedAt: 0 },
+            networkMode: "testnet",
+            theme: { mode: "dark", palette: "cyan" },
+            wallets: { mainnet: null, testnet: null },
+            etag: null,
+            revision: 1,
+            updatedAt: 1,
+          },
+        },
+      } as MessageEvent);
+    }
+    expect(getExtensionBootstrapState()).toBeNull();
+  });
+
   it("routes allowlisted POST mutations directly through the proxy and preserves backend 503 JSON errors on 401 fallback", async () => {
     const posted: Array<{ data: unknown; origin: string }> = [];
     const listeners = new Set<(event: MessageEvent) => void>();
@@ -179,7 +235,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
       writable: true,
       value: {
         parent: parentWin,
-        location: { ancestorOrigins: ["chrome-extension://ext-id-1"] },
+        location: { ancestorOrigins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop"] },
         localStorage: {
           getItem: (key: string) => storage.get(key) ?? null,
           setItem: (key: string, value: string) => storage.set(key, value),
@@ -198,7 +254,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: {
           type: "fazer/bootstrap-state",
           state: {
@@ -236,7 +292,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: {
           type: "fazer/api-proxy/response",
           requestId: createReq.requestId,
@@ -257,7 +313,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: {
           type: "fazer/bootstrap-state",
           state: {
@@ -299,7 +355,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: {
           type: "fazer/api-proxy/response",
           requestId: execReq.requestId,
@@ -339,7 +395,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
       writable: true,
       value: {
         parent: parentWin,
-        location: { ancestorOrigins: ["chrome-extension://ext-id-1"] },
+        location: { ancestorOrigins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop"] },
         localStorage: {
           getItem: (key: string) => storage.get(key) ?? null,
           setItem: (key: string, value: string) => storage.set(key, value),
@@ -358,7 +414,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: {
           type: "fazer/bootstrap-state",
           state: {
@@ -391,7 +447,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: {
           type: "fazer/api-proxy/response",
           requestId: proxyReq.requestId,
@@ -432,7 +488,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
       writable: true,
       value: {
         parent: parentWin,
-        location: { ancestorOrigins: ["chrome-extension://ext-id-1"] },
+        location: { ancestorOrigins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop"] },
         localStorage: {
           getItem: (key: string) => storage.get(key) ?? null,
           setItem: (key: string, value: string) => storage.set(key, value),
@@ -457,7 +513,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
       for (const listener of listeners) {
         listener({
           source: parentWin,
-          origin: "chrome-extension://ext-id-1",
+          origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
           data: {
             type: "fazer/bootstrap-state",
             state: {
@@ -508,7 +564,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
       writable: true,
       value: {
         parent: parentWin,
-        location: { ancestorOrigins: ["chrome-extension://ext-id-1"] },
+        location: { ancestorOrigins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop"] },
         localStorage: {
           getItem: (key: string) => storage.get(key) ?? null,
           setItem: (key: string, value: string) => storage.set(key, value),
@@ -529,7 +585,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
       for (const listener of listeners) {
         listener({
           source: parentWin,
-          origin: "chrome-extension://ext-id-1",
+          origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
           data: {
             type: "fazer/bootstrap-state",
             state: {
@@ -598,7 +654,7 @@ describe("extensionFetch cookie-blocked frame detection", () => {
       writable: true,
       value: {
         parent: parentWin,
-        location: { ancestorOrigins: ["chrome-extension://ext-id-1"] },
+        location: { ancestorOrigins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop"] },
         localStorage: {
           getItem: (key: string) => storage.get(key) ?? null,
           setItem: (key: string, value: string) => storage.set(key, value),
@@ -616,7 +672,7 @@ describe("extensionFetch cookie-blocked frame detection", () => {
     for (const listener of listeners) {
       listener({
         source: parentWin,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: {
           type: "fazer/bootstrap-state",
           state: {
@@ -669,7 +725,7 @@ describe("extensionFetch cookie-blocked frame detection", () => {
     for (const listener of listeners) {
       listener({
         source: parent,
-        origin: "chrome-extension://ext-id-1",
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
         data: { type: "fazer/api-proxy/response", requestId: req.requestId, ok: status < 400, status, data, etag: null },
       } as MessageEvent);
     }

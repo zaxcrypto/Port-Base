@@ -117,8 +117,10 @@ export function auditHotKeys(env: Env = process.env): { ok: boolean; findings: s
   if (claimAddress && testnetClaimAddress && claimAddress === testnetClaimAddress) {
     findings.push("mainnet and testnet claim signers share a key");
   }
-  if (env.ALLOWED_EXTENSION_IDS?.split(",").map((e) => e.trim()).includes("*")) {
-    findings.push("ALLOWED_EXTENSION_IDS contains a wildcard");
+  const extensionWildcard = [env.FAZER_EXTENSION_IDS, env.FAZER_EXTENSION_IDS_DEV, env.ALLOWED_EXTENSION_IDS]
+    .some((raw) => raw?.split(",").map((e) => e.trim()).includes("*"));
+  if (extensionWildcard) {
+    findings.push("an extension ID env contains a wildcard");
   }
   return { ok: findings.length === 0, findings };
 }

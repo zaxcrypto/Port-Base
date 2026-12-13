@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { isPinnedExtensionOrigin } from "@/lib/fazer-extension-ids";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import type { ColorPalette } from "@/lib/personalization";
 
@@ -25,7 +26,7 @@ export function useExtensionSync({
   useEffect(() => {
     if (!enabled || window.parent === window) return;
     const origin = window.location.ancestorOrigins?.[0];
-    if (!origin?.startsWith("chrome-extension://")) return;
+    if (!isPinnedExtensionOrigin(origin)) return;
     const signature = `${typeof signedIn === "boolean" ? String(signedIn) : ""}|${theme}|${palette}|${networkMode}`;
     if (signature === last.current) return;
     last.current = signature;

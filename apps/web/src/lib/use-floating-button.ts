@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { isPinnedExtensionOrigin } from "@/lib/fazer-extension-ids";
 
 /** The Fazer extension's popup or side panel, when it frames this page: its origin, from Chrome's ancestor list. */
 function extensionFrame(): string | null {
   if (window.parent === window) return null;
   const origin = window.location.ancestorOrigins?.[0];
-  return origin?.startsWith("chrome-extension://") ? origin : null;
+  return isPinnedExtensionOrigin(origin) ? origin : null;
 }
 
 /**

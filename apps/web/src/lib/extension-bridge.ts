@@ -9,6 +9,7 @@ import {
   resetAuthLatch,
   tripAuthLatch,
 } from "./auth-latch";
+import { isPinnedExtensionOrigin } from "./fazer-extension-ids";
 import type { NetworkMode } from "./network-mode";
 import {
   lastNetworkModeLocalWriteAt,
@@ -77,7 +78,9 @@ function emit(): void {
 function getExtensionAncestorOrigin(): string | null {
   if (typeof window === "undefined" || window.parent === window) return null;
   const ancestor = window.location.ancestorOrigins?.[0];
-  if (ancestor?.startsWith("chrome-extension://")) return ancestor;
+  if (isPinnedExtensionOrigin(ancestor)) return ancestor ?? null;
+  // The fallback survives only because handleBridgeMessage sets it after pinning the origin it came
+  // from, so a stored origin can never outlive the pinning check that admitted it.
   return bridgeParentOrigin;
 }
 
@@ -87,7 +90,9 @@ export function isExtensionFrameContext(): boolean {
 
 function handleBridgeMessage(event: MessageEvent): void {
   if (typeof window === "undefined" || event.source !== window.parent) return;
-  if (!event.origin.startsWith("chrome-extension://")) return;
+  // Only Fazer's own pinned extension may push bootstrap state or answer proxied API calls: an
+  // unrelated extension framing /panel must never feed this tab fake auth or forged balances.
+  if (!isPinnedExtensionOrigin(event.origin)) return;
   const data = event.data as Record<string, unknown> | null;
   if (!data || typeof data !== "object") return;
 

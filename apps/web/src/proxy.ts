@@ -1,43 +1,29 @@
 import type { NextRequest } from "next/server";
+import { isPinnedExtensionOrigin, resolvePinnedExtensionIds } from "@/lib/fazer-extension-ids";
 import { isCrossSiteRequest } from "@/lib/fetch-metadata";
 import { apiError } from "@/lib/http";
 import { log } from "@/lib/log";
 import { mockMode } from "@/lib/mock-mode";
 
-const EXT_ID = /^[a-p]{32}$/;
-let warnedWildcard = false;
 let warnedBadEntry = false;
 
 function isAllowedExtensionOrigin(origin: string | null): boolean {
-  if (!origin || !origin.startsWith("chrome-extension://")) return false;
-  const raw = process.env.ALLOWED_EXTENSION_IDS?.trim();
   // Fail closed: extension-only API access is never implicit. A deployment may intentionally opt
-  // into local development with `ALLOWED_EXTENSION_IDS=*`, but an absent/empty list allows nobody.
-  if (!raw) return false;
-  const id = origin.slice("chrome-extension://".length).split("/")[0]?.trim() ?? "";
-  if (!id) return false;
-  const entries = raw.split(",").map((entry) => entry.trim()).filter(Boolean);
-  const allowed: string[] = [];
-  for (const entry of entries) {
-    // `*` is a development convenience only: production ignores it entirely.
-    if (entry === "*") {
-      if (process.env.NODE_ENV !== "production") allowed.push(entry);
-      else if (!warnedWildcard) {
-        warnedWildcard = true;
-        log.warn("ALLOWED_EXTENSION_IDS wildcard ignored in production");
-      }
-      continue;
+  // into local development with `*` in the list, but an absent/empty list allows nobody, and
+  // production ignores both the wildcard and the dev-only list.
+  if (!warnedBadEntry) {
+    warnedBadEntry = true;
+    const resolved = resolvePinnedExtensionIds({
+      FAZER_EXTENSION_IDS: process.env.FAZER_EXTENSION_IDS,
+      FAZER_EXTENSION_IDS_DEV: process.env.FAZER_EXTENSION_IDS_DEV,
+      ALLOWED_EXTENSION_IDS: process.env.ALLOWED_EXTENSION_IDS,
+      NODE_ENV: process.env.NODE_ENV,
+    });
+    if (resolved.invalid.length > 0) {
+      log.warn("extension ID env contains entries that are not Chrome extension IDs; they are ignored");
     }
-    if (!EXT_ID.test(entry)) {
-      if (!warnedBadEntry) {
-        warnedBadEntry = true;
-        log.warn("ALLOWED_EXTENSION_IDS contains entries that are not Chrome extension IDs; they are ignored");
-      }
-      continue;
-    }
-    allowed.push(entry);
   }
-  return allowed.includes("*") || allowed.includes(id);
+  return isPinnedExtensionOrigin(origin);
 }
 
 /** API routes a signed-in user may call before finishing /setup (wallet, password, passkey). */

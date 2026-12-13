@@ -1,16 +1,19 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { isPinnedExtensionOrigin } from "@/lib/fazer-extension-ids";
 
 /**
  * Is this page drawn inside another site's page, like the wallet the extension draws on X? That is when a
- * frame above it is neither Fazer nor a browser extension. Chrome lists the origins of the frames above
- * (`ancestors`); where a browser doesn't, any frame above counts, since Fazer never frames itself.
+ * frame above it is neither Fazer nor Fazer's own pinned browser extension. Chrome lists the origins of
+ * the frames above (`ancestors`); where a browser doesn't, any frame above counts, since Fazer never
+ * frames itself. An extension origin counts only when its ID is pinned in `FAZER_EXTENSION_IDS` - the
+ * browser ships extensions by the dozen, and any one of them framing Fazer must never soften money.
  */
 export function isOnAnotherSite(framed: boolean, ancestors: readonly string[] | undefined, own: string): boolean {
   if (!framed) return false;
   if (!ancestors) return true;
-  return ancestors.some((origin) => origin !== own && !origin.startsWith("chrome-extension://"));
+  return ancestors.some((origin) => origin !== own && !isPinnedExtensionOrigin(origin));
 }
 
 const never = () => () => {};

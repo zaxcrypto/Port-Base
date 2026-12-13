@@ -120,7 +120,7 @@ describe("in-page Fazer Send Wizard extension integration", () => {
     const ready = read("src/lib/use-extension-ready.ts");
     expect(ready).toContain('{ type: "fazer/ready" }');
     expect(ready).toContain('{ type: "fazer/close" }');
-    expect(ready).toContain('origin?.startsWith("chrome-extension://")');
+    expect(ready).toContain('isPinnedExtensionOrigin(origin)');
     expect(ready).not.toContain('"*"');
     const floating = read("src/lib/use-floating-button.ts");
     expect(floating).toContain("fazer/floating/get");
@@ -214,7 +214,7 @@ describe("in-page Fazer Send Wizard extension integration", () => {
 
     const webSync = read("src/lib/use-extension-sync.ts");
     expect(webSync).toContain('type: "fazer/sync"');
-    expect(webSync).toContain('origin?.startsWith("chrome-extension://")');
+    expect(webSync).toContain('isPinnedExtensionOrigin(origin)');
     expect(webSync).toContain('window.parent.postMessage');
     expect(webSync).not.toContain('"*"');
     expect(webSync).not.toContain("userId");
