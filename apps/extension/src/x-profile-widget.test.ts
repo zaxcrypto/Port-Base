@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { asXProfilePayload, isXProfileFetchMessage, X_PROFILE_CACHE_TTL_MS, xProfileHandleFromPath } from "./x-profile-shared.ts";
 import { createXProfileService, xProfileEndpointUrl } from "./x-profile-service.ts";
-import { tokenIconDataUri, truncateAddress } from "./x-profile-widget.ts";
+import { tokenIconDataUri, truncateAddress, zoneBPlacementAction } from "./x-profile-widget.ts";
 
 const contentSrc = readFileSync(new URL("./content.ts", import.meta.url), "utf8");
+const widgetSrc = readFileSync(new URL("./x-profile-widget.ts", import.meta.url), "utf8");
 const backgroundSrc = readFileSync(new URL("./background.ts", import.meta.url), "utf8");
 const manifestSrc = readFileSync(new URL("../public/manifest.json", import.meta.url), "utf8");
 
@@ -219,4 +220,56 @@ test("manifest permissions are unchanged from the 0.2.4 store set", () => {
   const manifest = JSON.parse(manifestSrc) as { permissions: string[]; host_permissions?: string[] };
   assert.deepEqual([...manifest.permissions].sort(), ["idle", "notifications", "offscreen", "sidePanel", "storage"]);
   assert.equal(manifest.host_permissions, undefined, "host permissions come from the build, never the source manifest");
+});
+
+test("Zone B placement state machine: delayed sidebar mount then React wipe", () => {
+  // Timeline of one profile view, exactly what live X does:
+  //   1. sidebar not mounted yet (X lazy-loads it) -> host must stay removed, no crash
+  //   2. sidebar mounts -> insert
+  //   3. precisely anchored -> skip every later mutation (zero cost per frame)
+  //   4. React wipes the sidebar (host disconnects) -> insert again, still no API involvement
+  const anchor = { parent: {}, before: {}, precise: true } as never;
+
+  assert.equal(zoneBPlacementAction(false, false, null), "remove");
+  assert.equal(zoneBPlacementAction(false, false, null), "remove");
+
+  assert.equal(zoneBPlacementAction(false, false, anchor), "insert");
+
+  assert.equal(zoneBPlacementAction(true, true, anchor), "skip");
+  assert.equal(zoneBPlacementAction(true, true, anchor), "skip");
+
+  assert.equal(zoneBPlacementAction(false, true, anchor), "insert");
+  assert.equal(zoneBPlacementAction(true, true, anchor), "skip");
+
+  // Sidebar disappearing entirely (navigated to a narrow view) removes the host cleanly.
+  assert.equal(zoneBPlacementAction(true, true, null), "remove");
+});
+
+test("Zone B re-injection is structurally free of data fetches", () => {
+  // The regression guard behind "0 extra API requests": the anchoring path may only move the host
+  // element. ensureData (the only fetch trigger) must not be referenced inside anchorZones, render,
+  // or the placement helpers.
+  const anchorZonesBody = widgetSrc.slice(widgetSrc.indexOf("function anchorZones"), widgetSrc.indexOf("function place()"));
+  assert.equal(anchorZonesBody.includes("ensureData"), false);
+  assert.equal(anchorZonesBody.includes("sendRequest"), false);
+  const renderBody = widgetSrc.slice(widgetSrc.indexOf("function render()"), widgetSrc.indexOf("function anchorZones"));
+  assert.equal(renderBody.includes("sendRequest"), false);
+  assert.equal(renderBody.includes("ensureData"), false);
+});
+
+test("Zone B detection is structure-agnostic across X app versions", () => {
+  // The old app's testids AND the new app's semantic landmarks are both probed.
+  assert.ok(widgetSrc.includes('[data-testid="sidebarColumn"]'));
+  assert.ok(widgetSrc.includes('querySelectorAll<HTMLElement>("aside")'));
+  // Headings are matched exactly, never by loose substring that posts could contain.
+  assert.ok(widgetSrc.includes("/^live on x$/i"));
+  // The precise-anchor fast path exists so steady-state frames cost nothing.
+  assert.ok(widgetSrc.includes("zoneBHost.isConnected && zoneBPrecise"));
+});
+
+test("Zone B always renders on profiles for all three data states", () => {
+  // pending > 0 list, zero pending pill, and private pill are all produced in renderZoneB.
+  assert.ok(widgetSrc.includes("No payments waiting"));
+  assert.ok(widgetSrc.includes("Pending funds hidden by user"));
+  assert.ok(widgetSrc.includes("badge.textContent = String(data.pendingCount)"));
 });
