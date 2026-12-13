@@ -91,8 +91,12 @@ const PROTECTED_SHELL_PREFIXES = [
   "/refunds",
 ] as const;
 
-/** Public legal documents: no session, no App Lock, no shell, same treatment as /terms. */
-const PUBLIC_LEGAL_PATHS = new Set(["/terms", "/privacy", "/acceptable-use", "/risk-disclosure", "/security"]);
+/** Public legal & technical documentation: no session, no App Lock, no shell, same treatment as /terms. */
+const PUBLIC_LEGAL_PATHS = new Set(["/terms", "/privacy", "/acceptable-use", "/risk-disclosure", "/security", "/docs"]);
+
+function isPublicDocsPath(pathname: string): boolean {
+  return pathname === "/docs" || pathname.startsWith("/docs/");
+}
 
 function isProtectedShellPath(pathname: string): boolean {
   return PROTECTED_SHELL_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -108,7 +112,7 @@ function isProtectedShellPath(pathname: string): boolean {
 function canSkipAnonymousMarketingSessionFetch(pathname: string): boolean {
   // The landing demos hold no account data, so they never ask who is signed in.
   if (isLandingDemoPath(pathname)) return true;
-  if (pathname !== "/" && !PUBLIC_LEGAL_PATHS.has(pathname)) return false;
+  if (pathname !== "/" && !PUBLIC_LEGAL_PATHS.has(pathname) && !isPublicDocsPath(pathname)) return false;
   if (typeof window === "undefined" || window.parent !== window) return false;
   const tgInitData = (window as Window & { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp?.initData;
   if (tgInitData && tgInitData.length > 0) return false;
@@ -507,6 +511,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     pathname === "/acceptable-use" ||
     pathname === "/risk-disclosure" ||
     pathname === "/security" ||
+    isPublicDocsPath(pathname) ||
     pathname === "/setup" ||
     pathname.startsWith("/setup/") ||
     pathname === "/unlock" ||
@@ -566,7 +571,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // From the click until the login page mounts nothing else may render: the protected
         // shell, its skeletons and every lock gate stay unmounted for the whole transition.
         <FazerBootScreen />
-      ) : activeGate === "mfa" ? (
+      ) : !isPublicDocsPath(pathname) && activeGate === "mfa" ? (
         <MfaLockGate
           methods={
             session.status === "mfa-required"
@@ -576,7 +581,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           onUnlocked={handleMfaUnlocked}
           onLogout={signOut}
         />
-      ) : activeGate === "2sv" ? (
+      ) : !isPublicDocsPath(pathname) && activeGate === "2sv" ? (
         <TwoStepGate
           hint={session.status === "2sv-required" ? session.hint : (gateTwoStep?.hint ?? null)}
           telegramUsername={session.status === "2sv-required" ? session.telegramUsername : (gateTwoStep?.telegramUsername ?? null)}
