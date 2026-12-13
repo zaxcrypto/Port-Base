@@ -37,16 +37,6 @@ const FAZER_MARK_PATH =
   "M205.802 836.233 L438.256 620.612 L659.488 574.923 L478.334 550.876 L476.731 548.471 L699.566 522.02 L824.611 418.618 L459.097 475.529 L353.29 615.803 L274.737 711.189 L288.363 683.134 L338.06 598.97 L404.59 493.965 L451.883 425.03 L804.571 349.683 L921.6 256.701 L402.186 272.733 L133.661 194.179 L102.4 187.767 L301.188 366.516 L499.977 345.675 L548.872 343.27 L322.831 406.594Z";
 
 /** The X letterform, drawn as a simple geometric hint of the host platform, not its artwork. */
-function xMarkIcon(size: number): SVGSVGElement {
-  return svgEl(
-    "svg",
-    { viewBox: "0 0 24 24", width: String(size), height: String(size), fill: "currentColor", "aria-hidden": "true" },
-    svgEl("path", {
-      d: "M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z",
-    }),
-  );
-}
-
 function lockIcon(size: number): SVGSVGElement {
   return svgEl(
     "svg",
@@ -341,8 +331,6 @@ function zoneAStyle(theme: WidgetTheme): string {
 function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
   const cardBg = look.cardBg ?? theme.card;
   const cardBorder = look.cardBorder ?? `1px solid ${theme.border}`;
-  const headSize = look.headingSize ?? "20px";
-  const headWeight = look.headingWeight ?? "700";
   const headColor = look.headingColor ?? theme.ink;
   return `
 :host { all: initial; display: block; margin: 0; }
@@ -351,13 +339,13 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
   display: flex; flex-direction: column; border-radius: 16px; border: ${cardBorder};
   background: ${cardBg}; overflow: hidden; ${SHARED_FONT}
 }
-.head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 4px; }
-.xicon { display: grid; place-items: center; width: 20px; height: 20px; color: ${headColor}; flex: 0 0 auto; }
-.title { font-size: ${headSize}; font-weight: ${headWeight}; color: ${headColor}; line-height: 24px; letter-spacing: -0.01em; flex: 0 1 auto; }
+.head { position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 11px 16px 5px; }
+.brand-mark { display: grid; place-items: center; width: 16px; height: 16px; color: #4d4dff; flex: 0 0 auto; }
+.brand-text { font-size: 13px; font-weight: 700; color: ${headColor}; line-height: 18px; letter-spacing: 0.01em; }
 .badge {
-  margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 9999px; display: grid; place-items: center;
-  background: ${theme.accent}; color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; flex: 0 0 auto;
-  align-self: center;
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 9999px; display: grid; place-items: center;
+  background: ${theme.accent}; color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .list { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: ${theme.dark ? "rgba(255,255,255,0.2)" : "rgba(15,20,25,0.2)"} transparent; padding: 4px 0 8px; }
 .item { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
@@ -525,13 +513,13 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     card.className = "card";
     const head = document.createElement("div");
     head.className = "head";
-    const xicon = document.createElement("span");
-    xicon.className = "xicon";
-    xicon.append(xMarkIcon(13));
-    const title = document.createElement("span");
-    title.className = "title";
-    title.textContent = "Pending on Fazer";
-    head.append(xicon, title);
+    const mark = document.createElement("span");
+    mark.className = "brand-mark";
+    mark.append(fazerMark(13));
+    const brand = document.createElement("span");
+    brand.className = "brand-text";
+    brand.textContent = "Powered By Fazer";
+    head.append(mark, brand);
     if (!data.isPrivate && data.pendingCount > 0) {
       const badge = document.createElement("span");
       badge.className = "badge";
