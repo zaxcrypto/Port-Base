@@ -100,13 +100,13 @@ export function sampleWidgetTheme(doc: Document, styles: (el: Element) => CSSSty
   const surfaceRaw = pageSurfaceColor(doc, styles);
   const surface = parseCssColor(surfaceRaw);
   const dark = surface && surface.a > 0 ? (0.2126 * surface.r + 0.7152 * surface.g + 0.0722 * surface.b) / 255 < 0.5 : true;
-  const mixc = (base: { r: number; g: number; b: number }, toward: { r: number; g: number; b: number }, amount: number) =>
-    `rgb(${Math.round(base.r + (toward.r - base.r) * amount)}, ${Math.round(base.g + (toward.g - base.g) * amount)}, ${Math.round(base.b + (toward.b - base.b) * amount)})`;
   const base = surface && surface.a > 0 ? surface : dark ? { r: 0, g: 0, b: 0, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
-  const card = dark ? mixc(base, { r: 255, g: 255, b: 255 }, 0.07) : mixc(base, { r: 15, g: 20, b: 25 }, 0.035);
-  const ink = dark ? "rgb(231, 233, 234)" : "rgb(15, 20, 25)";
+  // X's sidebar modules are the exact surface color, separated only by a hairline border -
+  // tinting the card even slightly reads as a foreign grey slab against X's own cards.
+  const card = `rgb(${Math.round(base.r)}, ${Math.round(base.g)}, ${Math.round(base.b)})`;
+  const ink = dark ? "rgb(255, 255, 255)" : "rgb(0, 0, 0)";
   const muted = dark ? "rgb(113, 118, 123)" : "rgb(83, 100, 113)";
-  const border = dark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 20, 25, 0.09)";
+  const border = dark ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.08)";
   const accent = "rgb(29, 155, 240)";
   const signature = [surfaceRaw, card, ink].join("|");
   return { dark, card, border, ink, muted, accent, signature };
@@ -185,6 +185,67 @@ export function findSidebarColumn(doc: Document): HTMLElement | null {
     if (!best || score > best.score) best = { aside, score };
   }
   return best?.aside ?? null;
+}
+
+/** X-native module styling copied off the live sidebar at render time. */
+export interface ModuleLook {
+  cardBg: string | null;
+  cardBorder: string | null;
+  headingSize: string | null;
+  headingWeight: string | null;
+  headingColor: string | null;
+  signature: string;
+}
+
+/**
+ * Copies the exact card chrome and heading typography of X's own topmost sidebar module, so the
+ * widget is pixel-native to whichever X app version and theme is on screen instead of trusting
+ * hardcoded values that drift every redesign. Nulls when no module has mounted yet; callers fall
+ * back to the measured new-X defaults.
+ */
+export function sampleModuleLook(doc: Document, styles: (el: Element) => CSSStyleDeclaration): ModuleLook {
+  const none: ModuleLook = { cardBg: null, cardBorder: null, headingSize: null, headingWeight: null, headingColor: null, signature: "none" };
+  const column = findSidebarColumn(doc);
+  if (!column) return none;
+  const card = firstModuleCard(column, styles);
+  if (!card) return none;
+  const cardStyle = styles(card);
+  const look: ModuleLook = {
+    cardBg: cardStyle.backgroundColor || null,
+    cardBorder: `${cardStyle.borderTopWidth} ${cardStyle.borderTopStyle} ${cardStyle.borderTopColor}`,
+    headingSize: null,
+    headingWeight: null,
+    headingColor: null,
+    signature: "card",
+  };
+  if (!look.cardBg || cardStyle.borderTopStyle === "none") look.cardBorder = null;
+  // The module heading: an h2/h3 when present, else the boldest largest leaf span in the card's
+  // top region. We copy its size, weight and ink exactly.
+  let headingEl: Element | null = card.querySelector("h2, h3, [role=\"heading\"]") ?? null;
+  if (!headingEl) {
+    let best: { el: Element; size: number; weight: number } | null = null;
+    for (const span of Array.from(card.querySelectorAll("span"))) {
+      if (span.children.length > 0) continue;
+      const text = span.textContent?.trim() ?? "";
+      if (text.length < 3 || text.length > 40) continue;
+      const cs = styles(span);
+      const size = parseFloat(cs.fontSize);
+      const weight = parseInt(cs.fontWeight, 10) || 400;
+      if (size < 14 || size > 26) continue;
+      if (span.getBoundingClientRect().top - card.getBoundingClientRect().top > 80) continue;
+      if (!best || weight > best.weight || (weight === best.weight && size > best.size)) best = { el: span, size, weight };
+    }
+    headingEl = best?.el ?? null;
+  }
+  if (headingEl) {
+    const target = headingEl.querySelector("span") ?? headingEl;
+    const hs = styles(target);
+    look.headingSize = hs.fontSize || null;
+    look.headingWeight = hs.fontWeight || null;
+    look.headingColor = hs.color || null;
+  }
+  look.signature = [look.cardBg, look.cardBorder, look.headingSize, look.headingWeight, look.headingColor].join("|");
+  return look;
 }
 
 export interface SidebarAnchor {
@@ -277,32 +338,38 @@ function zoneAStyle(theme: WidgetTheme): string {
 `;
 }
 
-function zoneBStyle(theme: WidgetTheme): string {
+function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
+  const cardBg = look.cardBg ?? theme.card;
+  const cardBorder = look.cardBorder ?? `1px solid ${theme.border}`;
+  const headSize = look.headingSize ?? "20px";
+  const headWeight = look.headingWeight ?? "700";
+  const headColor = look.headingColor ?? theme.ink;
   return `
-:host { all: initial; display: block; margin: 0 0 12px; }
+:host { all: initial; display: block; margin: 0; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 .card {
-  display: flex; flex-direction: column; border-radius: 16px; border: 1px solid ${theme.border};
-  background: ${theme.card}; overflow: hidden; ${SHARED_FONT}
+  display: flex; flex-direction: column; border-radius: 16px; border: ${cardBorder};
+  background: ${cardBg}; overflow: hidden; ${SHARED_FONT}
 }
-.head { display: flex; align-items: center; gap: 8px; padding: 10px 14px 8px; }
-.xicon { display: grid; place-items: center; width: 18px; height: 18px; color: ${theme.ink}; flex: 0 0 auto; }
-.title { font-size: 14px; font-weight: 800; color: ${theme.ink}; letter-spacing: -0.01em; flex: 0 1 auto; }
+.head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 4px; }
+.xicon { display: grid; place-items: center; width: 20px; height: 20px; color: ${headColor}; flex: 0 0 auto; }
+.title { font-size: ${headSize}; font-weight: ${headWeight}; color: ${headColor}; line-height: 24px; letter-spacing: -0.01em; flex: 0 1 auto; }
 .badge {
   margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 9999px; display: grid; place-items: center;
-  background: ${theme.accent}; color: #fff; font-size: 11.5px; font-weight: 800; font-variant-numeric: tabular-nums; flex: 0 0 auto;
+  background: ${theme.accent}; color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; flex: 0 0 auto;
+  align-self: center;
 }
-.list { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: ${theme.dark ? "rgba(255,255,255,0.2)" : "rgba(15,20,25,0.2)"} transparent; padding: 2px 0 6px; }
-.item { display: flex; align-items: center; gap: 10px; padding: 6px 14px; }
-.icon { width: 26px; height: 26px; border-radius: 9999px; flex: 0 0 auto; overflow: hidden; display: grid; place-items: center; background: ${theme.dark ? "rgba(255,255,255,0.06)" : "rgba(15,20,25,0.05)"}; }
+.list { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: ${theme.dark ? "rgba(255,255,255,0.2)" : "rgba(15,20,25,0.2)"} transparent; padding: 4px 0 8px; }
+.item { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
+.icon { width: 28px; height: 28px; border-radius: 9999px; flex: 0 0 auto; overflow: hidden; display: grid; place-items: center; background: ${theme.dark ? "rgba(255,255,255,0.06)" : "rgba(15,20,25,0.05)"}; }
 .icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.usdc { width: 100%; height: 100%; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; background: #2775ca; border-radius: 9999px; }
+.usdc { width: 100%; height: 100%; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; background: #2775ca; border-radius: 9999px; }
 .meta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
-.amount { font-size: 13.5px; font-weight: 700; color: ${theme.ink}; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.name { font-size: 11.5px; font-weight: 500; color: ${theme.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.amount { font-size: 15px; font-weight: 700; color: ${theme.ink}; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
+.name { font-size: 13px; font-weight: 400; color: ${theme.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 16px; }
 .lock { display: grid; place-items: center; width: 16px; height: 16px; color: ${theme.muted}; flex: 0 0 auto; }
-.pill { display: flex; align-items: center; gap: 8px; padding: 8px 14px 12px; }
-.pill-text { font-size: 12.5px; font-weight: 500; color: ${theme.muted}; }
+.pill { display: flex; align-items: center; gap: 8px; padding: 4px 16px 14px; }
+.pill-text { font-size: 15px; font-weight: 400; color: ${theme.muted}; line-height: 20px; }
 @media print { :host { display: none; } }
 `;
 }
@@ -448,10 +515,10 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     zoneARoot.append(bar);
   }
 
-  function renderZoneB(theme: WidgetTheme): void {
+  function renderZoneB(theme: WidgetTheme, look: ModuleLook): void {
     zoneBRoot.textContent = "";
     const style = document.createElement("style");
-    style.textContent = zoneBStyle(theme);
+    style.textContent = zoneBStyle(theme, look);
     zoneBRoot.append(style);
     if (!data) return;
     const card = document.createElement("div");
@@ -535,14 +602,27 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     zoneBRoot.append(card);
   }
 
+  // The sampled module look barely ever changes, so it is frozen per theme once a real module
+  // has been read; while no module has mounted yet we keep retrying (transient lazy-load window).
+  let lookCache: { themeSig: string; look: ModuleLook } | null = null;
+  function moduleLook(themeSig: string): ModuleLook {
+    if (lookCache && lookCache.themeSig === themeSig) return lookCache.look;
+    const look = sampleModuleLook(document, getComputedStyle);
+    if (look.cardBg !== null) lookCache = { themeSig, look };
+    return look;
+  }
+
   function render(): void {
     if (!data) return;
     const theme = sampleWidgetTheme(document, getComputedStyle);
-    const sig = [theme.signature, data.connected, data.isPrivate, data.pendingCount, data.pendingItems.length, data.addresses.baseMainnet, data.addresses.arcTestnet].join("|");
+    // X's own module styling, sampled live so the card is pixel-native to this exact app version
+    // and theme; when modules mount after our first paint the signature flip re-renders once.
+    const look = moduleLook(theme.signature);
+    const sig = [theme.signature, look.signature, data.connected, data.isPrivate, data.pendingCount, data.pendingItems.length, data.addresses.baseMainnet, data.addresses.arcTestnet].join("|");
     if (sig === renderSig) return;
     renderSig = sig;
     renderZoneA(theme);
-    renderZoneB(theme);
+    renderZoneB(theme, look);
   }
 
   function anchorZones(): void {
