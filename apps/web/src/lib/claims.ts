@@ -131,10 +131,16 @@ export function claimableView(row: typeof payments.$inferSelect): ClaimableRespo
 /**
  * The recipient match for claim listing: the stored account ID, plus, for Telegram, the numeric ID
  * a username payment bound when its owner proved it, so a later username change can't hide it.
+ * A username pseudo ID matches only while the payment is unbound - once a numeric owner is bound,
+ * whoever later picks up the recycled username must never even list what is no longer theirs.
  */
 function recipientAccountMatch(account: ClaimantAccount) {
   const base = eq(payments.recipientAccountId, account.accountId);
-  return account.platform === "telegram" ? or(base, eq(payments.boundTelegramUserId, account.accountId)) : base;
+  if (account.platform !== "telegram") return base;
+  if (isTelegramUsernameAccountId(account.accountId)) {
+    return and(base, isNull(payments.boundTelegramUserId));
+  }
+  return or(base, eq(payments.boundTelegramUserId, account.accountId));
 }
 
 /** Held payments waiting for this account, newest first. Pass `includePrivate: false` for public handle checks. */

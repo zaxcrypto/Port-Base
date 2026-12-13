@@ -46,6 +46,9 @@ export function telegramRecipientMatch(
   if (row.recipientPlatform !== "telegram") return null;
   if (row.recipientAccountId === verified.id) return "numeric";
   if (row.boundTelegramUserId === verified.id) return "bound";
+  // Once a numeric owner is bound the username path closes forever: a recycled username must
+  // never again match what another Telegram account already proved ownership of.
+  if (row.boundTelegramUserId) return null;
   if (isTelegramUsernameAccountId(row.recipientAccountId)) {
     const username = verifiedTelegramUsername(verified.username, verified.id);
     if (username && telegramUsernameAccountId(username) === row.recipientAccountId) return "username";

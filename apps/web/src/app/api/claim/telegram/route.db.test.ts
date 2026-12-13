@@ -212,6 +212,12 @@ describeDb("claim/telegram mini app routes", () => {
     // A later sign-in by the same bound ID (even after a username change) still matches.
     const res3 = await preview({ token: token2, initData: makeInitData({ id: 777001, first_name: "New", username: "renamed_tg" }) });
     expect(res3.status).toBe(200);
+
+    // The recycled-username attack: the username changes hands after binding, and its new holder
+    // presents a fresh, perfectly valid sign-in. It must match nothing - not the preview, not the
+    // claim - because the payment already belongs to the original numeric owner.
+    const res4 = await preview({ token: token2, initData: makeInitData({ id: 777999, first_name: "Squatter", username: "newbie_tg" }) });
+    expect(res4.status).toBe(403);
   });
 
   it("verifies the claim password with lockout after 5 wrong guesses", async () => {

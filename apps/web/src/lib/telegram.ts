@@ -1,5 +1,7 @@
 import { createHash, createHmac, createPublicKey, timingSafeEqual, verify, type JsonWebKey } from "node:crypto";
 import { z } from "zod";
+import type { Database } from "@/db/client";
+import { verifications } from "@/db/schema";
 import type { AccountLookup, AccountProfile } from "./account-lookup";
 import { normalizeAmount } from "./amount";
 import type { OAuthIdentity, OAuthProvider } from "./oauth";
@@ -288,7 +290,7 @@ const WIDGET_AUTH_MAX_AGE_S = 10 * 60;
 export function verifyTelegramWidgetAuth(
   tgAuthResult: string,
   p: { botToken: string; now?: Date },
-): OAuthIdentity {
+): OAuthIdentity & { authDate: number } {
   let raw: unknown;
   try {
     const normalized = tgAuthResult.replace(/-/g, "+").replace(/_/g, "/");
@@ -328,7 +330,36 @@ export function verifyTelegramWidgetAuth(
 
   const id = userId(fields.id);
   if (!id) throw new Error("Telegram auth payload has no valid user ID");
-  return { id, username: shownHandle(fields.username, id) };
+  return { id, username: shownHandle(fields.username, id), authDate };
+}
+
+/** SHA-256 of the exact `tgAuthResult` bearer string: the key its single-use consumption is stored under. */
+export function telegramWidgetProofDigest(tgAuthResult: string): string {
+  return createHash("sha256").update(tgAuthResult).digest("hex");
+}
+
+/**
+ * Burns a Telegram Login Widget proof so it can never be presented again: unlike the OIDC code
+ * exchange, the widget's HMAC payload is a bearer proof valid for its whole 10-minute window, and
+ * it rides the callback URL - browser history, referers and logs all see it. The proof's digest is
+ * the row's primary key, so two racing presentations of the same proof can never both win; the row
+ * dies with the proof itself at `auth_date + 10 minutes` and the usual pruning sweeps it later.
+ */
+export async function consumeTelegramWidgetProof(
+  db: Database,
+  p: { digest: string; expiresAt: Date },
+): Promise<boolean> {
+  const rows = await db
+    .insert(verifications)
+    .values({
+      id: `tgwap:${p.digest}`,
+      identifier: "telegram-widget-proof",
+      value: "1",
+      expiresAt: p.expiresAt,
+    })
+    .onConflictDoNothing()
+    .returning({ id: verifications.id });
+  return rows.length > 0;
 }
 
 /**
@@ -336,11 +367,14 @@ export function verifyTelegramWidgetAuth(
  * `https://oauth.telegram.org/auth?bot_id=...&origin=...&request_access=write&return_to=...`,
  * works directly with `@BotFather`'s verified domain and `TELEGRAM_BOT_TOKEN` (HMAC-SHA256),
  * and binds to the server-side `state` + `HttpOnly` flow cookie via `/telegram/callback`.
+ * `consumeProof` is mandatory wiring, not an option: without it the HMAC payload stays a replayable
+ * bearer credential for its whole 10-minute window.
  */
 export function telegramWidgetOAuthProvider(p: {
   botToken: string;
   site: string;
   now?: () => Date;
+  consumeProof: (digest: string, expiresAt: Date) => Promise<boolean>;
 }): OAuthProvider {
   const botId = botIdFromToken(p.botToken);
   if (!botId) throw new Error("TELEGRAM_BOT_TOKEN must start with the bot's numeric ID");
@@ -358,7 +392,15 @@ export function telegramWidgetOAuthProvider(p: {
       return `${OIDC}/auth?${query}`;
     },
     async exchange({ code }): Promise<OAuthIdentity> {
-      return verifyTelegramWidgetAuth(code, { botToken: p.botToken, now: p.now?.() });
+      const identity = verifyTelegramWidgetAuth(code, { botToken: p.botToken, now: p.now?.() });
+      // The signature is valid, so this exact payload is burned before it may prove anything:
+      // first presenter wins, every replay - even one racing in parallel - fails the exchange.
+      const burned = await p.consumeProof(
+        telegramWidgetProofDigest(code),
+        new Date((identity.authDate + WIDGET_AUTH_MAX_AGE_S) * 1000),
+      );
+      if (!burned) throw new Error("Telegram auth proof was already used");
+      return identity;
     },
   };
 }
