@@ -11,6 +11,7 @@ import {
 import { isValidSolanaAddress, readSolanaBalances } from "@/lib/solana-cctp";
 import { networkModeFromRequest } from "@/lib/network-mode";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
+import { requireUser } from "@/lib/session";
 
 const mainnetClient = createPublicClient({
   chain: mainnet,
@@ -32,7 +33,33 @@ export interface EvmValidationResult {
   error?: string;
 }
 
+/** Successful validations are held for a minute so repeated checks never re-hit upstream RPC/ENS. */
+const VALIDATE_CACHE_TTL_MS = 60_000;
+const VALIDATE_CACHE_MAX = 500;
+const validateCache = new Map<string, { at: number; body: Record<string, unknown> }>();
+
+function validateCacheGet(key: string): Record<string, unknown> | null {
+  const entry = validateCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.at > VALIDATE_CACHE_TTL_MS) {
+    validateCache.delete(key);
+    return null;
+  }
+  return entry.body;
+}
+
+function validateCacheSet(key: string, body: Record<string, unknown>): void {
+  if (validateCache.size >= VALIDATE_CACHE_MAX) {
+    const oldest = validateCache.keys().next().value;
+    if (oldest !== undefined) validateCache.delete(oldest);
+  }
+  validateCache.set(key, { at: Date.now(), body });
+}
+
 export async function GET(request: Request) {
+  const user = await requireUser();
+  if (user instanceof Response) return user;
+
   const networkMode = networkModeFromRequest(request);
   const ip = clientIp(request.headers);
   const ipLimited = await limitRequest(`evm-validate-ip:${ip}`, 60);
@@ -51,6 +78,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Missing address" }, { status: 400 });
   }
 
+  const cacheKey = `${networkMode}:${chainParam}:${rawInput.toLowerCase()}`;
+  const cached = validateCacheGet(cacheKey);
+  if (cached) return NextResponse.json(cached);
+
   if (chainCfg.isSolana) {
     if (!isValidSolanaAddress(rawInput)) {
       return NextResponse.json({
@@ -61,7 +92,7 @@ export async function GET(request: Request) {
     }
     try {
       const bal = await readSolanaBalances(rawInput, networkMode);
-      return NextResponse.json({
+      const body = {
         isValid: true,
         address: rawInput,
         isContract: false,
@@ -69,9 +100,11 @@ export async function GET(request: Request) {
         balanceUsdc: bal.usdc.toFixed(2),
         hasActivity: bal.gas > 0 || bal.usdc > 0,
         network: networkName,
-      });
+      };
+      validateCacheSet(cacheKey, body);
+      return NextResponse.json(body);
     } catch {
-      return NextResponse.json({
+      const body = {
         isValid: true,
         address: rawInput,
         isContract: false,
@@ -79,7 +112,9 @@ export async function GET(request: Request) {
         balanceUsdc: "0.00",
         hasActivity: false,
         network: networkName,
-      });
+      };
+      // A transient RPC failure is never cached: the next request retries the read.
+      return NextResponse.json(body);
     }
   }
 
@@ -184,7 +219,7 @@ export async function GET(request: Request) {
       txCount = Number.parseInt(txCountHex, 16) || 0;
     }
 
-    return NextResponse.json({
+    const body = {
       address: resolvedAddress,
       isValid: true,
       isContract,
@@ -194,7 +229,9 @@ export async function GET(request: Request) {
       network: networkName,
       ensName: ensData.ensName,
       ensAvatar: ensData.ensAvatar,
-    });
+    };
+    validateCacheSet(cacheKey, body);
+    return NextResponse.json(body);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "RPC check failed";
     return NextResponse.json({

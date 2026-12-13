@@ -1864,12 +1864,12 @@ async function acceptCallSilently(
  * dedupe) in x-profile-service.ts, pointed at the public endpoint with no credentials.
  */
 const xProfileService = createXProfileService({
-  fetcher: async (handle) => {
+  fetcher: async (handle, xUserId) => {
     // A stalled network call must never wedge the service's in-flight slot or a waiting content script.
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await globalThis.fetch(xProfileEndpointUrl(WEB_ORIGIN, handle), {
+      const response = await globalThis.fetch(xProfileEndpointUrl(WEB_ORIGIN, handle, xUserId), {
         method: "GET",
         credentials: "omit",
         cache: "default",
@@ -1896,7 +1896,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   if (isXProfileFetchMessage(message)) {
     // Public unauthenticated data only: any content script may ask; the service dedupes and caches.
     void xProfileService
-      .get(message.handle)
+      .get(message.handle, message.xUserId ?? null)
       .then((result) => sendResponse?.(result))
       .catch(() => sendResponse?.({ ok: false, status: 0, payload: null, cached: false }));
     return true;

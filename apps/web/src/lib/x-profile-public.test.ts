@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { normalizeXHandle, publicSenderFromRow, unitsToDecimalString } from "./x-profile-public";
+import type { Database } from "@/db/client";
+import { getXProfilePublic, normalizeXHandle, normalizeXUserId, publicSenderFromRow, unitsToDecimalString } from "./x-profile-public";
 
 const libSrc = readFileSync(join(__dirname, "x-profile-public.ts"), "utf8");
 const routeSrc = readFileSync(join(__dirname, "..", "app", "api", "public", "x-profile", "route.ts"), "utf8");
@@ -26,6 +27,27 @@ describe("normalizeXHandle", () => {
     expect(normalizeXHandle(undefined)).toBeNull();
     expect(normalizeXHandle(42)).toBeNull();
     expect(normalizeXHandle("../admin")).toBeNull();
+  });
+});
+
+describe("normalizeXUserId", () => {
+  it("accepts numeric X user IDs up to 19 digits", () => {
+    expect(normalizeXUserId("44196397")).toBe("44196397");
+    expect(normalizeXUserId("  1234567890123456789  ")).toBe("1234567890123456789");
+    expect(normalizeXUserId("7")).toBe("7");
+  });
+
+  it("rejects anything that is not a bare numeric string", () => {
+    expect(normalizeXUserId("")).toBeNull();
+    expect(normalizeXUserId("  ")).toBeNull();
+    expect(normalizeXUserId("12345678901234567890")).toBeNull();
+    expect(normalizeXUserId("12a34")).toBeNull();
+    expect(normalizeXUserId("jesse")).toBeNull();
+    expect(normalizeXUserId("1.5")).toBeNull();
+    expect(normalizeXUserId("-42")).toBeNull();
+    expect(normalizeXUserId(null)).toBeNull();
+    expect(normalizeXUserId(undefined)).toBeNull();
+    expect(normalizeXUserId(42)).toBeNull();
   });
 });
 
@@ -108,11 +130,24 @@ describe("public x-profile payload safety", () => {
     expect(itemShape).not.toContain("sender_user_id");
   });
 
-  it("only ever length-checks the password hash into a boolean, never returning it", () => {
+  it("never selects the password hash or exposes any lock hint in the item shape", () => {
+    expect(libSrc).not.toContain("claimPasswordHash");
+    expect(libSrc).not.toContain("isPasswordLocked");
     const itemShape = libSrc.slice(libSrc.indexOf("pendingRows.map"));
-    expect(itemShape).toContain("isPasswordLocked: typeof row.claimPasswordHash");
     expect(itemShape).not.toContain("hash:");
     expect(itemShape).not.toContain("amount_units");
+    expect(itemShape).not.toContain("fee_units");
+  });
+
+  it("matches pending escrows by the numeric recipient account ID, never the handle", () => {
+    expect(libSrc).toContain("eq(payments.recipientAccountId, targetAccountId)");
+    expect(libSrc).toContain("const targetAccountId = identity?.accountId ?? xUserId");
+    expect(libSrc).not.toContain("recipientHandle");
+  });
+
+  it("matches the connected identity by account ID when an xUserId is provided", () => {
+    expect(libSrc).toContain('eq(identities.accountId, xUserId)');
+    expect(libSrc).toContain("lower(${identities.username}) = ${handle}");
   });
 
   it("always excludes per-payment private rows and honors the user-level privacy switch", () => {
@@ -124,29 +159,165 @@ describe("public x-profile payload safety", () => {
     expect(hiddenBranch).toContain("pendingCount: userHidesPending ? 0 : pendingItems.length");
   });
 
-  it("never returns addresses for unconnected handles", () => {
-    expect(libSrc).toContain("addresses: connected ? { baseMainnet, arcTestnet } : { baseMainnet: null, arcTestnet: null }");
+  it("gates addresses behind walletPublic and a non-private profile", () => {
+    expect(libSrc).toContain("profileRows[0]?.walletPublic === true && profileRows[0]?.isPrivate !== true");
+    expect(libSrc).toContain("addresses: addressesPublic ? { baseMainnet, arcTestnet } : { baseMainnet: null, arcTestnet: null }");
+  });
+});
+
+/** A chainable drizzle stand-in: every query method returns itself, awaiting yields the queued rows. */
+function queryRows(rows: unknown[]) {
+  const proxy: unknown = new Proxy(() => undefined, {
+    get(_t, prop) {
+      if (prop === "then") {
+        return (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+          Promise.resolve(rows).then(resolve, reject);
+      }
+      return () => proxy;
+    },
+    apply() {
+      return proxy;
+    },
+  });
+  return proxy;
+}
+
+/** Results are consumed in .select() call order: identity first, then the Promise.all batch order. */
+function fakeDb(batches: unknown[][]) {
+  let used = 0;
+  const db = {
+    select: () => {
+      const rows = batches[used] ?? [];
+      used += 1;
+      return queryRows(rows);
+    },
+  };
+  return { db: db as unknown as Database, selectCount: () => used };
+}
+
+const pendingRow = {
+  tokenSymbol: "USDC",
+  tokenDecimals: 6,
+  amountUnits: 1_200_000n,
+  feeUnits: 200_000n,
+  createdAt: new Date("2026-12-12T10:00:00.000Z"),
+  expiresAt: new Date("2026-12-18T10:00:00.000Z"),
+  senderDisplayName: "Vas",
+  senderUsername: "vas_dev",
+  senderAvatarUrl: "/ai-avatars/nova-ai.svg",
+  senderIsPrivate: false,
+};
+
+describe("getXProfilePublic behavior", () => {
+  it("unlinked profile without an xUserId never queries payments - no recycled-handle fallback", async () => {
+    const { db, selectCount } = fakeDb([[]]);
+    const res = await getXProfilePublic(db, "jesse");
+    expect(res.connected).toBe(false);
+    expect(res.pendingCount).toBe(0);
+    expect(res.pendingItems).toEqual([]);
+    expect(selectCount()).toBe(1);
+  });
+
+  it("unlinked profile with an xUserId matches recipientAccountId and returns net receive", async () => {
+    const { db, selectCount } = fakeDb([[], [pendingRow]]);
+    const res = await getXProfilePublic(db, "jesse", { xUserId: "44196397" });
+    expect(res.connected).toBe(false);
+    expect(res.pendingCount).toBe(1);
+    expect(selectCount()).toBe(2);
+    const item = res.pendingItems[0];
+    expect(item?.amount).toBe("1");
+    expect(item?.createdAt).toBe("2026-12-12T10:00:00.000Z");
+    expect(item?.sender).toEqual({ name: "Vas", handle: "vas_dev", avatar: "/ai-avatars/nova-ai.svg" });
+    expect(JSON.stringify(item)).not.toContain("Password");
+    expect(Object.keys(item ?? {}).sort()).toEqual(["amount", "createdAt", "expiresAt", "name", "sender", "symbol"]);
+  });
+
+  it("connected user with walletPublic false returns connected but null addresses", async () => {
+    const { db } = fakeDb([
+      [{ userId: "u1", accountId: "44196397" }],
+      [{ networkMode: "mainnet", blockchain: "BASE", address: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
+      [{}],
+      [{ walletPublic: false, isPrivate: false }],
+      [],
+    ]);
+    const res = await getXProfilePublic(db, "jesse", { xUserId: "44196397" });
+    expect(res.connected).toBe(true);
+    expect(res.addresses).toEqual({ baseMainnet: null, arcTestnet: null });
+  });
+
+  it("connected user with a private profile returns no addresses", async () => {
+    const { db } = fakeDb([
+      [{ userId: "u1", accountId: "44196397" }],
+      [{ networkMode: "mainnet", blockchain: "BASE", address: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
+      [{}],
+      [{ walletPublic: true, isPrivate: true }],
+      [],
+    ]);
+    const res = await getXProfilePublic(db, "jesse");
+    expect(res.connected).toBe(true);
+    expect(res.addresses).toEqual({ baseMainnet: null, arcTestnet: null });
+  });
+
+  it("connected user with walletPublic true and a public profile returns addresses", async () => {
+    const { db } = fakeDb([
+      [{ userId: "u1", accountId: "44196397" }],
+      [{ networkMode: "mainnet", blockchain: "BASE", address: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
+      [{ showPublicPendingOnX: true }],
+      [{ walletPublic: true, isPrivate: false }],
+      [],
+    ]);
+    const res = await getXProfilePublic(db, "jesse");
+    expect(res.connected).toBe(true);
+    expect(res.addresses.baseMainnet).toBe("0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4");
+  });
+
+  it("a recipient who switched off public pending collapses to isPrivate with zeroed items", async () => {
+    const { db } = fakeDb([
+      [{ userId: "u1", accountId: "44196397" }],
+      [],
+      [{ showPublicPendingOnX: false }],
+      [{ walletPublic: true, isPrivate: false }],
+      [pendingRow],
+    ]);
+    const res = await getXProfilePublic(db, "jesse");
+    expect(res.isPrivate).toBe(true);
+    expect(res.pendingCount).toBe(0);
+    expect(res.pendingItems).toEqual([]);
   });
 });
 
 describe("public x-profile route hardening", () => {
-  it("rate-limits per IP at 30/min and returns the 429 cleanly", () => {
+  it("rate-limits per IP at 30/min plus a global breaker, and returns the 429 cleanly", () => {
     expect(routeSrc).toContain("clientIp(request.headers)");
     expect(routeSrc).toContain("limitRequest(`public-x-profile:${ip}`, 30, 60 * 1000)");
     expect(routeSrc).toContain("if (limited)");
+    expect(routeSrc).toContain('limitRequest("public-x-profile-global", 600, 60 * 1000)');
+    expect(routeSrc).toContain("if (globalLimited)");
   });
 
-  it("rejects invalid handles with 400 before any database work", () => {
+  it("rejects unknown or repeated query params before any database work", () => {
+    expect(routeSrc).toContain('new Set(["handle", "xUserId"])');
+    expect(routeSrc).toContain('apiError(400, "BAD_REQUEST", "Unexpected query parameter")');
+    expect(routeSrc.indexOf("Unexpected query parameter")).toBeLessThan(routeSrc.indexOf("getXProfilePublic(db()"));
+  });
+
+  it("rejects invalid handles and user IDs with 400 before any database work", () => {
     expect(routeSrc).toContain('apiError(400, "BAD_REQUEST", "Invalid X handle")');
+    expect(routeSrc).toContain('apiError(400, "BAD_REQUEST", "Invalid X user ID")');
     const rateLimitIdx = routeSrc.indexOf("limitRequest(`public-x-profile");
-    const validateIdx = routeSrc.indexOf("normalizeXHandle(new URL");
-    const queryIdx = routeSrc.indexOf("getXProfilePublic(db(), handle)");
+    const validateIdx = routeSrc.indexOf("normalizeXHandle(url.searchParams");
+    const queryIdx = routeSrc.indexOf("getXProfilePublic(db(), handle, { xUserId })");
     expect(validateIdx).toBeGreaterThan(rateLimitIdx);
     expect(queryIdx).toBeGreaterThan(validateIdx);
   });
 
-  it("sets CDN cache headers and never console-logs on normal hits", () => {
-    expect(routeSrc).toContain('"cache-control": "public, s-maxage=60, stale-while-revalidate=120"');
+  it("carries no development dummy override", () => {
+    expect(routeSrc).not.toContain("0x_zax");
+    expect(routeSrc).not.toContain("NODE_ENV");
+  });
+
+  it("sets a short CDN TTL and never console-logs on normal hits", () => {
+    expect(routeSrc).toContain('"cache-control": "public, s-maxage=15, stale-while-revalidate=30"');
     expect(routeSrc).not.toContain("console.log");
     expect(routeSrc).not.toContain("console.info");
     expect(routeSrc).not.toContain("log.info");

@@ -20,7 +20,6 @@ export interface XProfilePendingItem {
   symbol: string;
   name: string;
   amount: string;
-  isPasswordLocked: boolean;
   createdAt: string | null;
   expiresAt: string | null;
   sender: XProfilePendingSender;
@@ -54,6 +53,8 @@ const RESERVED_PROFILE_TABS = new Set(["status"]);
  * /i/* and friends never match.
  */
 const X_HANDLE = /^[a-z0-9_]{1,15}$/i;
+/** The numeric X user ID grammar - the only identity we ever trust across handle renames. */
+export const X_USER_ID = /^\d{1,19}$/;
 const X_APP_PAGES = new Set([
   "account", "bookmarks", "communities", "compose", "explore", "grok", "hashtag", "home", "i", "intent",
   "jobs", "lists", "login", "logout", "messages", "notifications", "premium", "privacy", "search",
@@ -69,10 +70,14 @@ export function xProfileHandleFromPath(pathname: string): string | null {
   return first.toLowerCase();
 }
 
-export function isXProfileFetchMessage(message: unknown): message is { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string } {
+export function isXProfileFetchMessage(
+  message: unknown,
+): message is { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string; xUserId?: string | null } {
   if (typeof message !== "object" || message === null) return false;
-  const candidate = message as { type?: unknown; handle?: unknown };
-  return candidate.type === X_PROFILE_FETCH_MESSAGE && typeof candidate.handle === "string" && X_HANDLE.test(candidate.handle);
+  const candidate = message as { type?: unknown; handle?: unknown; xUserId?: unknown };
+  if (candidate.type !== X_PROFILE_FETCH_MESSAGE || typeof candidate.handle !== "string" || !X_HANDLE.test(candidate.handle)) return false;
+  if (candidate.xUserId !== undefined && candidate.xUserId !== null && (typeof candidate.xUserId !== "string" || !X_USER_ID.test(candidate.xUserId))) return false;
+  return true;
 }
 
 const FALLBACK_SENDER: XProfilePendingSender = { name: "Fazer user", handle: null, avatar: null };
@@ -105,12 +110,11 @@ export function asXProfilePayload(value: unknown): XProfilePayload | null {
     if (typeof raw !== "object" || raw === null) return null;
     const item = raw as Record<string, unknown>;
     if (typeof item.symbol !== "string" || typeof item.name !== "string") return null;
-    if (typeof item.amount !== "string" || typeof item.isPasswordLocked !== "boolean") return null;
+    if (typeof item.amount !== "string") return null;
     items.push({
       symbol: item.symbol,
       name: item.name,
       amount: item.amount,
-      isPasswordLocked: item.isPasswordLocked,
       createdAt: iso(item.createdAt),
       expiresAt: iso(item.expiresAt),
       sender: asXProfilePendingSender(item.sender),
