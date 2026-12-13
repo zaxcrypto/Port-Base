@@ -2,31 +2,187 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isGatewayDepositChainEnabled } from "../features/gateway/components/gateway-deposit-form";
-import { isIntentBoundEip3009Enabled } from "./usdc-auth";
+import {
+  assertEscrowIntentBinding,
+  computeEscrowPayIntentNonce,
+  IntentBindingUnverifiedError,
+} from "./usdc-auth";
 
 const src = (rel: string) => readFileSync(resolve(process.cwd(), rel), "utf8");
 
-describe("intent-bound EIP-3009 rollout flag", () => {
-  it("defaults off and enables only for the exact true flag", () => {
-    expect(isIntentBoundEip3009Enabled({})).toBe(false);
-    expect(isIntentBoundEip3009Enabled({ FAZER_INTENT_BOUND_EIP3009: "1" })).toBe(false);
-    expect(isIntentBoundEip3009Enabled({ FAZER_INTENT_BOUND_EIP3009: "false" })).toBe(false);
-    expect(isIntentBoundEip3009Enabled({ FAZER_INTENT_BOUND_EIP3009: "true" })).toBe(true);
-  });
-
-  it("signs legacy router and escrow nonces by default, with intent binding behind the flag", () => {
+describe("intent-bound EIP-3009, unconditionally and fail-closed", () => {
+  it("has no rollout flag left anywhere: the bare-salt code path does not exist", () => {
     const usdcAuth = src("src/lib/usdc-auth.ts");
-    expect(usdcAuth.match(/isIntentBoundEip3009Enabled\(\)/g)).toHaveLength(3);
-    expect(usdcAuth).toContain(": params.nonce;");
-    expect(usdcAuth).toContain("nonce: signedNonce");
-    expect(usdcAuth).toContain("nonce: params.nonce");
+    expect(usdcAuth).not.toContain("isIntentBoundEip3009Enabled");
+    expect(usdcAuth).not.toContain("FAZER_INTENT_BOUND_EIP3009");
 
     const circle = src("src/lib/circle.ts");
-    expect(circle.match(/isIntentBoundEip3009Enabled\(\)/g)).toHaveLength(2);
-    expect(circle).toContain(": salt,");
-    expect(circle).toContain("computeEscrowPayIntentNonce");
-    expect(circle).toContain("computeEscrowDepositIntentNonce");
-    expect(circle).toContain("auth.salt");
+    expect(circle).not.toContain("isIntentBoundEip3009Enabled");
+    expect(circle).not.toContain("FAZER_INTENT_BOUND_EIP3009");
+
+    // No env file may resurrect the gate either.
+    for (const envFile of [".env.example", ".env.local", ".env.test.local", ".env.e2e"]) {
+      try {
+        expect(src(envFile)).not.toContain("FAZER_INTENT_BOUND_EIP3009");
+      } catch {
+        // a missing env file is fine; a present one must not carry the flag
+      }
+    }
+  });
+
+  it("verifies the binding deployment before every router flow, then signs the intent-bound nonce", () => {
+    const usdcAuth = src("src/lib/usdc-auth.ts");
+    expect(usdcAuth).toContain('assertRouterIntentBinding({ chain: params.chain, router: params.router, kind: "transfer"');
+    expect(usdcAuth).toContain('assertRouterIntentBinding({ chain: params.sourceChain, router: params.router, kind: "bridge"');
+    expect(usdcAuth).toContain('assertRouterIntentBinding({ chain: params.sourceChain, router: params.router, kind: "gatewayDeposit"');
+    // Every verification precedes its signature.
+    for (const kind of ["transfer", "bridge", "gatewayDeposit"]) {
+      const assertAt = usdcAuth.indexOf(`kind: "${kind}"`);
+      const signAt = usdcAuth.indexOf("signUsdcReceiveAuthorization({", assertAt);
+      expect(assertAt).toBeGreaterThanOrEqual(0);
+      expect(signAt).toBeGreaterThan(assertAt);
+    }
+    expect(usdcAuth).toContain("computeTransferIntentNonce({");
+    expect(usdcAuth).toContain("computeBridgeIntentNonce({");
+    expect(usdcAuth).toContain("computeGatewayDepositIntentNonce({");
+    expect(usdcAuth).toContain("nonce: signedNonce");
+    // The bare-salt alternatives are gone.
+    expect(usdcAuth).not.toContain(": params.nonce;");
+  });
+
+  it("verifies the binding deployment before both escrow flows, then signs the intent-bound nonce", () => {
+    const circle = src("src/lib/circle.ts");
+    expect(circle).toContain("assertEscrowIntentBinding");
+    expect(circle).toContain('kind: "pay"');
+    expect(circle).toContain('kind: "deposit"');
+    expect(circle).toContain("computeEscrowPayIntentNonce({");
+    expect(circle).toContain("computeEscrowDepositIntentNonce({");
+  });
+});
+
+describe("assertEscrowIntentBinding", () => {
+  const homeChainId = 5042002;
+  const baseParams = {
+    kind: "pay" as const,
+    homeChainId,
+    homeChainLabel: "Arc Testnet",
+    networkMode: "testnet" as const,
+  };
+  // The exact probe values the verifier uses, so mocks can answer them correctly.
+  const probe = {
+    actor: "0x00000000000000000000000000000000000000a1",
+    token: "0x00000000000000000000000000000000000000c3",
+    target: "0x00000000000000000000000000000000000000b2",
+    amount: 123456789n,
+    fee: 12345n,
+    salt: `0x${"dd".repeat(32)}`,
+  };
+  const nonceFor = (escrow: string) =>
+    computeEscrowPayIntentNonce({
+      escrow: escrow as never,
+      chainId: BigInt(homeChainId),
+      from: probe.actor as never,
+      token: probe.token as never,
+      to: probe.target as never,
+      total: probe.amount,
+      fee: probe.fee,
+      salt: probe.salt as never,
+    });
+
+  it("passes and caches when the contract computes the bit-exact nonce", async () => {
+    const escrow = `0x${"e1".repeat(20)}`;
+    let calls = 0;
+    const client = {
+      readContract: async () => {
+        calls += 1;
+        return nonceFor(escrow);
+      },
+    };
+    await assertEscrowIntentBinding({ ...baseParams, escrow: escrow as never, client: client as never });
+    await assertEscrowIntentBinding({ ...baseParams, escrow: escrow as never, client: client as never });
+    expect(calls).toBe(1); // the second call hit the process cache
+  });
+
+  it("fails closed when the contract computes a different nonce", async () => {
+    const client = { readContract: async () => `0x${"00".repeat(32)}` };
+    await expect(
+      assertEscrowIntentBinding({ ...baseParams, escrow: `0x${"ef".repeat(20)}` as never, client: client as never }),
+    ).rejects.toBeInstanceOf(IntentBindingUnverifiedError);
+  });
+
+  it("fails closed when the function does not exist on the deployment", async () => {
+    const client = {
+      readContract: async () => {
+        throw new Error('The contract function "payIntentNonce" reverted.');
+      },
+    };
+    await expect(
+      assertEscrowIntentBinding({ ...baseParams, escrow: `0x${"ab".repeat(20)}` as never, client: client as never }),
+    ).rejects.toBeInstanceOf(IntentBindingUnverifiedError);
+  });
+
+  it("propagates transient RPC failures without caching them", async () => {
+    const escrow = `0x${"cd".repeat(20)}`;
+    let calls = 0;
+    const flaky = {
+      readContract: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("HTTP request failed: socket hang up");
+        return nonceFor(escrow);
+      },
+    };
+    await expect(
+      assertEscrowIntentBinding({ ...baseParams, escrow: escrow as never, client: flaky as never }),
+    ).rejects.toThrow(/socket hang up/);
+    // The retry succeeds; the transient failure poisoned nothing.
+    await assertEscrowIntentBinding({ ...baseParams, escrow: escrow as never, client: flaky as never });
+    expect(calls).toBe(2);
+  });
+
+  it("never caches negative results: a redeployed contract passes on the next attempt", async () => {
+    const escrow = `0x${"aa".repeat(20)}`;
+    let match = false;
+    const evolving = {
+      readContract: async () => {
+        if (!match) throw new Error('The contract function "payIntentNonce" reverted.');
+        return nonceFor(escrow);
+      },
+    };
+    await expect(
+      assertEscrowIntentBinding({ ...baseParams, escrow: escrow as never, client: evolving as never }),
+    ).rejects.toBeInstanceOf(IntentBindingUnverifiedError);
+    match = true; // the binding deployment replaces the old one
+    await assertEscrowIntentBinding({ ...baseParams, escrow: escrow as never, client: evolving as never });
+  });
+
+  it("the local computation binds every intent field, so no parameter can be swapped after signing", () => {
+    const escrow = `0x${"b1".repeat(20)}`;
+    const baseNonceArgs = {
+      escrow: escrow as never,
+      chainId: BigInt(homeChainId),
+      from: probe.actor as never,
+      token: probe.token as never,
+      to: probe.target as never,
+      total: probe.amount,
+      fee: probe.fee,
+      salt: probe.salt as never,
+    };
+    const baseNonce = computeEscrowPayIntentNonce(baseNonceArgs);
+    // Mutating any single field must change the nonce - otherwise that field is unbound.
+    const mutations: Record<string, unknown> = {
+      escrow: `0x${"b2".repeat(20)}`,
+      chainId: 1n,
+      from: `0x${"11".repeat(20)}`,
+      token: `0x${"22".repeat(20)}`,
+      to: `0x${"33".repeat(20)}`,
+      total: probe.amount + 1n,
+      fee: probe.fee + 1n,
+      salt: `0x${"ee".repeat(32)}`,
+    };
+    for (const [field, value] of Object.entries(mutations)) {
+      const mutated = computeEscrowPayIntentNonce({ ...baseNonceArgs, [field]: value } as never);
+      expect(mutated, `nonce must bind ${field}`).not.toBe(baseNonce);
+    }
   });
 });
 

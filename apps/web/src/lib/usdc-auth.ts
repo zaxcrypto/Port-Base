@@ -25,10 +25,22 @@ const usdcDomainAbi = parseAbi([
   "function authorizationState(address authorizer, bytes32 nonce) view returns (bool)",
 ]);
 
-export function isIntentBoundEip3009Enabled(
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  return env.FAZER_INTENT_BOUND_EIP3009 === "true";
+/**
+ * Thrown when the router or escrow a gasless authorization would execute against does not expose
+ * the intent-binding nonce view, or computes it differently than this codebase: the deployment is
+ * an older, non-binding version whose authorizations can be replayed across mismatched recipients,
+ * amounts and chains. Signing for it is never a fallback - execution fails closed until the
+ * binding deployment from this repository replaces it.
+ */
+export class IntentBindingUnverifiedError extends Error {
+  readonly contract: Address;
+  readonly chain: string;
+  constructor(chain: string, contract: Address, detail: string) {
+    super(`Intent binding unverified on ${chain} at ${contract}: ${detail}. The deployed contract predates intent-bound authorizations and must be redeployed from the current contracts before gasless execution can sign for it.`);
+    this.name = "IntentBindingUnverifiedError";
+    this.chain = chain;
+    this.contract = contract;
+  }
 }
 
 export const gaslessRouterAbi = parseAbi([
@@ -219,6 +231,149 @@ export function computeEscrowDepositIntentNonce(params: {
       params.salt,
     ],
   );
+}
+
+/* ---- Intent-binding deployment verification -----------------------------------------------
+ * Every gasless authorization below signs an intent-bound nonce, which only a binding deployment
+ * accepts. Before the first signature for a given contract, the contract's own nonce view is
+ * probed with fixed, field-distinct values and compared bit-for-bit with the local computation:
+ * agreement proves the exact binding version is deployed (the views are pure functions of their
+ * inputs, so one vector validates every vector). Positive results cache for the process lifetime
+ * because these contracts are immutable - the same address can never host different bytecode.
+ * A missing or mismatching view fails closed with IntentBindingUnverifiedError, uncached, so a
+ * redeployed contract passes on the very next attempt without a restart.
+ */
+
+const intentNonceViewAbi = parseAbi([
+  "function transferIntentNonce(address from, address to, uint256 amount, uint256 fee, bytes32 salt) view returns (bytes32)",
+  "function bridgeIntentNonce(address from, uint256 amount, uint256 fee, uint32 destinationDomain, bytes32 mintRecipient, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData, bytes32 salt) view returns (bytes32)",
+  "function gatewayDepositIntentNonce(address depositor, uint256 amount, uint256 fee, bytes32 salt) view returns (bytes32)",
+  "function payIntentNonce(address from, address token, address to, uint256 total, uint256 fee, bytes32 salt) view returns (bytes32)",
+  "function depositIntentNonce(address from, address token, uint256 total, uint256 fee, bytes32 recipient, uint256 refundDelay, bytes32 salt) view returns (bytes32)",
+]);
+
+/** Fixed probe values: every field distinct and non-zero, so no accidental collisions hide an encoding drift. */
+const PROBE = {
+  actor: "0x00000000000000000000000000000000000000a1" as Address,
+  target: "0x00000000000000000000000000000000000000b2" as Address,
+  token: "0x00000000000000000000000000000000000000c3" as Address,
+  amount: 123456789n,
+  fee: 12345n,
+  maxFee: 987654n,
+  destinationDomain: 7,
+  minFinalityThreshold: 1000,
+  mintRecipient: ("0x" + "aa".repeat(32)) as Hex,
+  hookData: "0x1234abcd" as Hex,
+  recipient: ("0x" + "cc".repeat(32)) as Hex,
+  refundDelay: 86400n,
+  salt: ("0x" + "dd".repeat(32)) as Hex,
+};
+
+/** Positive verifications, keyed by mode + chain + contract + function; immutable contracts never need re-probing. */
+const intentBindingVerified = new Set<string>();
+
+async function probeIntentNonce(
+  chainLabel: string,
+  contract: Address,
+  functionName: "transferIntentNonce" | "bridgeIntentNonce" | "gatewayDepositIntentNonce" | "payIntentNonce" | "depositIntentNonce",
+  args: readonly unknown[],
+  expected: Hex,
+  cacheKey: string,
+  client: { readContract: (opts: never) => Promise<unknown> },
+): Promise<void> {
+  if (intentBindingVerified.has(cacheKey)) return;
+  let onchain: unknown;
+  try {
+    onchain = await client.readContract({
+      address: contract,
+      abi: intentNonceViewAbi,
+      functionName,
+      args,
+    } as never);
+  } catch (error) {
+    if (error instanceof Error && /revert|function|selector|empty/i.test(error.message)) {
+      throw new IntentBindingUnverifiedError(chainLabel, contract, `${functionName} does not exist on the deployment`);
+    }
+    throw error;
+  }
+  if (typeof onchain !== "string") {
+    throw new IntentBindingUnverifiedError(chainLabel, contract, `${functionName} returned no nonce`);
+  }
+  if (onchain.toLowerCase() !== expected.toLowerCase()) {
+    throw new IntentBindingUnverifiedError(chainLabel, contract, `${functionName} computes a different nonce than this codebase`);
+  }
+  intentBindingVerified.add(cacheKey);
+}
+
+/** Fail-closed proof that the router at `router` on `chain` is the intent-binding deployment, for one flow kind. */
+export async function assertRouterIntentBinding(params: {
+  chain: CctpChainId;
+  router: Address;
+  kind: "transfer" | "bridge" | "gatewayDeposit";
+  networkMode?: NetworkMode;
+}): Promise<void> {
+  const mode = parseNetworkMode(params.networkMode);
+  const cfg = cctpChainsForMode(mode)[params.chain];
+  if (!cfg.chain) throw new Error(`${params.chain} does not support EVM EIP-3009`);
+  const chainId = BigInt(cfg.chain.id);
+  const cacheKey = `${mode}:${cfg.chain.id}:${params.router.toLowerCase()}:${params.kind}`;
+  if (intentBindingVerified.has(cacheKey)) return;
+  const client = cctpPublicClient(params.chain, mode) as unknown as { readContract: (opts: never) => Promise<unknown> };
+  const label = cfg.name;
+
+  if (params.kind === "transfer") {
+    const expected = computeTransferIntentNonce({
+      router: params.router, chainId, from: PROBE.actor, to: PROBE.target,
+      amount: PROBE.amount, fee: PROBE.fee, salt: PROBE.salt,
+    });
+    return probeIntentNonce(label, params.router, "transferIntentNonce",
+      [PROBE.actor, PROBE.target, PROBE.amount, PROBE.fee, PROBE.salt], expected, cacheKey, client);
+  }
+  if (params.kind === "bridge") {
+    const expected = computeBridgeIntentNonce({
+      router: params.router, chainId, from: PROBE.actor, amount: PROBE.amount, fee: PROBE.fee,
+      destinationDomain: PROBE.destinationDomain, mintRecipient: PROBE.mintRecipient, maxFee: PROBE.maxFee,
+      minFinalityThreshold: PROBE.minFinalityThreshold, hookDataHash: keccak256(PROBE.hookData), salt: PROBE.salt,
+    });
+    return probeIntentNonce(label, params.router, "bridgeIntentNonce",
+      [PROBE.actor, PROBE.amount, PROBE.fee, PROBE.destinationDomain, PROBE.mintRecipient, PROBE.maxFee,
+       PROBE.minFinalityThreshold, PROBE.hookData, PROBE.salt], expected, cacheKey, client);
+  }
+  const expected = computeGatewayDepositIntentNonce({
+    router: params.router, chainId, depositor: PROBE.actor, amount: PROBE.amount, fee: PROBE.fee, salt: PROBE.salt,
+  });
+  return probeIntentNonce(label, params.router, "gatewayDepositIntentNonce",
+    [PROBE.actor, PROBE.amount, PROBE.fee, PROBE.salt], expected, cacheKey, client);
+}
+
+/** Fail-closed proof that the escrow at `escrow` on the mode's home chain is the intent-binding deployment. */
+export async function assertEscrowIntentBinding(params: {
+  escrow: Address;
+  kind: "pay" | "deposit";
+  homeChainId: number;
+  homeChainLabel: string;
+  client: { readContract: (opts: never) => Promise<unknown> };
+  networkMode?: NetworkMode;
+}): Promise<void> {
+  const mode = parseNetworkMode(params.networkMode);
+  const chainId = BigInt(params.homeChainId);
+  const cacheKey = `${mode}:${params.homeChainId}:${params.escrow.toLowerCase()}:${params.kind}`;
+  if (intentBindingVerified.has(cacheKey)) return;
+
+  if (params.kind === "pay") {
+    const expected = computeEscrowPayIntentNonce({
+      escrow: params.escrow, chainId, from: PROBE.actor, token: PROBE.token, to: PROBE.target,
+      total: PROBE.amount, fee: PROBE.fee, salt: PROBE.salt,
+    });
+    return probeIntentNonce(params.homeChainLabel, params.escrow, "payIntentNonce",
+      [PROBE.actor, PROBE.token, PROBE.target, PROBE.amount, PROBE.fee, PROBE.salt], expected, cacheKey, params.client);
+  }
+  const expected = computeEscrowDepositIntentNonce({
+    escrow: params.escrow, chainId, from: PROBE.actor, token: PROBE.token, total: PROBE.amount,
+    fee: PROBE.fee, recipient: PROBE.recipient, refundDelay: PROBE.refundDelay, salt: PROBE.salt,
+  });
+  return probeIntentNonce(params.homeChainLabel, params.escrow, "depositIntentNonce",
+    [PROBE.actor, PROBE.token, PROBE.amount, PROBE.fee, PROBE.recipient, PROBE.refundDelay, PROBE.salt], expected, cacheKey, params.client);
 }
 
 const EIP712_DOMAIN_TYPES = [
@@ -538,21 +693,23 @@ export async function executeGaslessRouterBridge(params: {
   const sourceCfg = cctpChainsForMode(mode)[params.sourceChain];
   if (!sourceCfg.chain) throw new Error(`${params.sourceChain} does not support EVM EIP-3009`);
   const hookData = params.hookData ?? "0x";
-  const signedNonce = isIntentBoundEip3009Enabled()
-    ? computeBridgeIntentNonce({
-        router: params.router,
-        chainId: BigInt(sourceCfg.chain.id),
-        from: params.from,
-        amount: params.amountUnits,
-        fee: params.feeUnits,
-        destinationDomain: params.destinationDomain,
-        mintRecipient: params.mintRecipientBytes32,
-        maxFee: params.maxFeeUnits,
-        minFinalityThreshold: params.minFinalityThreshold,
-        hookDataHash: keccak256(hookData),
-        salt: params.nonce,
-      })
-    : params.nonce;
+  // Fail closed unless this exact router is the intent-binding deployment: signing an
+  // intent-bound nonce for a non-binding contract would only waste relayer gas on a revert,
+  // while signing a bare salt for one is what the replay attacks eat. Neither is ever signed.
+  await assertRouterIntentBinding({ chain: params.sourceChain, router: params.router, kind: "bridge", networkMode: mode });
+  const signedNonce = computeBridgeIntentNonce({
+    router: params.router,
+    chainId: BigInt(sourceCfg.chain.id),
+    from: params.from,
+    amount: params.amountUnits,
+    fee: params.feeUnits,
+    destinationDomain: params.destinationDomain,
+    mintRecipient: params.mintRecipientBytes32,
+    maxFee: params.maxFeeUnits,
+    minFinalityThreshold: params.minFinalityThreshold,
+    hookDataHash: keccak256(hookData),
+    salt: params.nonce,
+  });
   const auth = await signUsdcReceiveAuthorization({
     chainId: params.sourceChain,
     walletId: params.walletId,
@@ -614,17 +771,16 @@ export async function executeGaslessRouterSend(params: {
   const mode = parseNetworkMode(params.networkMode);
   const chainCfg = cctpChainsForMode(mode)[params.chain];
   if (!chainCfg.chain) throw new Error(`${params.chain} does not support EVM EIP-3009`);
-  const signedNonce = isIntentBoundEip3009Enabled()
-    ? computeTransferIntentNonce({
-        router: params.router,
-        chainId: BigInt(chainCfg.chain.id),
-        from: params.from,
-        to: params.to,
-        amount: params.recipientUnits,
-        fee: params.feeUnits,
-        salt: params.nonce,
-      })
-    : params.nonce;
+  await assertRouterIntentBinding({ chain: params.chain, router: params.router, kind: "transfer", networkMode: mode });
+  const signedNonce = computeTransferIntentNonce({
+    router: params.router,
+    chainId: BigInt(chainCfg.chain.id),
+    from: params.from,
+    to: params.to,
+    amount: params.recipientUnits,
+    fee: params.feeUnits,
+    salt: params.nonce,
+  });
   const auth = await signUsdcReceiveAuthorization({
     chainId: params.chain,
     walletId: params.walletId,
@@ -680,16 +836,15 @@ export async function executeGaslessRouterGatewayDeposit(params: {
   const mode = parseNetworkMode(params.networkMode);
   const sourceCfg = cctpChainsForMode(mode)[params.sourceChain];
   if (!sourceCfg.chain) throw new Error(`${params.sourceChain} does not support EVM EIP-3009`);
-  const signedNonce = isIntentBoundEip3009Enabled()
-    ? computeGatewayDepositIntentNonce({
-        router: params.router,
-        chainId: BigInt(sourceCfg.chain.id),
-        depositor: params.depositor,
-        amount: params.netDepositUnits,
-        fee: params.gasFeeUnits,
-        salt: params.nonce,
-      })
-    : params.nonce;
+  await assertRouterIntentBinding({ chain: params.sourceChain, router: params.router, kind: "gatewayDeposit", networkMode: mode });
+  const signedNonce = computeGatewayDepositIntentNonce({
+    router: params.router,
+    chainId: BigInt(sourceCfg.chain.id),
+    depositor: params.depositor,
+    amount: params.netDepositUnits,
+    fee: params.gasFeeUnits,
+    salt: params.nonce,
+  });
   const auth = await signUsdcReceiveAuthorization({
     chainId: params.sourceChain,
     walletId: params.walletId,
