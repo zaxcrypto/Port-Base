@@ -530,10 +530,10 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .sender-name { font-size: 15px; font-weight: 400; color: ${theme.ink}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sender-handle { font-size: 15px; font-weight: 400; color: ${theme.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
 .sender-meta { font-size: 15px; font-weight: 700; color: ${theme.ink}; line-height: 20px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
-.chips { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
-.chip { width: 19px; height: 19px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; flex: 0 0 auto; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.08)"}; }
+.chips { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.chip { width: 24px; height: 24px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; flex: 0 0 auto; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.08)"}; }
 .chip svg, .chip img { width: 100%; height: 100%; display: block; object-fit: cover; }
-.plus { font-size: 12px; font-weight: 500; margin: 0 2px; color: ${theme.muted}; }
+.plus { font-size: 13px; font-weight: 600; margin: 0 2px; color: ${theme.muted}; }
 .chev-wrap { display: grid; place-items: center; width: 15px; height: 15px; margin-left: 6px; color: ${theme.muted}; flex: 0 0 auto; transition: transform 180ms ease; }
 .sender.open .chev-wrap { transform: rotate(180deg); }
 .payments { overflow: hidden; }
@@ -541,7 +541,7 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .tree { margin: 0 16px 8px 38px; padding-left: 15px; border-left: 2px dotted ${theme.dark ? "rgba(255,255,255,0.15)" : "rgba(15,20,25,0.15)"}; }
 .pay { display: flex; align-items: center; gap: 10px; padding: 8px 8px; border-radius: 10px; transition: background-color 150ms; }
 .pay:hover { background: ${theme.dark ? "rgba(255,255,255,0.04)" : "rgba(15,20,25,0.03)"}; }
-.token { width: 26px; height: 26px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; display: grid; place-items: center; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.08)" : "rgba(15,20,25,0.06)"}; }
+.token { width: 32px; height: 32px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; display: grid; place-items: center; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.08)" : "rgba(15,20,25,0.06)"}; }
 .token svg, .token img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .ibadge { width: 100%; height: 100%; display: grid; place-items: center; font-weight: 700; color: #fff; background: ${theme.muted}; }
 .pay-text { min-width: 0; flex: 1; }
@@ -808,9 +808,9 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
   }
 
   /** One token badge at `size` px: the real USDC mark for USDC, the orb icon for known tickers, else a letter tile. */
-  function tokenIconEl(item: XProfilePendingItem, size: number): HTMLElement {
+  function tokenIconEl(item: XProfilePendingItem, size: number, className: "chip" | "token"): HTMLElement {
     const wrap = document.createElement("span");
-    wrap.className = size <= 19 ? "chip" : "token";
+    wrap.className = className;
     if (item.symbol.toUpperCase() === "USDC") {
       wrap.append(usdcIconSvg(size));
       return wrap;
@@ -839,7 +839,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     for (const item of group.payments) {
       const row = document.createElement("div");
       row.className = "pay";
-      row.append(tokenIconEl(item, 26));
+      row.append(tokenIconEl(item, 32, "token"));
       const text = document.createElement("span");
       text.className = "pay-text";
       const line1 = document.createElement("span");
@@ -921,7 +921,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       text.append(line1, meta);
       const right = document.createElement("span");
       right.className = "chips";
-      for (const item of group.payments.slice(0, 2)) right.append(tokenIconEl(item, 19));
+      for (const item of group.payments.slice(0, 2)) right.append(tokenIconEl(item, 24, "chip"));
       if (group.payments.length > 2) {
         const plus = document.createElement("span");
         plus.className = "plus";
