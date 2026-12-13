@@ -1110,6 +1110,8 @@ export function SendWizard({
           totalFeeUsdc?: string;
           sourceGasFeeUsdc?: string;
           platformFeeUsdc?: string;
+          platformFeeBps?: number;
+          sourceGasFeeUnits?: string;
         } | null>(
           {
             type: "transfer",
@@ -1154,6 +1156,8 @@ export function SendWizard({
               totalFeeUsdc?: string;
               sourceGasFeeUsdc?: string;
               platformFeeUsdc?: string;
+              platformFeeBps?: number;
+              sourceGasFeeUnits?: string;
               error?: { code?: string; message?: string };
             } | null;
             if (!res.ok) {
@@ -1176,8 +1180,8 @@ export function SendWizard({
           totalFeeUsdc: json.totalFeeUsdc ?? sendQuote?.totalFeeUsdc ?? "0.00",
           sourceGasFeeUsdc: json.sourceGasFeeUsdc ?? sendQuote?.sourceGasFeeUsdc ?? "0.00",
           platformFeeUsdc: json.platformFeeUsdc ?? sendQuote?.platformFeeUsdc ?? "0.00",
-          platformFeeBps: sendQuote?.platformFeeBps,
-          sourceGasFeeUnits: sendQuote?.sourceGasFeeUnits,
+          platformFeeBps: json.platformFeeBps ?? sendQuote?.platformFeeBps,
+          sourceGasFeeUnits: json.sourceGasFeeUnits ?? sendQuote?.sourceGasFeeUnits,
           feeMode: json.feeMode ?? sendQuote?.feeMode ?? "sponsored",
         });
         setMockTxHash(json.txHash);
@@ -1213,6 +1217,8 @@ export function SendWizard({
           totalFeeUsdc?: string;
           sourceGasFeeUsdc?: string;
           platformFeeUsdc?: string;
+          platformFeeBps?: number;
+          sourceGasFeeUnits?: string;
         } | null>(
           {
             type: "transfer",
@@ -1257,6 +1263,8 @@ export function SendWizard({
               totalFeeUsdc?: string;
               sourceGasFeeUsdc?: string;
               platformFeeUsdc?: string;
+              platformFeeBps?: number;
+              sourceGasFeeUnits?: string;
               error?: { code?: string; message?: string };
             } | null;
             if (!res.ok) {
@@ -1279,8 +1287,8 @@ export function SendWizard({
           totalFeeUsdc: json.totalFeeUsdc ?? sendQuote?.totalFeeUsdc ?? "0.00",
           sourceGasFeeUsdc: json.sourceGasFeeUsdc ?? sendQuote?.sourceGasFeeUsdc ?? "0.00",
           platformFeeUsdc: json.platformFeeUsdc ?? sendQuote?.platformFeeUsdc ?? "0.00",
-          platformFeeBps: sendQuote?.platformFeeBps,
-          sourceGasFeeUnits: sendQuote?.sourceGasFeeUnits,
+          platformFeeBps: json.platformFeeBps ?? sendQuote?.platformFeeBps,
+          sourceGasFeeUnits: json.sourceGasFeeUnits ?? sendQuote?.sourceGasFeeUnits,
           feeMode: json.feeMode ?? sendQuote?.feeMode ?? "sponsored",
         });
         setMockTxHash(json.txHash);
@@ -3492,7 +3500,7 @@ export function SendWizard({
                   : evmStatus.status === "valid" && evmStatus.ensName
                     ? evmStatus.ensName
                     : `${resolvedCryptoAddress.slice(0, 6)}...${resolvedCryptoAddress.slice(-4)}`;
-              const receiptNetworkFee = networkFeeIsFree(settledSummary && { feeMode: settledSummary.feeMode, sourceGasFeeUnits: settledSummary.sourceGasFeeUnits ?? "1" })
+              const receiptNetworkFee = networkFeeIsFree(settledSummary && { feeMode: settledSummary.feeMode, sourceGasFeeUnits: settledSummary.sourceGasFeeUnits ?? "0" })
                 ? isMainnetSend ? "Base network gas" : "Free · Sponsored"
                 : `${settledSummary?.sourceGasFeeUsdc} USDC`;
               // A null summary must never read "Free - Sponsored" on mainnet: the send fee rate
@@ -3560,7 +3568,7 @@ export function SendWizard({
                     }
                     status="pending"
                     network={{ name: primaryChainName === "Base" ? "Base" : "Arc Network", icon: primaryChainName === "Base" ? "/brand/base.svg" : "/brand/arc-network.svg" }}
-                    networkFee={networkFeeIsFree(settledSummary && { feeMode: settledSummary.feeMode, sourceGasFeeUnits: settledSummary.sourceGasFeeUnits ?? "1" }) ? (isMainnetSend ? "Base network gas" : "Free · Sponsored") : `${settledSummary?.sourceGasFeeUsdc} USDC`}
+                    networkFee={networkFeeIsFree(settledSummary && { feeMode: settledSummary.feeMode, sourceGasFeeUnits: settledSummary.sourceGasFeeUnits ?? "0" }) ? (isMainnetSend ? "Base network gas" : "Free · Sponsored") : `${settledSummary?.sourceGasFeeUsdc} USDC`}
                     fazerFee={settledSummary ? fazerFeeDisplay(settledSummary, selectedToken).text : isMainnetSend ? "0.05%" : "Free · Sponsored"}
                     txHash={{ hash: mockTxHash, explorerUrl: mockTxHash ? cryptoExplorerUrl || txUrl(mockTxHash, primaryChain, networkMode) : null, pendingLabel: `Confirming on ${primaryChainName}...` }}
                     expandedRows={[

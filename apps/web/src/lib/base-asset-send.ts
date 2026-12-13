@@ -7,7 +7,7 @@ import { authEnv } from "@/lib/auth";
 import { encodeErc20Transfer, getBaseMainnetClient, getOrCreateCdpSmartAccount, isCdpConfigured, sendCdpSponsoredCalls } from "@/lib/cdp";
 import { findCryptoTransfer, insertPendingCryptoTransfer, markCryptoTransferCompleted, markCryptoTransferFailed } from "@/lib/crypto-transfers";
 import { formatFeeUnitsExact } from "@/lib/fee-display";
-import { dotsFee, splitSendAmount } from "@/lib/fees";
+import { dotsFee, fazerSendFeeBps, splitSendAmount } from "@/lib/fees";
 import { BASE_MAINNET_USDC_ADDRESS } from "@/lib/chain";
 import { computeLiveGasPreflight } from "@/lib/gas-preflight";
 import { apiError } from "@/lib/http";
@@ -43,7 +43,7 @@ export interface BaseAssetSendParams {
 function sponsoredReceipt(
   fields: Record<string, unknown>,
   amount: string,
-  fee: { platformFee: string; debit: string; receive: string; feeMode: "added_on_top" | "deducted_from_amount" },
+  fee: { platformFee: string; debit: string; receive: string; feeMode: "added_on_top" | "deducted_from_amount"; platformFeeBps: number; sourceGasFeeUnits: string },
 ) {
   return Response.json({
     ...fields,
@@ -54,6 +54,8 @@ function sponsoredReceipt(
     totalFeeUsdc: fee.platformFee,
     sourceGasFeeUsdc: "0",
     platformFeeUsdc: fee.platformFee,
+    platformFeeBps: fee.platformFeeBps,
+    sourceGasFeeUnits: fee.sourceGasFeeUnits,
   });
 }
 
@@ -213,6 +215,8 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
         debit: formatFeeUnitsExact(debitUnits, decimals),
         receive: formatFeeUnitsExact(recipientUnits, decimals),
         feeMode,
+        platformFeeBps: Number(fazerSendFeeBps(params.networkMode, "base")),
+        sourceGasFeeUnits: "0",
       },
     );
   const existing = forFazer
@@ -434,6 +438,8 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
       debit: formatFeeUnitsExact(debitUnits, decimals),
       receive: formatFeeUnitsExact(recipientUnits, decimals),
       feeMode,
+      platformFeeBps: Number(fazerSendFeeBps(params.networkMode, "base")),
+      sourceGasFeeUnits: "0",
     },
   );
 }

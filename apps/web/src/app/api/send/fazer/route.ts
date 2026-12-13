@@ -15,6 +15,7 @@ import {
   nativeGasToUsdCents,
   type CctpChainId,
 } from "@/lib/cctp";
+import { fazerSendFeeBps } from "@/lib/fees";
 import { verifyActionQuoteToken } from "@/lib/gas-oracle";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { verifyTwoFactorStepUp } from "@/lib/mfa";
@@ -174,6 +175,8 @@ export async function POST(request: Request) {
           recipientAddress: existing.recipientAddress,
           amount,
           feeMode: existing.feeMode,
+          platformFeeBps: Number(fazerSendFeeBps(networkMode, chain)),
+          sourceGasFeeUnits: existing.gasFeeUnits.toString(),
         });
       }
       if (existing.status === "pending") {
@@ -475,6 +478,8 @@ export async function POST(request: Request) {
       totalFeeUsdc: quote.totalFeeUsdc,
       sourceGasFeeUsdc: quote.sourceGasFeeUsdc,
       platformFeeUsdc: quote.platformFeeUsdc,
+      platformFeeBps: quote.platformFeeBps,
+      sourceGasFeeUnits: quote.sourceGasFeeUnits,
     });
   });
 }
