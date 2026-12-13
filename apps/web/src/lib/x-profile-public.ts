@@ -1,6 +1,6 @@
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
-import { identities, payments, settings, wallets } from "@/db/schema";
+import { identities, payments, profiles, settings, wallets } from "@/db/schema";
 import { tokenizedStockSeed } from "./tokenized-stocks";
 
 /**
@@ -16,6 +16,13 @@ export interface XProfilePublicPendingItem {
   /** Human decimal amount (never rounded, trailing zeros trimmed), e.g. "250" or "1.172". */
   amount: string;
   isPasswordLocked: boolean;
+  createdAt: string | null;
+  expiresAt: string | null;
+  sender: {
+    name: string;
+    handle: string | null;
+    avatar: string | null;
+  };
 }
 
 export interface XProfilePublicResponse {
@@ -50,6 +57,28 @@ function tokenDisplayName(symbol: string): string {
 function tokenDisplaySymbol(symbol: string): string {
   const seed = tokenizedStockSeed(symbol);
   return seed ? seed.apiSymbol : symbol.toUpperCase();
+}
+
+/** Only Fazer preset orb avatars ever leave the API - the extension draws them as inline SVG, zero remote fetches. */
+const SAFE_AVATAR_PATH = /^\/ai-avatars\/[a-z0-9-]+\.svg$/i;
+
+interface SenderRow {
+  senderDisplayName: string | null;
+  senderUsername: string | null;
+  senderAvatarUrl: string | null;
+  senderIsPrivate: boolean | null;
+}
+
+/** Public-safe sender card: a private profile or missing display name collapses to "Fazer user". */
+export function publicSenderFromRow(row: SenderRow): XProfilePublicPendingItem["sender"] {
+  if (row.senderIsPrivate === true || !row.senderDisplayName) {
+    return { name: "Fazer user", handle: null, avatar: null };
+  }
+  return {
+    name: row.senderDisplayName.trim() || "Fazer user",
+    handle: row.senderUsername ? row.senderUsername.trim().replace(/^@/, "") || null : null,
+    avatar: row.senderAvatarUrl && SAFE_AVATAR_PATH.test(row.senderAvatarUrl) ? row.senderAvatarUrl : null,
+  };
 }
 
 export async function getXProfilePublic(db: Database, handle: string): Promise<XProfilePublicResponse> {
@@ -88,8 +117,15 @@ export async function getXProfilePublic(db: Database, handle: string): Promise<X
         tokenDecimals: payments.tokenDecimals,
         amountUnits: payments.amountUnits,
         claimPasswordHash: payments.claimPasswordHash,
+        createdAt: payments.createdAt,
+        expiresAt: payments.expiresAt,
+        senderDisplayName: profiles.displayName,
+        senderUsername: profiles.username,
+        senderAvatarUrl: profiles.avatarUrl,
+        senderIsPrivate: profiles.isPrivate,
       })
       .from(payments)
+      .leftJoin(profiles, eq(profiles.userId, payments.senderUserId))
       .where(
         and(
           eq(payments.recipientPlatform, "x"),
@@ -101,6 +137,7 @@ export async function getXProfilePublic(db: Database, handle: string): Promise<X
           gt(payments.expiresAt, new Date()),
         ),
       )
+      .orderBy(desc(payments.createdAt))
       .limit(50),
   ]);
 
@@ -119,6 +156,9 @@ export async function getXProfilePublic(db: Database, handle: string): Promise<X
         name: tokenDisplayName(row.tokenSymbol),
         amount: unitsToDecimalString(row.amountUnits, row.tokenDecimals),
         isPasswordLocked: typeof row.claimPasswordHash === "string" && row.claimPasswordHash.length > 0,
+        createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
+        expiresAt: row.expiresAt instanceof Date ? row.expiresAt.toISOString() : null,
+        sender: publicSenderFromRow(row),
       }));
 
   return {

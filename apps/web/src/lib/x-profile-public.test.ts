@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { normalizeXHandle, unitsToDecimalString } from "./x-profile-public";
+import { normalizeXHandle, publicSenderFromRow, unitsToDecimalString } from "./x-profile-public";
 
 const libSrc = readFileSync(join(__dirname, "x-profile-public.ts"), "utf8");
 const routeSrc = readFileSync(join(__dirname, "..", "app", "api", "public", "x-profile", "route.ts"), "utf8");
@@ -45,10 +45,48 @@ describe("unitsToDecimalString", () => {
   });
 });
 
+describe("publicSenderFromRow", () => {
+  const row = (over: Partial<Parameters<typeof publicSenderFromRow>[0]> = {}) => ({
+    senderDisplayName: "Vas",
+    senderUsername: "vas_dev",
+    senderAvatarUrl: "/ai-avatars/nova-ai.svg",
+    senderIsPrivate: false,
+    ...over,
+  });
+
+  it("collapses a private profile or a missing display name to the anonymous Fazer user", () => {
+    const anonymous = { name: "Fazer user", handle: null, avatar: null };
+    expect(publicSenderFromRow(row({ senderIsPrivate: true }))).toEqual(anonymous);
+    expect(publicSenderFromRow(row({ senderDisplayName: null }))).toEqual(anonymous);
+    expect(publicSenderFromRow(row({ senderDisplayName: "   " }))).toEqual({ name: "Fazer user", handle: "vas_dev", avatar: "/ai-avatars/nova-ai.svg" });
+  });
+
+  it("passes through a trimmed name, a handle without @, and a preset avatar path", () => {
+    expect(publicSenderFromRow(row({ senderDisplayName: "  Vas D  ", senderUsername: "@vas_dev" }))).toEqual({
+      name: "Vas D",
+      handle: "vas_dev",
+      avatar: "/ai-avatars/nova-ai.svg",
+    });
+    expect(publicSenderFromRow(row({ senderUsername: null })).handle).toBeNull();
+  });
+
+  it("sanitizes any non-preset avatar URL to null", () => {
+    for (const avatarUrl of [
+      "https://pbs.twimg.com/photo.jpg",
+      "/ai-avatars/nova-ai.png",
+      "/ai-avatars/../secret.svg",
+      "ai-avatars/nova-ai.svg",
+      "javascript:alert(1)",
+      "",
+    ]) {
+      expect(publicSenderFromRow(row({ senderAvatarUrl: avatarUrl })).avatar, avatarUrl).toBeNull();
+    }
+  });
+});
+
 describe("public x-profile payload safety", () => {
-  it("never selects or exposes sender identity, memos, deposit ids, or user ids", () => {
+  it("never selects or exposes memos, deposit ids, or internal secrets", () => {
     for (const forbidden of [
-      "senderUserId",
       "sender_user_id",
       "escrowDepositId",
       "escrow_deposit_id",
@@ -61,6 +99,13 @@ describe("public x-profile payload safety", () => {
     ]) {
       expect(libSrc, `lib must not expose ${forbidden}`).not.toContain(forbidden);
     }
+  });
+
+  it("uses the sender's user id only inside the profiles join, never in the returned item", () => {
+    expect(libSrc).toContain("eq(profiles.userId, payments.senderUserId)");
+    const itemShape = libSrc.slice(libSrc.indexOf("pendingRows.map"));
+    expect(itemShape).not.toContain("senderUserId");
+    expect(itemShape).not.toContain("sender_user_id");
   });
 
   it("only ever length-checks the password hash into a boolean, never returning it", () => {

@@ -10,11 +10,20 @@ export const X_PROFILE_CACHE_TTL_MS = 120_000;
 /** The content script -> worker message asking for one handle's public profile payload. */
 export const X_PROFILE_FETCH_MESSAGE = "fazer/x-profile/fetch" as const;
 
+export interface XProfilePendingSender {
+  name: string;
+  handle: string | null;
+  avatar: string | null;
+}
+
 export interface XProfilePendingItem {
   symbol: string;
   name: string;
   amount: string;
   isPasswordLocked: boolean;
+  createdAt: string | null;
+  expiresAt: string | null;
+  sender: XProfilePendingSender;
 }
 
 /** Exactly what GET /api/public/x-profile answers - and all it may ever answer. */
@@ -66,6 +75,19 @@ export function isXProfileFetchMessage(message: unknown): message is { type: typ
   return candidate.type === X_PROFILE_FETCH_MESSAGE && typeof candidate.handle === "string" && X_HANDLE.test(candidate.handle);
 }
 
+const FALLBACK_SENDER: XProfilePendingSender = { name: "Fazer user", handle: null, avatar: null };
+const SAFE_AVATAR_PATH = /^\/ai-avatars\/[a-z0-9-]+\.svg$/i;
+
+/** Reads one item's sender card, defaulting to the anonymous "Fazer user" on any malformed value. */
+function asXProfilePendingSender(value: unknown): XProfilePendingSender {
+  if (typeof value !== "object" || value === null) return FALLBACK_SENDER;
+  const s = value as Record<string, unknown>;
+  if (typeof s.name !== "string" || !s.name.trim()) return FALLBACK_SENDER;
+  const handle = typeof s.handle === "string" && s.handle.trim() ? s.handle.trim().replace(/^@/, "") : null;
+  const avatar = typeof s.avatar === "string" && SAFE_AVATAR_PATH.test(s.avatar.trim()) ? s.avatar.trim() : null;
+  return { name: s.name.trim(), handle, avatar };
+}
+
 /** Reads an unknown value as the endpoint's payload, or null when it doesn't have the exact shape. */
 export function asXProfilePayload(value: unknown): XProfilePayload | null {
   if (typeof value !== "object" || value === null) return null;
@@ -77,13 +99,22 @@ export function asXProfilePayload(value: unknown): XProfilePayload | null {
   const addresses = candidate.addresses as Record<string, unknown> | undefined;
   if (!addresses || typeof addresses !== "object") return null;
   const addr = (v: unknown) => (typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) ? v : null);
+  const iso = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
   const items: XProfilePendingItem[] = [];
   for (const raw of candidate.pendingItems) {
     if (typeof raw !== "object" || raw === null) return null;
     const item = raw as Record<string, unknown>;
     if (typeof item.symbol !== "string" || typeof item.name !== "string") return null;
     if (typeof item.amount !== "string" || typeof item.isPasswordLocked !== "boolean") return null;
-    items.push({ symbol: item.symbol, name: item.name, amount: item.amount, isPasswordLocked: item.isPasswordLocked });
+    items.push({
+      symbol: item.symbol,
+      name: item.name,
+      amount: item.amount,
+      isPasswordLocked: item.isPasswordLocked,
+      createdAt: iso(item.createdAt),
+      expiresAt: iso(item.expiresAt),
+      sender: asXProfilePendingSender(item.sender),
+    });
   }
   return {
     connected: candidate.connected,

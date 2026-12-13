@@ -1,6 +1,7 @@
 import { ORB_TOKEN_ICON_DATA_URIS } from "./orb-token-icons.gen.ts";
+import { FAZER_ORB_AVATAR_PRESETS, resolveOrbAvatarPreset, type OrbAvatarPresetKey } from "./orb-notifications.ts";
 import { pageSurfaceColor, parseCssColor } from "./x-site.ts";
-import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResult, type XProfilePayload } from "./x-profile-shared.ts";
+import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResult, type XProfilePayload, type XProfilePendingItem, type XProfilePendingSender } from "./x-profile-shared.ts";
 
 /**
  * The Fazer X profile integration: two small surfaces injected into x.com profiles, each inside its
@@ -20,6 +21,8 @@ import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResu
 export interface XProfileWidgetDeps {
   /** Asks the worker for one handle's payload; null when the extension context is gone. */
   sendRequest: (handle: string) => Promise<XProfileFetchResult | null>;
+  /** Site origin the "Claim on Fazer" link points at; injected at build time. */
+  webOrigin?: string;
 }
 
 const ZONE_A_ATTR = "data-fazer-x-address";
@@ -90,6 +93,128 @@ function chevronIcon(size: number, up: boolean): SVGSVGElement {
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
     }),
+  );
+}
+
+/** One sender's group in the Zone B list: first-seen order, keyed by handle or name. */
+export interface XProfileSenderGroup {
+  key: string;
+  sender: XProfilePendingSender;
+  payments: XProfilePendingItem[];
+}
+
+/** Groups pending items by sender, preserving first-seen order (handle beats name as the key). */
+export function groupPendingBySender(items: XProfilePendingItem[]): XProfileSenderGroup[] {
+  const groups = new Map<string, XProfileSenderGroup>();
+  for (const item of items) {
+    const key = item.sender.handle ? `h:${item.sender.handle.toLowerCase()}` : `n:${item.sender.name.toLowerCase()}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, sender: item.sender, payments: [] };
+      groups.set(key, group);
+    }
+    group.payments.push(item);
+  }
+  return [...groups.values()];
+}
+
+/** "just now" / "30m ago" / "2h ago" / "3d ago"; null when the timestamp is missing or unparseable. */
+export function formatCompactRelativeTime(iso: string | null, nowMs = Date.now()): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const diff = nowMs - ms;
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+/** "Exp 6d" / "Exp 12h" / "Exp <1h"; null when missing, unparseable, or already past. */
+export function formatCompactExpiry(iso: string | null, nowMs = Date.now()): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const diff = ms - nowMs;
+  if (diff <= 0) return null;
+  const hours = Math.floor(diff / 3_600_000);
+  if (hours < 1) return "Exp <1h";
+  if (hours < 24) return `Exp ${hours}h`;
+  return `Exp ${Math.floor(hours / 24)}d`;
+}
+
+/**
+ * The Fazer orb avatar as inline SVG, same artwork as orb-notifications.ts: a 400x400 viewBox,
+ * two radial gradients, and the rotated eye pair. `uid` must be unique per rendered instance -
+ * in Chromium url(#id) resolves to the first match in the shadow root, so shared <defs> IDs
+ * would make later avatars paint with the first one's (or a hidden element's) gradients.
+ */
+export function fazerOrbAvatarSvg(presetKey: OrbAvatarPresetKey, uid: string): SVGSVGElement {
+  const preset = FAZER_ORB_AVATAR_PRESETS[presetKey] ?? FAZER_ORB_AVATAR_PRESETS["fazer-blue"];
+  const bgId = `fz-av-bg-${uid}`;
+  const spId = `fz-av-sp-${uid}`;
+  const stop = (offset: string, color: string): SVGStopElement =>
+    svgEl("stop", { offset, "stop-color": color });
+  return svgEl(
+    "svg",
+    { viewBox: "0 0 400 400", fill: "none", "aria-hidden": "true" },
+    svgEl(
+      "defs",
+      {},
+      svgEl("radialGradient", { id: bgId, cx: "50%", cy: "50%", r: "70%" }, stop("0%", preset.bg[0]), stop("100%", preset.bg[1])),
+      svgEl(
+        "radialGradient",
+        { id: spId, cx: "38%", cy: "42%", r: "62%" },
+        stop("0%", preset.sphere[0]),
+        stop("55%", preset.sphere[1]),
+        stop("85%", preset.sphere[2]),
+        stop("100%", preset.sphere[3]),
+      ),
+    ),
+    svgEl("rect", { width: "400", height: "400", fill: `url(#${bgId})` }),
+    svgEl("circle", { cx: "160", cy: "275", r: "235", fill: `url(#${spId})` }),
+    svgEl(
+      "g",
+      { transform: "rotate(35 150 200)" },
+      svgEl("rect", { x: "75", y: "145", width: "46", height: "98", rx: "23", fill: preset.eye }),
+      svgEl("rect", { x: "155", y: "115", width: "46", height: "92", rx: "23", fill: preset.eye }),
+    ),
+  );
+}
+
+/** The official USDC mark (blue circle + white glyph) as inline SVG - crisp at any chip size, zero fetches. */
+export function usdcIconSvg(size: number): SVGSVGElement {
+  return svgEl(
+    "svg",
+    { viewBox: "0 0 96 96", width: String(size), height: String(size), fill: "none", "aria-hidden": "true" },
+    svgEl("path", {
+      d: "M48 95C73.9574 95 95 73.9574 95 48C95 22.0426 73.9574 1 48 1C22.0426 1 1 22.0426 1 48C1 73.9574 22.0426 95 48 95Z",
+      fill: "#0B53BF",
+    }),
+    svgEl("path", {
+      d: "M56.4609 13.7778V19.8291C68.5341 23.4716 77.3759 34.6928 77.3759 47.9997C77.3759 61.3066 68.5341 72.5278 56.4609 76.1703V82.2216C71.8534 78.4616 83.2509 64.5672 83.2509 47.9997C83.2509 31.4322 71.8534 17.5378 56.4609 13.7778Z",
+      fill: "white",
+    }),
+    svgEl("path", {
+      d: "M18.625 47.9997C18.625 34.6928 27.4669 23.4716 39.54 19.8291V13.7778C24.1475 17.5378 12.75 31.4322 12.75 47.9997C12.75 64.5672 24.1475 78.4616 39.54 82.2216V76.1703C27.4669 72.5572 18.625 61.3066 18.625 47.9997Z",
+      fill: "white",
+    }),
+    svgEl("path", {
+      d: "M60.6319 54.5506C60.6319 42.5362 41.8025 47.4713 41.8025 40.8325C41.8025 38.4531 43.7119 36.9256 47.3544 36.9256C51.7019 36.9256 53.2 39.0406 53.67 41.89H59.6625C59.1279 36.5426 56.0588 33.1662 50.9382 32.1604V27.4375H45.0632V31.9918C39.4534 32.7062 35.9275 35.973 35.9275 40.8325C35.9275 52.9056 54.7863 48.3819 54.7863 54.9031C54.7863 57.3706 52.4069 59.0156 48.3825 59.0156C43.1244 59.0156 41.3913 56.695 40.745 53.4931H34.8994C35.2781 59.3502 38.8897 63.0159 45.0632 63.9307V68.5625H50.9382V63.9923C56.9633 63.2139 60.6319 59.7089 60.6319 54.5506Z",
+      fill: "white",
+    }),
+  );
+}
+
+/** A crisp external-link arrow (arrow-up-right), same stroke language as X's own icons. */
+function externalLinkIcon(size: number): SVGSVGElement {
+  return svgEl(
+    "svg",
+    { viewBox: "0 0 24 24", width: String(size), height: String(size), fill: "none", "aria-hidden": "true" },
+    svgEl("line", { x1: "7", y1: "17", x2: "17", y2: "7", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round" }),
+    svgEl("polyline", { points: "7 7 17 7 17 17", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round" }),
   );
 }
 
@@ -389,25 +514,49 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
   display: flex; flex-direction: column; border-radius: 16px; border: ${cardBorder};
   background: ${cardBg}; overflow: hidden; ${SHARED_FONT}
 }
-.head { position: relative; display: flex; align-items: center; gap: 5px; padding: 12px 16px 4px; }
+.head { position: relative; display: flex; align-items: center; gap: 5px; padding: 12px 16px 10px; }
 .brand-plain { font-size: 13px; font-weight: 400; color: ${theme.muted}; line-height: 18px; letter-spacing: 0.01em; }
 .brand-mark { display: grid; place-items: center; width: 21px; height: 21px; flex: 0 0 auto; }
 .brand-mark img { width: 21px; height: 21px; display: block; }
 .brand-name { font-size: 13px; font-weight: 700; color: ${headColor}; line-height: 18px; letter-spacing: 0.01em; }
-.badge {
-  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
-  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 9999px; display: grid; place-items: center;
-  background: ${theme.accent}; color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+.list { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: ${theme.dark ? "rgba(255,255,255,0.2)" : "rgba(15,20,25,0.2)"} transparent; padding: 2px 0 6px; }
+.sender { cursor: pointer; user-select: none; transition: background-color 150ms; }
+.sender:hover { background: ${theme.dark ? "rgba(255,255,255,0.03)" : "rgba(15,20,25,0.025)"}; }
+.sender-row { display: flex; align-items: center; gap: 11px; padding: 10px 16px; }
+.pfp { width: 46px; height: 46px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.08)"}; }
+.pfp svg { width: 100%; height: 100%; display: block; }
+.sender-text { min-width: 0; flex: 1; }
+.sender-line1 { display: flex; align-items: baseline; gap: 6px; min-width: 0; line-height: 20px; }
+.sender-name { font-size: 15px; font-weight: 400; color: ${theme.ink}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sender-handle { font-size: 15px; font-weight: 400; color: ${theme.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.sender-meta { font-size: 15px; font-weight: 700; color: ${theme.ink}; line-height: 20px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+.chips { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.chip { width: 19px; height: 19px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; flex: 0 0 auto; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.08)"}; }
+.chip svg, .chip img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.plus { font-size: 12px; font-weight: 500; margin: 0 2px; color: ${theme.muted}; }
+.chev-wrap { display: grid; place-items: center; width: 15px; height: 15px; margin-left: 6px; color: ${theme.muted}; flex: 0 0 auto; transition: transform 180ms ease; }
+.sender.open .chev-wrap { transform: rotate(180deg); }
+.payments { overflow: hidden; }
+.payments[hidden] { display: none; }
+.tree { margin: 0 16px 8px 38px; padding-left: 15px; border-left: 2px dotted ${theme.dark ? "rgba(255,255,255,0.15)" : "rgba(15,20,25,0.15)"}; }
+.pay { display: flex; align-items: center; gap: 10px; padding: 8px 8px; border-radius: 10px; transition: background-color 150ms; }
+.pay:hover { background: ${theme.dark ? "rgba(255,255,255,0.04)" : "rgba(15,20,25,0.03)"}; }
+.token { width: 26px; height: 26px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; display: grid; place-items: center; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.08)" : "rgba(15,20,25,0.06)"}; }
+.token svg, .token img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.ibadge { width: 100%; height: 100%; display: grid; place-items: center; font-weight: 700; color: #fff; background: ${theme.muted}; }
+.pay-text { min-width: 0; flex: 1; }
+.pay-line1 { display: flex; align-items: baseline; gap: 5px; }
+.amt { font-size: 14.5px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: ${theme.ink}; }
+.sym { font-size: 11.5px; font-weight: 600; color: ${theme.muted}; }
+.plock { display: grid; place-items: center; width: 11px; height: 11px; flex: 0 0 auto; align-self: center; color: ${theme.muted}; }
+.pay-line2 { font-size: 13px; line-height: 16px; margin-top: 1.5px; color: ${theme.muted}; }
+.lockword { font-weight: 600; color: ${theme.dark ? "#d97706" : "#b45309"}; }
+.claim-link {
+  display: flex; align-items: center; gap: 6px; padding: 12px 16px; margin-top: 2px;
+  font-size: 15px; font-weight: 400; color: ${theme.accent}; text-decoration: none; transition: background-color 150ms;
 }
-.list { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: ${theme.dark ? "rgba(255,255,255,0.2)" : "rgba(15,20,25,0.2)"} transparent; padding: 4px 0 8px; }
-.item { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
-.icon { width: 28px; height: 28px; border-radius: 9999px; flex: 0 0 auto; overflow: hidden; display: grid; place-items: center; background: ${theme.dark ? "rgba(255,255,255,0.06)" : "rgba(15,20,25,0.05)"}; }
-.icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.usdc { width: 100%; height: 100%; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; background: #2775ca; border-radius: 9999px; }
-.meta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
-.amount { font-size: 15px; font-weight: 700; color: ${theme.ink}; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
-.name { font-size: 13px; font-weight: 400; color: ${theme.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 16px; }
-.lock { display: grid; place-items: center; width: 16px; height: 16px; color: ${theme.muted}; flex: 0 0 auto; }
+.claim-link:hover { background: ${theme.dark ? "rgba(255,255,255,0.03)" : "rgba(15,20,25,0.025)"}; }
+.claim-link svg { width: 14px; height: 14px; }
 .pill { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 16px 22px; }
 .pill-text { font-size: 15px; font-weight: 400; color: ${theme.muted}; line-height: 20px; }
 @media print { :host { display: none; } }
@@ -428,6 +577,7 @@ export function zoneBPlacementAction(hostConnected: boolean, wasPrecise: boolean
 }
 
 export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void; teardown(): void } {
+  const webOrigin = deps.webOrigin ?? "https://fazer.pro";
   const zoneAHost = document.createElement("div");
   zoneAHost.setAttribute(ZONE_A_ATTR, "");
   const zoneARoot = zoneAHost.attachShadow({ mode: "closed" });
@@ -444,6 +594,9 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
   let renderSig = "";
   let zoneBPrecise = false;
   let zoneAExpanded = false;
+  // Zone B expansion state is pure DOM state per profile view; resets on every navigation.
+  const expandedSenders = new Set<string>();
+  let avatarSeq = 0;
 
   async function ensureData(next: string): Promise<void> {
     if (asking || data || failed) return;
@@ -629,12 +782,6 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     brand.className = "brand-name";
     brand.textContent = "Fazer";
     head.append(plain, mark, brand);
-    if (!data.isPrivate && data.pendingCount > 0) {
-      const badge = document.createElement("span");
-      badge.className = "badge";
-      badge.textContent = String(data.pendingCount);
-      head.append(badge);
-    }
     card.append(head);
 
     if (data.isPrivate) {
@@ -654,49 +801,173 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       pill.append(text);
       card.append(pill);
     } else {
-      const list = document.createElement("div");
-      list.className = "list";
-      for (const item of data.pendingItems) {
-        const row = document.createElement("div");
-        row.className = "item";
-        const icon = document.createElement("span");
-        icon.className = "icon";
-        const uri = tokenIconDataUri(item.symbol);
-        if (uri) {
-          const img = document.createElement("img");
-          img.src = uri;
-          img.alt = "";
-          img.width = 26;
-          img.height = 26;
-          icon.append(img);
-        } else {
-          const fallback = document.createElement("span");
-          fallback.className = "usdc";
-          fallback.textContent = "$";
-          icon.append(fallback);
-        }
-        const meta = document.createElement("span");
-        meta.className = "meta";
-        const amount = document.createElement("span");
-        amount.className = "amount";
-        amount.textContent = `${item.amount} ${item.symbol}`;
-        const name = document.createElement("span");
-        name.className = "name";
-        name.textContent = item.name;
-        meta.append(amount, name);
-        row.append(icon, meta);
-        if (item.isPasswordLocked) {
-          const lock = document.createElement("span");
-          lock.className = "lock";
-          lock.title = "Password locked";
-          lock.append(lockIcon(11));
-          row.append(lock);
-        }
-        list.append(row);
-      }
-      card.append(list);
+      card.append(renderPendingList());
+      card.append(claimFooter());
     }
     zoneBRoot.append(card);
+  }
+
+  /** One token badge at `size` px: the real USDC mark for USDC, the orb icon for known tickers, else a letter tile. */
+  function tokenIconEl(item: XProfilePendingItem, size: number): HTMLElement {
+    const wrap = document.createElement("span");
+    wrap.className = size <= 19 ? "chip" : "token";
+    if (item.symbol.toUpperCase() === "USDC") {
+      wrap.append(usdcIconSvg(size));
+      return wrap;
+    }
+    const uri = tokenIconDataUri(item.symbol);
+    if (uri) {
+      const img = document.createElement("img");
+      img.src = uri;
+      img.alt = "";
+      wrap.append(img);
+      return wrap;
+    }
+    const badge = document.createElement("span");
+    badge.className = "ibadge";
+    badge.style.fontSize = `${Math.max(9, Math.round(size * 0.45))}px`;
+    badge.textContent = (item.symbol.trim()[0] ?? "?").toUpperCase();
+    wrap.append(badge);
+    return wrap;
+  }
+
+  /** The expanded detail rows under one sender: dotted rail, one row per payment. */
+  function paymentRows(group: XProfileSenderGroup): HTMLElement {
+    const tree = document.createElement("div");
+    tree.className = "tree";
+    const now = Date.now();
+    for (const item of group.payments) {
+      const row = document.createElement("div");
+      row.className = "pay";
+      row.append(tokenIconEl(item, 26));
+      const text = document.createElement("span");
+      text.className = "pay-text";
+      const line1 = document.createElement("span");
+      line1.className = "pay-line1";
+      const amt = document.createElement("span");
+      amt.className = "amt";
+      amt.textContent = item.amount;
+      const sym = document.createElement("span");
+      sym.className = "sym";
+      sym.textContent = item.symbol;
+      line1.append(amt, sym);
+      if (item.isPasswordLocked) {
+        const lock = document.createElement("span");
+        lock.className = "plock";
+        lock.title = "Password locked";
+        lock.append(lockIcon(11));
+        line1.append(lock);
+      }
+      const line2 = document.createElement("span");
+      line2.className = "pay-line2";
+      const parts: (string | HTMLElement)[] = [];
+      const sent = formatCompactRelativeTime(item.createdAt, now);
+      if (sent) parts.push(sent);
+      const expiry = formatCompactExpiry(item.expiresAt, now);
+      if (expiry) parts.push(expiry);
+      if (item.isPasswordLocked) {
+        const word = document.createElement("span");
+        word.className = "lockword";
+        word.textContent = "Locked";
+        parts.push(word);
+      }
+      parts.forEach((part, index) => {
+        if (index > 0) line2.append(" · ");
+        line2.append(part);
+      });
+      text.append(line1, line2);
+      row.append(text);
+      tree.append(row);
+    }
+    return tree;
+  }
+
+  /**
+   * The pending > 0 body: one collapsible row per sender group inside a bounded scroll list.
+   * Expansion is a pure DOM toggle - it never re-renders and never asks the worker for anything.
+   */
+  function renderPendingList(): HTMLElement {
+    const list = document.createElement("div");
+    list.className = "list";
+    for (const group of groupPendingBySender(data?.pendingItems ?? [])) {
+      const block = document.createElement("div");
+      block.className = "sender";
+      const open = expandedSenders.has(group.key);
+      if (open) block.classList.add("open");
+
+      const row = document.createElement("div");
+      row.className = "sender-row";
+      const pfp = document.createElement("span");
+      pfp.className = "pfp";
+      pfp.append(fazerOrbAvatarSvg(resolveOrbAvatarPreset(group.sender.avatar, group.sender.handle ?? group.sender.name), `zb-${avatarSeq++}`));
+      const text = document.createElement("span");
+      text.className = "sender-text";
+      const line1 = document.createElement("span");
+      line1.className = "sender-line1";
+      const name = document.createElement("span");
+      name.className = "sender-name";
+      name.textContent = group.sender.name;
+      line1.append(name);
+      if (group.sender.handle) {
+        const handleEl = document.createElement("span");
+        handleEl.className = "sender-handle";
+        handleEl.textContent = `@${group.sender.handle}`;
+        line1.append(handleEl);
+      }
+      const meta = document.createElement("span");
+      meta.className = "sender-meta";
+      const first = group.payments[0]!;
+      meta.textContent = group.payments.length > 1 ? `${first.amount} ${first.symbol} and more` : `${first.amount} ${first.symbol}`;
+      text.append(line1, meta);
+      const right = document.createElement("span");
+      right.className = "chips";
+      for (const item of group.payments.slice(0, 2)) right.append(tokenIconEl(item, 19));
+      if (group.payments.length > 2) {
+        const plus = document.createElement("span");
+        plus.className = "plus";
+        plus.textContent = "+";
+        right.append(plus);
+      }
+      const chev = document.createElement("span");
+      chev.className = "chev-wrap";
+      chev.append(chevronIcon(15, false));
+      row.append(pfp, text, right, chev);
+
+      const payments = document.createElement("div");
+      payments.className = "payments";
+      if (!open) payments.setAttribute("hidden", "");
+      payments.append(paymentRows(group));
+
+      block.append(row, payments);
+      block.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const nowOpen = !block.classList.contains("open");
+        block.classList.toggle("open", nowOpen);
+        if (nowOpen) {
+          expandedSenders.add(group.key);
+          payments.removeAttribute("hidden");
+        } else {
+          expandedSenders.delete(group.key);
+          payments.setAttribute("hidden", "");
+        }
+      });
+      list.append(block);
+    }
+    return list;
+  }
+
+  /** The always-visible deep link at the bottom of the card. */
+  function claimFooter(): HTMLElement {
+    const link = document.createElement("a");
+    link.className = "claim-link";
+    link.href = new URL("/claim", webOrigin).toString();
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    const text = document.createElement("span");
+    text.textContent = "Claim on Fazer";
+    link.append(text, externalLinkIcon(14));
+    return link;
   }
 
   // The sampled module look barely ever changes, so it is frozen per theme once a real module
@@ -715,7 +986,15 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     // X's own module styling, sampled live so the card is pixel-native to this exact app version
     // and theme; when modules mount after our first paint the signature flip re-renders once.
     const look = moduleLook(theme.signature);
-    const sig = [theme.signature, look.signature, data.connected, data.isPrivate, data.pendingCount, data.pendingItems.length, data.addresses.baseMainnet, data.addresses.arcTestnet].join("|");
+    // Digest the item data itself (length + edges) so a same-count data change still re-renders.
+    const firstItem = data.pendingItems[0];
+    const lastItem = data.pendingItems[data.pendingItems.length - 1];
+    const pendingDigest = [
+      data.pendingItems.length,
+      firstItem && [firstItem.amount, firstItem.symbol, firstItem.sender.name, firstItem.sender.handle].join(":"),
+      lastItem && [lastItem.amount, lastItem.symbol, lastItem.sender.name, lastItem.sender.handle].join(":"),
+    ].join("/");
+    const sig = [theme.signature, look.signature, data.connected, data.isPrivate, data.pendingCount, pendingDigest, data.addresses.baseMainnet, data.addresses.arcTestnet].join("|");
     if (sig === renderSig) return;
     renderSig = sig;
     renderZoneA(theme);
@@ -771,6 +1050,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
         failed = false;
         renderSig = "";
         zoneBPrecise = false;
+        expandedSenders.clear();
       }
       zoneAHost.remove();
       zoneBHost.remove();
@@ -783,6 +1063,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       renderSig = "";
       zoneBPrecise = false;
       zoneAExpanded = false;
+      expandedSenders.clear();
       zoneAHost.remove();
       zoneBHost.remove();
       void ensureData(current);

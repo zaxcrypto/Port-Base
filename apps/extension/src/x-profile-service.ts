@@ -27,22 +27,29 @@ export interface XProfileServiceDeps {
 
 const sessionKey = (handle: string) => `xprofile:${handle}`;
 
+/** Short negative backoff after a failed fetch so a multi-tab burst never hammers the site during an outage or 429. */
+export const ERROR_COOLDOWN_MS = 15_000;
+
 export function createXProfileService(deps: XProfileServiceDeps): {
   get(handle: string): Promise<XProfileFetchResult>;
 } {
   const memory = new Map<string, CacheEntry>();
   const inFlight = new Map<string, Promise<XProfileFetchResult>>();
+  // Memory only: a failed answer is held back for ERROR_COOLDOWN_MS, never persisted to session.
+  const lastErrorAt = new Map<string, { at: number; status: number }>();
 
   const fresh = (entry: CacheEntry | null): CacheEntry | null =>
     entry && deps.now() - entry.at < X_PROFILE_CACHE_TTL_MS ? entry : null;
 
   const asEntry = (value: unknown): CacheEntry | null => {
     if (typeof value !== "object" || value === null) return null;
-    const candidate = value as { at?: unknown; status?: unknown; payload?: unknown };
-    if (typeof candidate.at !== "number" || typeof candidate.status !== "number") return null;
-    const payload = asXProfilePayload(candidate.payload);
+    const candidate = value as { at?: unknown; result?: unknown };
+    if (typeof candidate.at !== "number" || typeof candidate.result !== "object" || candidate.result === null) return null;
+    const result = candidate.result as { status?: unknown; payload?: unknown };
+    if (typeof result.status !== "number") return null;
+    const payload = asXProfilePayload(result.payload);
     if (!payload) return null;
-    return { at: candidate.at, result: { status: candidate.status, payload } };
+    return { at: candidate.at, result: { status: result.status, payload } };
   };
 
   async function fetchAndCache(handle: string): Promise<XProfileFetchResult> {
@@ -59,9 +66,11 @@ export function createXProfileService(deps: XProfileServiceDeps): {
     if (status === 200 && payload) {
       const entry: CacheEntry = { at: deps.now(), result: { status, payload } };
       memory.set(handle, entry);
+      lastErrorAt.delete(handle);
       await deps.writeSession(sessionKey(handle), entry).catch(() => {});
       return { ok: true, status, payload, cached: false };
     }
+    lastErrorAt.set(handle, { at: deps.now(), status });
     return { ok: false, status, payload: null, cached: false };
   }
 
@@ -70,6 +79,13 @@ export function createXProfileService(deps: XProfileServiceDeps): {
       const key = handle.toLowerCase();
       const hit = fresh(memory.get(key) ?? null);
       if (hit) return Promise.resolve({ ok: true, status: hit.result.status, payload: hit.result.payload, cached: true });
+
+      // Inside the error cooldown the last failure is replayed without touching the network;
+      // it expires on its own, so nothing is ever stuck in error.
+      const err = lastErrorAt.get(key);
+      if (err && deps.now() - err.at < ERROR_COOLDOWN_MS) {
+        return Promise.resolve({ ok: false, status: err.status, payload: null, cached: true });
+      }
 
       const pending = inFlight.get(key);
       if (pending) return pending;

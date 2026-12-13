@@ -1865,13 +1865,21 @@ async function acceptCallSilently(
  */
 const xProfileService = createXProfileService({
   fetcher: async (handle) => {
-    const response = await globalThis.fetch(xProfileEndpointUrl(WEB_ORIGIN, handle), {
-      method: "GET",
-      credentials: "omit",
-      cache: "default",
-      headers: { accept: "application/json" },
-    });
-    return { status: response.status, body: await response.json().catch(() => null) };
+    // A stalled network call must never wedge the service's in-flight slot or a waiting content script.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await globalThis.fetch(xProfileEndpointUrl(WEB_ORIGIN, handle), {
+        method: "GET",
+        credentials: "omit",
+        cache: "default",
+        signal: controller.signal,
+        headers: { accept: "application/json" },
+      });
+      return { status: response.status, body: await response.json().catch(() => null) };
+    } finally {
+      clearTimeout(timeout);
+    }
   },
   readSession: async (key) => {
     const stored = await chrome.storage.session.get(key).catch(() => null);
