@@ -22,7 +22,14 @@ import { networkModeFromRequest } from "@/lib/network-mode";
 import { checkRelayerHealth, sanitizeUserFacingTxError } from "@/lib/relayer-engine";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { requireUser } from "@/lib/session";
-import { relayMintOnSolanaDestination, solanaAddressToUsdcAtaBytes32 } from "@/lib/solana-cctp";
+import { relayMintOnSolanaDestination, solanaAddressToUsdcAtaBytes32, solanaConnection } from "@/lib/solana-cctp";
+import {
+  cctpMessageAmountUnits,
+  checkRelayerClaimCaps,
+  recordRelayerClaim,
+  relayerClaimCapsFor,
+} from "@/lib/bridge-claim-caps";
+import { getGasUsdPrices } from "@/lib/cctp";
 import { emitWalletBalanceEvent } from "@/lib/wallet-events";
 import { ensureWallet } from "@/lib/wallets";
 
@@ -117,6 +124,50 @@ async function handlePost(request: Request) {
     return apiError(403, "UNAUTHORIZED", "Bridge recipient does not belong to your account");
   }
 
+  // Dust economics gate: a relayered claim spends Fazer's destination gas on a transfer that
+  // never paid for it, so below the minimum the relayer simply does not move - the user can
+  // still self-claim with their own gas. Solana additionally prices the recipient ATA rent into
+  // the floor when the token account does not exist yet, since creating it is the relayer's cost.
+  const amountUnits = cctpMessageAmountUnits(message);
+  const caps = relayerClaimCapsFor(mode);
+  let minimumUnits = caps.minAmountUnits;
+  if (destCfg.isSolana && recipientAtaAddress) {
+    try {
+      const connection = solanaConnection(mode);
+      const ataInfo = await connection.getAccountInfo(new PublicKey(recipientAtaAddress));
+      if (!ataInfo) {
+        const prices = await getGasUsdPrices().catch(() => null);
+        const solUsd = prices?.solana ?? 120;
+        // ~0.00204 SOL rent-exempt minimum for a token account, expressed in USDC base units.
+        const rentUnits = BigInt(Math.ceil(0.00204 * solUsd * 1e6));
+        minimumUnits += rentUnits;
+      }
+    } catch {
+      // An unreadable chain cannot prove the ATA exists - price the rent in, the safe direction.
+      const prices = await getGasUsdPrices().catch(() => null);
+      const solUsd = prices?.solana ?? 120;
+      minimumUnits += BigInt(Math.ceil(0.00204 * solUsd * 1e6));
+    }
+  }
+  if (amountUnits < minimumUnits) {
+    return apiError(
+      422,
+      "BELOW_RELAYER_MINIMUM",
+      `This transfer is too small for Fazer to pay the destination gas - you can still claim it yourself with your own wallet on ${destCfg.name}.`,
+    );
+  }
+
+  const capCheck = await checkRelayerClaimCaps({ userId: user.id, destChain, networkMode: mode });
+  if (!capCheck.ok) {
+    return apiError(
+      503,
+      "SERVICE_UNAVAILABLE",
+      capCheck.reason === "user_cap"
+        ? "Daily relayered claim limit reached - try again tomorrow or claim with your own wallet gas."
+        : "Relayered claims are temporarily rate-limited on this chain - try again later or claim with your own wallet gas.",
+    );
+  }
+
   try {
     // Reconcile first before spending any relayer gas: if already minted, return the existing hash.
     if (!destCfg.isSolana) {
@@ -164,6 +215,9 @@ async function handlePost(request: Request) {
       if (!txHash && !solRes.alreadyMinted) {
         return apiError(502, "SERVICE_UNAVAILABLE", "Solana claim could not be confirmed");
       }
+      if (txHash) {
+        await recordRelayerClaim({ userId: user.id, destChain, networkMode: mode, mintTxHash: txHash, amountUnits });
+      }
 
       emitWalletBalanceEvent(user.id);
       if (txHash) {
@@ -197,6 +251,9 @@ async function handlePost(request: Request) {
     const txHash = evmRes.txHash ?? "";
     if (!txHash && !evmRes.alreadyMinted) {
       return apiError(502, "SERVICE_UNAVAILABLE", `Claim transaction could not be confirmed on ${destCfg.name}`);
+    }
+    if (txHash) {
+      await recordRelayerClaim({ userId: user.id, destChain, networkMode: mode, mintTxHash: txHash, amountUnits });
     }
 
     emitWalletBalanceEvent(user.id);

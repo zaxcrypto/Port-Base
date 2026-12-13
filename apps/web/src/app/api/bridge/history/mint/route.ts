@@ -245,6 +245,17 @@ async function handlePost(request: Request) {
     return apiError(400, "BAD_REQUEST", "Unsupported chain in transfer record");
   }
 
+  // Manual-claim rows never paid the destination gas fee at burn time - that was the entire
+  // point of choosing manual - so Fazer's relayer minting them would be a complete fee bypass.
+  // The user keeps the escape the manual path always promised: claim with their own wallet gas.
+  if (transfer.isManualClaim) {
+    return apiError(
+      422,
+      "MANUAL_CLAIM_REQUIRED",
+      `This bridge was sent as a manual claim and does not include destination gas - claim it with your own wallet on ${destCfg.name} instead.`,
+    );
+  }
+
   try {
     // CCTP V2 attestations expire ~24h after the burn; re-attest by nonce instead of minting
     // against a stale one, and let the next attempt refetch the refreshed attestation.
