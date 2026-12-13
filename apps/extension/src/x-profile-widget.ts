@@ -438,7 +438,6 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
   let renderSig = "";
   let zoneBPrecise = false;
   let zoneAExpanded = false;
-  let rawHandle: string | null = null;
 
   async function ensureData(next: string): Promise<void> {
     if (asking || data || failed) return;
@@ -530,9 +529,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     mark.append(fazerMark(14));
     const title = document.createElement("span");
     title.className = "acc-title";
-    const who = document.createElement("b");
-    who.textContent = `@${rawHandle ?? handle ?? ""}`;
-    title.append(who, document.createTextNode(" on Fazer"));
+    title.textContent = "On Fazer";
     const chips = document.createElement("span");
     chips.className = "acc-chips";
     for (const row of rows) {
@@ -767,7 +764,6 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     }
     if (current !== handle) {
       handle = current;
-      rawHandle = location.pathname.split("/").filter((segment) => segment.length > 0)[0] ?? null;
       data = null;
       failed = false;
       renderSig = "";
