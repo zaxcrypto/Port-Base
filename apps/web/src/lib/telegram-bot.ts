@@ -185,7 +185,9 @@ async function telegramUserModeIsMainnet(rt: TelegramBotRuntime, tgUserId: strin
 const MAX_TELEGRAM_SEND_AMOUNT_UNITS = 1_000_000n * 1_000_000n;
 
 export type TelegramSendPrefill =
-  | { kind: "telegram"; recipient: string; amount?: string }
+  // `display` is a presentation hint for the bot's own prompt text only: it is never encoded into
+  // the Mini App link or the startapp parameter, so it can never influence who actually gets paid.
+  | { kind: "telegram"; recipient: string; amount?: string; display?: string }
   | { kind: "crypto"; address: string; amount?: string };
 
 export type TelegramSendArgsParse =
@@ -277,9 +279,7 @@ function telegramSendPromptText(prefill: TelegramSendPrefill | null): string {
   if (!prefill) return SEND_IN_APP_MESSAGE;
   const target = prefill.kind === "crypto"
     ? `${prefill.address.slice(0, 6)}...${prefill.address.slice(-4)}`
-    : TELEGRAM_USER_ID_PATTERN.test(prefill.recipient)
-      ? `user ${prefill.recipient}`
-      : `@${prefill.recipient}`;
+    : prefill.display ?? (TELEGRAM_USER_ID_PATTERN.test(prefill.recipient) ? `user ${prefill.recipient}` : `@${prefill.recipient}`);
   const action = prefill.amount ? `Send ${prefill.amount} USDC to ${target}` : `Send USDC to ${target}`;
   return `${action} securely inside Fazer.\n\nVerification happens in the Mini App. Nothing is sent from chat.`;
 }
@@ -341,6 +341,26 @@ export function telegramClaimAccountIds(from: { id?: unknown; username?: unknown
   const username = typeof from?.username === "string" ? normalizeTelegramUsername(from.username) : null;
   if (username) ids.push(telegramUsernameAccountId(username));
   return ids;
+}
+
+/**
+ * The SQL condition for payments this Telegram user owns as recipient. A username pseudo ID matches
+ * only while the payment is unbound: once a numeric owner proved themselves, whoever later picks up
+ * the recycled username must never list, claim, or even count what is no longer theirs - while the
+ * bound owner keeps matching through `boundTelegramUserId` no matter how their username changes.
+ */
+function telegramClaimantWhere(from: { id?: unknown; username?: unknown } | undefined) {
+  const numericId = telegramNumericUserId(from?.id);
+  const username = typeof from?.username === "string" ? normalizeTelegramUsername(from.username) : null;
+  const pseudo = username ? telegramUsernameAccountId(username) : null;
+  const conds = [];
+  if (numericId) {
+    conds.push(eq(payments.recipientAccountId, numericId), eq(payments.boundTelegramUserId, numericId));
+  }
+  if (pseudo) {
+    conds.push(and(eq(payments.recipientAccountId, pseudo), isNull(payments.boundTelegramUserId)));
+  }
+  return conds.length > 0 ? or(...conds) : sql`false`;
 }
 
 /** A claim-wizard network scope: "t" = Arc Testnet, "m" = Base Mainnet. Absent = auto. */
@@ -678,15 +698,28 @@ export async function handleTelegramWebhookUpdate(rt: TelegramBotRuntime, update
         await send(rt.botToken, sendMessageBody(chatId, "You can't pay a bot.", { replyTo: messageId }));
         return;
       }
-      const replyUserId = telegramNumericUserId(replyFrom.id);
+      // The permanent numeric ID is the recipient, never the mutable @username: a username that
+      // later changes hands must not drag the payment to its new holder. Service accounts - the
+      // Telegram system account 777000 and the anonymous-admin / channel-post bot 1087968824 -
+      // own nothing, so a reply to one carries no recipient at all and the command shows usage.
+      const SERVICE_ACCOUNT_IDS = new Set(["777000", "1087968824"]);
+      const rawReplyUserId = telegramNumericUserId(replyFrom.id);
+      const replyUserId = rawReplyUserId && !SERVICE_ACCOUNT_IDS.has(rawReplyUserId) ? rawReplyUserId : null;
       if (replyUserId && groupUserId && replyUserId === groupUserId) {
         await send(rt.botToken, sendMessageBody(chatId, "You can't pay yourself.", { replyTo: messageId }));
         return;
       }
       const replyUsername = typeof replyFrom.username === "string" ? normalizeTelegramUsername(replyFrom.username) : null;
-      const recipient = replyUsername ?? replyUserId;
-      sendArgs = recipient
-        ? { ok: true, prefill: { kind: "telegram", recipient, ...(amountOnly ? { amount: amountOnly } : {}) } }
+      sendArgs = replyUserId
+        ? {
+            ok: true,
+            prefill: {
+              kind: "telegram",
+              recipient: replyUserId,
+              ...(replyUsername ? { display: `@${replyUsername}` } : {}),
+              ...(amountOnly ? { amount: amountOnly } : {}),
+            },
+          }
         : { ok: false };
     }
 
@@ -1022,7 +1055,7 @@ async function handlePrivateCommand(
           eq(payments.recipientPlatform, "telegram"),
           or(
             eq(payments.senderUserId, linked.userId),
-            inArray(payments.recipientAccountId, telegramClaimAccountIds(message.from)),
+            telegramClaimantWhere(message.from),
           ),
         ),
       )
@@ -1307,8 +1340,7 @@ async function findDmClaimablePayment(
   from: { id?: unknown; username?: unknown } | undefined,
   where: { code?: string; id?: string },
 ) {
-  const ids = telegramClaimAccountIds(from);
-  const numericId = telegramNumericUserId(from?.id);
+  const ownership = telegramClaimantWhere(from);
   const [row] = await rt.db
     .select()
     .from(payments)
@@ -1317,7 +1349,7 @@ async function findDmClaimablePayment(
         where.code ? eq(payments.claimCode, where.code) : eq(payments.id, where.id!),
         eq(payments.route, "escrow"),
         eq(payments.status, "held"),
-        or(inArray(payments.recipientAccountId, ids), ...(numericId ? [eq(payments.boundTelegramUserId, numericId)] : [])),
+        ownership,
       ),
     )
     .limit(1);

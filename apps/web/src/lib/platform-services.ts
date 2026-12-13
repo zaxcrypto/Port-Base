@@ -4,6 +4,7 @@ import { authEnv } from "./auth";
 import { discordAppEnv, discordBotToken, discordOAuthProvider } from "./discord";
 import { googleOAuthEnv, googleOAuthProvider, lookupGoogleAccount } from "./google";
 import {
+  consumeTelegramWidgetProof,
   isPayableTelegramUserId,
   normalizeTelegramUsername,
   TELEGRAM_USER_ID_PATTERN,
@@ -108,7 +109,11 @@ export function oauthProvider(platform: Platform): OAuthProvider | null {
         : null;
       // Use standard Login Widget HMAC-SHA256 auth whenever TELEGRAM_CLIENT_SECRET isn't a distinct OIDC secret.
       if (!loginEnv || loginEnv.TELEGRAM_CLIENT_SECRET === botToken) {
-        return telegramWidgetOAuthProvider({ botToken, site: authEnv().BETTER_AUTH_URL });
+        return telegramWidgetOAuthProvider({
+          botToken,
+          site: authEnv().BETTER_AUTH_URL,
+          consumeProof: (digest, expiresAt) => consumeTelegramWidgetProof(db(), { digest, expiresAt }),
+        });
       }
       return telegramOAuthProvider({ env: loginEnv, redirectUri: callbackUrl("telegram") });
     }

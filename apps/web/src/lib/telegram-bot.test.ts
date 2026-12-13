@@ -183,10 +183,15 @@ describe("Telegram bot command & guardrail helpers", () => {
   it("builds standard Telegram Login Widget URLs with origin and verifies HMAC-SHA256 tgAuthResult", async () => {
     const botToken = "9160761359:AAH-fake_token_for_tests_only_0123456789";
     const now = new Date("2026-11-23T06:00:00.000Z");
+    const consumed: string[] = [];
     const provider = telegramWidgetOAuthProvider({
       botToken,
       site: "https://million-d.vercel.app",
       now: () => now,
+      consumeProof: async (digest) => {
+        consumed.push(digest);
+        return true;
+      },
     });
 
     const authUrl = new URL(provider.authorizeUrl({ state: "link:abc123", challenge: "unused" }));
@@ -213,6 +218,7 @@ describe("Telegram bot command & guardrail helpers", () => {
     expect(verifyTelegramWidgetAuth(tgAuthResult, { botToken, now })).toEqual({
       id: "847291034",
       username: "zax_crypto",
+      authDate: fields.auth_date,
     });
 
     // Tampered hash fails closed
@@ -222,6 +228,46 @@ describe("Telegram bot command & guardrail helpers", () => {
     // Stale auth_date (> 10 minutes old) fails closed
     const staleDate = new Date(now.getTime() + 15 * 60 * 1000);
     expect(() => verifyTelegramWidgetAuth(tgAuthResult, { botToken, now: staleDate })).toThrow(/expired/);
+  });
+
+  it("burns the widget proof during exchange and rejects its replay, even inside the validity window", async () => {
+    const botToken = "9160761359:AAH-fake_token_for_tests_only_0123456789";
+    const now = new Date("2026-11-23T06:00:00.000Z");
+    const burned = new Set<string>();
+    const provider = telegramWidgetOAuthProvider({
+      botToken,
+      site: "https://million-d.vercel.app",
+      now: () => now,
+      consumeProof: async (digest, expiresAt) => {
+        // The row must die with the proof itself: auth_date + 10 minutes, nothing longer.
+        expect(expiresAt.getTime()).toBe((Math.floor(now.getTime() / 1000) - 30 + 600) * 1000);
+        if (burned.has(digest)) return false;
+        burned.add(digest);
+        return true;
+      },
+    });
+
+    const fields = {
+      auth_date: Math.floor(now.getTime() / 1000) - 30,
+      first_name: "Zax",
+      id: 847291034,
+      username: "zax_crypto",
+    };
+    const dataCheck = Object.keys(fields)
+      .sort()
+      .map((k) => `${k}=${fields[k as keyof typeof fields]}`)
+      .join("\n");
+    const secret = createHash("sha256").update(botToken).digest();
+    const hash = createHmac("sha256", secret).update(dataCheck).digest("hex");
+    const tgAuthResult = Buffer.from(JSON.stringify({ ...fields, hash })).toString("base64");
+
+    // First presentation succeeds and burns the proof.
+    const identity = await provider.exchange({ code: tgAuthResult, verifier: "unused" });
+    expect(identity.id).toBe("847291034");
+    expect(burned.size).toBe(1);
+
+    // The exact same payload can never prove anything again, even one second later.
+    await expect(provider.exchange({ code: tgAuthResult, verifier: "unused" })).rejects.toThrow(/already used/);
   });
 });
 
@@ -497,7 +543,7 @@ describe("Telegram @username sends, #codes and protected claims", () => {
     expect(sent[0]?.reply_markup?.inline_keyboard?.[0]?.[0]?.url).toBe("https://t.me/Usefazer_Bot?startapp=send");
   });
 
-  it("group /pay replies use the replied-to username, while bare /send replies prefill only the recipient", async () => {
+  it("group /pay replies bind the permanent numeric ID while the username survives as a display hint only", async () => {
     const { rt, sent } = mkRt();
     const replyToAlice = {
       reply_to_message: {
@@ -510,14 +556,34 @@ describe("Telegram @username sends, #codes and protected claims", () => {
 
     expect(createPaymentMock).not.toHaveBeenCalled();
     expect(sent).toHaveLength(2);
+    // The prompt still reads naturally, but the link itself binds the immutable numeric ID:
+    // a recycled @alice can never drag the payment to its new holder.
     expect(sent[0]?.text).toContain("Send 5 USDC to @alice securely inside Fazer.");
     expect(sent[0]?.reply_markup?.inline_keyboard?.[0]?.[0]?.url).toBe(
-      "https://t.me/Usefazer_Bot?startapp=send-tg-alice-5",
+      "https://t.me/Usefazer_Bot?startapp=send-tg-847291034-5",
     );
     expect(sent[1]?.text).toContain("Send USDC to @alice securely inside Fazer.");
     expect(sent[1]?.reply_markup?.inline_keyboard?.[0]?.[0]?.url).toBe(
-      "https://t.me/Usefazer_Bot?startapp=send-tg-alice",
+      "https://t.me/Usefazer_Bot?startapp=send-tg-847291034",
     );
+  });
+
+  it("group /pay replies to Telegram service accounts carry no recipient and show usage", async () => {
+    const { rt, sent } = mkRt();
+    for (const serviceId of [777000, 1087968824]) {
+      await handleTelegramWebhookUpdate(rt as never, groupMsg(4141 + serviceId % 100, "/pay 5", {
+        reply_to_message: {
+          message_id: 81,
+          from: { id: serviceId, first_name: "Service", is_bot: false },
+        },
+      }));
+    }
+
+    expect(createPaymentMock).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(2);
+    for (const msg of sent) {
+      expect(msg?.text).toBe("Use /send @username 10 or /send 10 @username. Nothing is sent from chat.");
+    }
   });
 
   it("group /pay replies fall back to the replied-to numeric Telegram user ID", async () => {
