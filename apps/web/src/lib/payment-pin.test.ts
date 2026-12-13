@@ -120,7 +120,7 @@ describe("Bridge verification unified on the Smart-Default sheet", () => {
     expect(ctx).toContain("if (!isInternalBridge && !onAnotherSite)");
     const sendWizard = readFileSync(resolve(process.cwd(), "src/app/(app)/send/send-wizard.tsx"), "utf8");
     expect(sendWizard).toContain("runWithTier2Verification");
-    expect(sendWizard).toContain('requestMfaStepUp("send", "Confirm Transfer")');
+    expect(sendWizard).toContain('requestMfaStepUp("send", "Confirm Transfer", stepUpOpts)');
     expect(sendWizard).toContain("OutboundCooldownBanner");
     const bridgeView = readFileSync(resolve(process.cwd(), "src/components/cctp-bridge-view.tsx"), "utf8");
     expect(bridgeView).toContain("isExternalWallet ? <OutboundCooldownBanner /> : null");

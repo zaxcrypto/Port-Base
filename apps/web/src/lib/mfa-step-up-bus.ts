@@ -7,6 +7,13 @@ export const MFA_STEP_UP_HEADER = "x-fazer-step-up-token";
 export interface MfaStepUpRequest {
   actionScope: MfaActionScope;
   title?: string;
+  /**
+   * Framed direct sends on another site may only ever step up with a passkey: a PIN or password
+   * typed inside a hostile outer frame can be overlayed or keylogged, while the passkey ceremony
+   * is browser chrome the page cannot touch. Users without a passkey are hard-blocked with the
+   * top-level Continue on Fazer escape instead of being offered a weaker factor.
+   */
+  passkeyOnly?: boolean;
   resolve: (token: string | null) => void;
 }
 
@@ -71,10 +78,14 @@ export function getMfaStepUpView(): MfaStepUpViewState {
  * Opens the global FAZER_WIZARD Step-Up 2FA modal and resolves with a single-use 60-second
  * `stepUpToken`, or `null` if the user cancels.
  */
-export function requestMfaStepUp(actionScope: MfaActionScope, title?: string): Promise<string | null> {
+export function requestMfaStepUp(
+  actionScope: MfaActionScope,
+  title?: string,
+  opts?: { passkeyOnly?: boolean },
+): Promise<string | null> {
   if (listeners.size === 0) return Promise.resolve(null);
   return new Promise<string | null>((resolve) => {
-    const req: MfaStepUpRequest = { actionScope, title, resolve };
+    const req: MfaStepUpRequest = { actionScope, title, ...(opts?.passkeyOnly ? { passkeyOnly: true } : {}), resolve };
     for (const listener of listeners) {
       listener(req);
       break;
@@ -98,6 +109,7 @@ export async function fetchWithMfaStepUp(
   init: RequestInit,
   actionScope: MfaActionScope,
   title?: string,
+  opts?: { passkeyOnly?: boolean },
 ): Promise<Response> {
   const res = await fetch(input, init);
   if (res.status !== 403) return res;
@@ -110,7 +122,7 @@ export async function fetchWithMfaStepUp(
   }
   if (body?.error?.code !== "STEP_UP_2FA_REQUIRED") return res;
 
-  const token = await requestMfaStepUp(actionScope, title);
+  const token = await requestMfaStepUp(actionScope, title, opts);
   if (!token) return res;
 
   return fetch(input, withStepUpHeader(init, token));
