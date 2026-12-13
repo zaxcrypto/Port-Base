@@ -495,8 +495,7 @@ function zoneAStyle(theme: WidgetTheme): string {
 .mark { display: grid; place-items: center; width: 18px; height: 18px; color: #4d4dff; flex: 0 0 auto; margin-left: 5px; order: 1; }
 .mark svg { width: 12px; height: 12px; }
 .muted-pill {
-  display: inline-flex; align-items: center; gap: 8px; max-width: 340px; border-radius: 9999px;
-  border: 1px solid ${theme.border}; background: ${theme.card}; padding: 5px 12px; ${SHARED_FONT}
+  display: inline-flex; align-items: center; gap: 6px; max-width: 340px; padding: 2px 0; ${SHARED_FONT}
 }
 .muted-text { font-size: 12.5px; font-weight: 500; color: ${theme.muted}; white-space: nowrap; }
 @media print { :host { display: none; } }
