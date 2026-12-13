@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Fazer",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Pay anyone on X, Farcaster or GitHub in USDC from their profile and open your wallet in one click. Base Mainnet and Arc Testnet.",
   "icons": {
     "16": "icons/icon-16.png",
