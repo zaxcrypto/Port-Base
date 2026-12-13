@@ -626,7 +626,16 @@ export async function payThroughEscrow(p: {
     const { txHash } = await sendCdpSponsoredCalls({ userId, calls, ...(gasRoute ? { gasRoute } : {}) });
     return txHash;
   }
-  const { computeEscrowPayIntentNonce, isIntentBoundEip3009Enabled } = await import("./usdc-auth");
+  const { assertEscrowIntentBinding, computeEscrowPayIntentNonce } = await import("./usdc-auth");
+  // Fail closed unless the escrow is the intent-binding deployment; a bare-salt signature is never written.
+  await assertEscrowIntentBinding({
+    escrow,
+    kind: "pay",
+    homeChainId: chainForMode(mode).id,
+    homeChainLabel: chainForMode(mode).name,
+    client: publicClientForViemChain(chainForMode(mode), undefined, mode) as never,
+    networkMode: mode,
+  });
   const auth = await signArcEscrowAuthorization({
     userWalletId: p.walletId,
     escrow,
@@ -634,18 +643,16 @@ export async function payThroughEscrow(p: {
     transferIdempotencyKey: p.idempotencyKeys.transfer,
     networkMode: mode,
     bindNonce: (from, salt) =>
-      isIntentBoundEip3009Enabled()
-        ? computeEscrowPayIntentNonce({
-            escrow,
-            chainId: BigInt(chainForMode(mode).id),
-            from,
-            token: usdc,
-            to: p.to,
-            total: p.totalUnits,
-            fee: p.feeUnits,
-            salt,
-          })
-        : salt,
+      computeEscrowPayIntentNonce({
+        escrow,
+        chainId: BigInt(chainForMode(mode).id),
+        from,
+        token: usdc,
+        to: p.to,
+        total: p.totalUnits,
+        fee: p.feeUnits,
+        salt,
+      }),
   });
   const res = await circleClient(mode).createContractExecutionTransaction({
     walletId: relayerWalletIdForMode(mode),
@@ -702,7 +709,15 @@ export async function depositToEscrow(p: {
     const { txHash } = await sendCdpSponsoredCalls({ userId, calls, ...(gasRoute ? { gasRoute } : {}) });
     return txHash;
   }
-  const { computeEscrowDepositIntentNonce, isIntentBoundEip3009Enabled } = await import("./usdc-auth");
+  const { assertEscrowIntentBinding, computeEscrowDepositIntentNonce } = await import("./usdc-auth");
+  await assertEscrowIntentBinding({
+    escrow: p.escrow,
+    kind: "deposit",
+    homeChainId: chainForMode(mode).id,
+    homeChainLabel: chainForMode(mode).name,
+    client: publicClientForViemChain(chainForMode(mode), undefined, mode) as never,
+    networkMode: mode,
+  });
   const auth = await signArcEscrowAuthorization({
     userWalletId: p.walletId,
     escrow: p.escrow,
@@ -710,19 +725,17 @@ export async function depositToEscrow(p: {
     transferIdempotencyKey: p.idempotencyKeys.transfer,
     networkMode: mode,
     bindNonce: (from, salt) =>
-      isIntentBoundEip3009Enabled()
-        ? computeEscrowDepositIntentNonce({
-            escrow: p.escrow,
-            chainId: BigInt(chainForMode(mode).id),
-            from,
-            token: usdc,
-            total: p.totalUnits,
-            fee: p.feeUnits,
-            recipient: p.recipient,
-            refundDelay: p.refundDelay,
-            salt,
-          })
-        : salt,
+      computeEscrowDepositIntentNonce({
+        escrow: p.escrow,
+        chainId: BigInt(chainForMode(mode).id),
+        from,
+        token: usdc,
+        total: p.totalUnits,
+        fee: p.feeUnits,
+        recipient: p.recipient,
+        refundDelay: p.refundDelay,
+        salt,
+      }),
   });
   const res = await circleClient(mode).createContractExecutionTransaction({
     walletId: relayerWalletIdForMode(mode),
