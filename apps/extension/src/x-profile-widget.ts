@@ -497,7 +497,7 @@ function zoneAStyle(theme: WidgetTheme): string {
 .muted-pill {
   display: inline-flex; align-items: center; gap: 6px; max-width: 340px; padding: 2px 0; ${SHARED_FONT}
 }
-.muted-text { font-size: 12.5px; font-weight: 500; color: ${theme.muted}; white-space: nowrap; }
+.muted-text { font-size: 15px; font-weight: 400; line-height: 20px; color: ${theme.muted}; white-space: nowrap; }
 @media print { :host { display: none; } }
 `;
 }
