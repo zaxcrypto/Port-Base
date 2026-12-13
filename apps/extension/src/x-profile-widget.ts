@@ -391,8 +391,8 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 }
 .head { position: relative; display: flex; align-items: center; gap: 5px; padding: 12px 16px 4px; }
 .brand-plain { font-size: 13px; font-weight: 400; color: ${theme.muted}; line-height: 18px; letter-spacing: 0.01em; }
-.brand-mark { display: grid; place-items: center; width: 17px; height: 17px; flex: 0 0 auto; }
-.brand-mark img { width: 17px; height: 17px; display: block; }
+.brand-mark { display: grid; place-items: center; width: 21px; height: 21px; flex: 0 0 auto; }
+.brand-mark img { width: 21px; height: 21px; display: block; }
 .brand-name { font-size: 13px; font-weight: 700; color: ${headColor}; line-height: 18px; letter-spacing: 0.01em; }
 .badge {
   position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
