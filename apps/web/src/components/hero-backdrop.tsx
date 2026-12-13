@@ -1,16 +1,24 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { motion, useScroll, useTransform } from "motion/react";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 
 /**
  * Clean architectural Base Blue dot-matrix backdrop for the hero: crisp neutral canvas up top,
  * a subtle pointer-reactive Base Blue dot field, and a soft Base Blue horizon mist along the
- * bottom of the hero stage. Zero heavy corner blobs or concentric rings.
+ * bottom edge of the first viewport. Zero heavy corner blobs or concentric rings. The backdrop
+ * is exactly one viewport tall on any screen and fades away within the first stretch of
+ * scrolling, so the blue treatment never lingers half-scrolled behind the sections below.
  */
 export function HeroBackdrop() {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
+
+  // Opacity-only scroll fade (no movement, so it stays on for reduced motion): fully dissolved
+  // after roughly a quarter of a viewport of scrolling.
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end start"] });
+  const opacity = useTransform(scrollYProgress, [0, 0.25], [1, 0]);
 
   useEffect(() => {
     const backdrop = ref.current;
@@ -46,7 +54,7 @@ export function HeroBackdrop() {
   }, [reduce]);
 
   return (
-    <div ref={ref} aria-hidden="true" className="group/backdrop pointer-events-none absolute inset-x-0 top-0 -z-10 h-[38rem] overflow-hidden sm:h-[42rem]">
+    <motion.div ref={ref} aria-hidden="true" style={{ opacity }} className="group/backdrop pointer-events-none absolute inset-x-0 top-0 -z-10 h-svh overflow-hidden">
       {/* Architectural dot matrix across the hero stage, softly masked around the center copy */}
       <div
         className="absolute inset-0 bg-[radial-gradient(circle,rgba(0,82,255,0.22)_1px,transparent_1.35px)] bg-[length:20px_20px] opacity-65 dark:bg-[radial-gradient(circle,rgba(96,165,250,0.22)_1px,transparent_1.35px)] dark:opacity-50"
@@ -65,9 +73,9 @@ export function HeroBackdrop() {
         }}
       />
 
-      {/* Clean luminous Base Blue horizon glow along the bottom edge of the hero stage */}
+      {/* Clean luminous Base Blue horizon glow along the bottom edge of the first viewport */}
       <div className="absolute inset-x-0 bottom-0 h-56 bg-[radial-gradient(75%_90%_at_50%_100%,rgba(0,82,255,0.16)_0%,rgba(0,82,255,0.06)_46%,transparent_78%)] dark:bg-[radial-gradient(75%_90%_at_50%_100%,rgba(0,82,255,0.28)_0%,rgba(0,82,255,0.1)_48%,transparent_78%)]" />
       <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-border to-transparent" />
-    </div>
+    </motion.div>
   );
 }
