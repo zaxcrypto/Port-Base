@@ -531,7 +531,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     mark.append(fazerMark(16));
     const title = document.createElement("span");
     title.className = "acc-title";
-    title.textContent = "On Fazer";
+    title.textContent = "Fazer Verified";
     const chips = document.createElement("span");
     chips.className = "acc-chips";
     for (const row of rows) {
