@@ -44,10 +44,31 @@ export async function GET(request: Request) {
       return apiError(400, "BAD_REQUEST", "Amount must be greater than zero");
     }
 
+    // Solana quotes price the recipient ATA rent honestly: the default mint target is the
+    // user's own Solana wallet, so resolve it and let the estimate measure whether its USDC
+    // token account exists yet. Mint-time re-quotes against the actual recipient either way.
+    let solanaRecipient: string | null = null;
+    if (cctpChainsForMode(networkMode)[parsed.data.dest]?.isSolana) {
+      const { ensureWallet } = await import("@/lib/wallets");
+      const { circleWalletProvider, ensureCircleChainWallet } = await import("@/lib/circle");
+      const { circleBlockchainForCctp } = await import("@/lib/cctp");
+      const wallet = await ensureWallet(db(), user.id, circleWalletProvider, { networkMode }).catch(() => null);
+      if (wallet) {
+        const solWallet = await ensureCircleChainWallet(
+          user.id,
+          wallet.address as `0x${string}`,
+          circleBlockchainForCctp("solana", networkMode),
+          networkMode,
+        ).catch(() => null);
+        solanaRecipient = solWallet?.address ?? null;
+      }
+    }
+
     const quote = await getGatewayQuote({
       destChain: parsed.data.dest,
       amountUnits,
       networkMode,
+      recipientAddress: solanaRecipient,
     });
 
     return Response.json(quote);

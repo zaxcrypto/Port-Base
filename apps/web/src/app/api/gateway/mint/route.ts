@@ -168,6 +168,19 @@ export async function POST(request: Request) {
     if (amountUnits <= 0n) {
       return apiError(400, "BAD_REQUEST", "Amount must be greater than zero");
     }
+    // A Solana mint below the floor can never cover its own destination costs - relayer fee,
+    // used-nonce rent, and potentially the recipient ATA rent the relayer pays up front. The
+    // floor is an economic one, so testnet stays loose enough for QA.
+    if (dstCfg.isSolana) {
+      const solanaMinimum = networkMode === "testnet" ? 1_000n : 1_000_000n;
+      if (amountUnits < solanaMinimum) {
+        return apiError(
+          400,
+          "BAD_REQUEST",
+          `Solana mints start at $${Number(solanaMinimum) / 1e6} - smaller amounts cannot cover destination gas and rent.`,
+        );
+      }
+    }
 
     const rateLimitedUser = await limitRequest(`gw-mint:${user.id}`, 20);
     if (rateLimitedUser) return rateLimitedUser;
@@ -277,7 +290,12 @@ export async function POST(request: Request) {
 
     // 2. Compute Fazer fee quote (Arc = 0% + free up to 50/day; other chains = 0.05% + dest gas in USDC)
     let reservedArcDay: string | null = null;
-    const quote = await getGatewayQuote({ destChain, amountUnits, networkMode });
+    const quote = await getGatewayQuote({
+      destChain,
+      amountUnits,
+      networkMode,
+      recipientAddress: dstCfg.isSolana ? recipient : null,
+    });
     let receiveUnits = BigInt(quote.receiveUnits);
     let gasFeeUnits = BigInt(quote.gasFeeUnits);
     const platformFeeUnits = BigInt(quote.platformFeeUnits);

@@ -356,6 +356,12 @@ export async function getGatewayQuote(params: {
   destChain: CctpChainId;
   amountUnits: bigint;
   networkMode?: NetworkMode;
+  /**
+   * The mint recipient on Solana destinations. The relayer creates the recipient's USDC ATA
+   * when it does not exist yet - real rent the quote must recover - so without this the
+   * estimate cannot know whether rent applies and first-time recipients get subsidized.
+   */
+  recipientAddress?: string | null;
 }): Promise<GatewayQuoteResult> {
   const { destChain, amountUnits } = params;
   const mode = parseNetworkMode(params.networkMode);
@@ -391,6 +397,7 @@ export async function getGatewayQuote(params: {
     if (chains[destChain].isSolana) {
       const solGas = await estimateSolanaActionGas({
         kind: "bridge_mint",
+        recipientAddress: params.recipientAddress ?? null,
         bufferPct: snapshot.settings.gasBufferPct,
         networkMode: mode,
       });
