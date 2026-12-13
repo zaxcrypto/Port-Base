@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import {
-  isTier2PaymentScope,
+  isStepUpMethodAllowedForScope,
   MFA_ACTION_SCOPES,
   markSessionMfaVerified,
   mfaVerifyErrorResponse,
@@ -42,11 +42,11 @@ export async function POST(request: Request) {
       if (!parsed.data.actionScope) {
         return apiError(400, "BAD_REQUEST", "actionScope is required for step-up verification.");
       }
-      if (isTier2PaymentScope(parsed.data.actionScope)) {
+      if (!isStepUpMethodAllowedForScope(parsed.data.actionScope, "totp")) {
         return apiError(
           403,
           "FORBIDDEN",
-          "Google Authenticator cannot be used to approve outbound transfers. Use your Passkey or 6-digit Payment PIN.",
+          "Google Authenticator cannot approve this action on its own. Use your Passkey, 6-digit Payment PIN, or password.",
         );
       }
     }

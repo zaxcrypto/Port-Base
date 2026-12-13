@@ -71,7 +71,7 @@ describe("Phase 5 Telegram Mini App completion hardening", () => {
     const route = src("src/app/api/auth/tma/complete/route.ts");
     expect(route).toContain('import { clientIp, limitRequest } from "@/lib/rate-limit"');
     expect(route).toContain("tma-complete-ip:${clientIp(request.headers)}");
-    expect(route.indexOf("tma-complete-ip")).toBeLessThan(route.indexOf("const user = await currentUser()"));
+    expect(route.indexOf("tma-complete-ip")).toBeLessThan(route.indexOf("await getRequestSession()"));
     expect(route.indexOf("tma-complete-ip")).toBeLessThan(route.indexOf("await bindHandoff"));
   });
 });

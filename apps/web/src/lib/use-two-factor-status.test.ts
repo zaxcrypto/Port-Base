@@ -69,20 +69,15 @@ describe("resolveEnrolledMfaMethods + initialMfaMethodView (smart-default 2FA UX
     expect(initialMfaMethodView(list)).toBe("empty");
   });
 
-  it("excludes Google Authenticator (TOTP) from Tier 2 outbound scopes while preserving it for Tier 3 account security", async () => {
+  it("excludes Google Authenticator (TOTP) from every step-up scope: login-only factor, never a step-up credential", async () => {
     const { resolveStepUpMethodsForScope } = await import("./use-two-factor-status");
     const allEnrolled = { passkey: true, totp: true, pin: true, password: false };
 
-    // Tier 2 outbound payments: Passkey -> 6-Digit PIN ONLY (no Google Authenticator)
-    for (const scope of ["send", "bridge", "gateway"]) {
+    // Tier 2 outbound payments AND Tier 3 security-posture scopes alike: a synchronized-secret
+    // factor alone must never mint payment approvals or rewrite the account's own protections.
+    for (const scope of ["send", "bridge", "gateway", "settings", "security", "2fa_manage"]) {
       expect(resolveStepUpMethodsForScope(allEnrolled, true, scope)).toEqual(["passkey", "pin"]);
       expect(resolveStepUpMethodsForScope(allEnrolled, false, scope)).toEqual(["pin"]);
-    }
-
-    // Tier 3 account security: Google Authenticator stays available
-    for (const scope of ["settings", "security", "2fa_manage"]) {
-      expect(resolveStepUpMethodsForScope(allEnrolled, true, scope)).toEqual(["passkey", "totp", "pin"]);
-      expect(resolveStepUpMethodsForScope(allEnrolled, false, scope)).toEqual(["totp", "pin"]);
     }
   });
 });

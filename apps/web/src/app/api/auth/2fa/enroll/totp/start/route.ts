@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { renderSVG } from "uqr";
 import { db } from "@/db/client";
+import { isPinResetEnrollmentRestricted } from "@/lib/approval-password";
 import { apiError, guarded } from "@/lib/http";
 import { buildTotpUri, generateTotpSecret, isTwoFactorEnabled, savePendingTotpSecret } from "@/lib/mfa";
 import { getOwnProfile } from "@/lib/profiles";
@@ -23,6 +24,14 @@ export async function POST() {
 
     if (await isTwoFactorEnabled(db(), user.id)) {
       return apiError(409, "CONFLICT", "Two-factor authentication is already enabled.");
+    }
+
+    if (await isPinResetEnrollmentRestricted(db(), user.id)) {
+      return apiError(
+        403,
+        "FORBIDDEN",
+        "Two-factor setup is paused for 24 hours after an email-code PIN reset. This protects your account if someone else requested the reset.",
+      );
     }
 
     const profile = await getOwnProfile(db(), user.id);

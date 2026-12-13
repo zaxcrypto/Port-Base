@@ -76,12 +76,20 @@ export function isTier2PaymentScope(scope: MfaActionScope): boolean {
 /** How a step-up challenge was answered; recorded on each minted token. */
 export type MfaStepUpMethod = "passkey" | "totp" | "pin" | "password";
 
-/** Returns false when Google Authenticator (TOTP) is attempted on a Tier 2 outbound payment scope. */
+/** Scopes where a step-up changes the account's own security posture rather than moving funds. */
+const SECURITY_POSTURE_SCOPES: ReadonlySet<MfaActionScope> = new Set(["security", "2fa_manage", "settings"]);
+
+/**
+ * Returns false when Google Authenticator (TOTP) is attempted on a Tier 2 outbound payment scope or
+ * a security-posture scope. TOTP is a single synchronized-secret factor: on its own it must never
+ * mint payment approvals, add or remove passkeys, change the 2FA security password, or loosen spend
+ * limits - those demand possession proof (passkey, Payment PIN or security/approval password).
+ */
 export function isStepUpMethodAllowedForScope(
   scope: MfaActionScope,
   method: MfaStepUpMethod,
 ): boolean {
-  if (isTier2PaymentScope(scope) && method === "totp") return false;
+  if ((isTier2PaymentScope(scope) || SECURITY_POSTURE_SCOPES.has(scope)) && method === "totp") return false;
   return true;
 }
 
@@ -479,7 +487,7 @@ export async function completeTwoFactorEnrollment(
   },
 ): Promise<
   | { ok: true; recoveryCodes: string[] }
-  | { ok: false; reason: "totp_not_verified" | "second_method_required" | "weak_password"; message: string }
+  | { ok: false; reason: "already_enabled" | "totp_not_verified" | "second_method_required" | "weak_password"; message: string }
 > {
   const now = p.now ?? new Date();
   const [mfa] = await database
@@ -487,6 +495,12 @@ export async function completeTwoFactorEnrollment(
     .from(userMfaSettings)
     .where(eq(userMfaSettings.userId, p.userId))
     .limit(1);
+  // Enrollment is a one-way door: re-completing it on an active account used to silently rewrite
+  // the security password and regenerate (invalidating) the recovery codes. Once enabled, the only
+  // path back is an explicit disable, which already invalidates every other session.
+  if (mfa?.enabled) {
+    return { ok: false, reason: "already_enabled", message: "Two-factor authentication is already enabled. Disable it first to set it up again." };
+  }
   if (!mfa?.totpSecretEnc || !mfa.totpVerifiedAt) {
     return { ok: false, reason: "totp_not_verified", message: "Verify your authenticator app first" };
   }
@@ -883,7 +897,7 @@ export async function verifyTwoFactorStepUp(
       response: apiError(
         403,
         "FORBIDDEN",
-        "Google Authenticator cannot be used to approve outbound transfers. Use your Passkey or 6-digit Payment PIN.",
+        "Google Authenticator cannot approve this action on its own. Use your Passkey, 6-digit Payment PIN, or password.",
       ),
     };
   }

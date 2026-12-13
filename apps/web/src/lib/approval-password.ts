@@ -211,7 +211,15 @@ export async function createPinResetOtp(db: Database, userId: string, now: Date 
   return code;
 }
 
-/** Verifies and consumes a 6-digit Reset-PIN OTP. Single-use; expires after 10 minutes. */
+/** Wrong guesses a Reset-PIN OTP survives before it is destroyed: matches the sign-in OTP and MFA budgets. */
+export const PIN_RESET_OTP_MAX_GUESSES = 5;
+
+/**
+ * Verifies and consumes a 6-digit Reset-PIN OTP. Single-use; expires after 10 minutes.
+ * Wrong guesses are counted inside the same row lock: the fifth one destroys the code outright,
+ * so the ten-minute window can never be brute-forced through the route's rate limit, and the
+ * owner simply requests a fresh code.
+ */
 export async function verifyAndConsumePinResetOtp(
   db: Database,
   p: { userId: string; code: string; now?: Date },
@@ -229,16 +237,62 @@ export async function verifyAndConsumePinResetOtp(
       .limit(1)
       .for("update");
     if (!row) return false;
-    const [salt, expectedHex] = row.value.split(":");
+    const [salt, expectedHex, failuresRaw] = row.value.split(":");
     if (!salt || !expectedHex) return false;
     const computed = Buffer.from(hashResetOtp(clean, salt), "hex");
     const expected = Buffer.from(expectedHex, "hex");
     if (computed.length !== expected.length || !timingSafeEqual(computed, expected)) {
+      const failures = Number.parseInt(failuresRaw ?? "0", 10) || 0;
+      if (failures + 1 >= PIN_RESET_OTP_MAX_GUESSES) {
+        // The code is dead: guessing it further is impossible even inside its own validity window.
+        await tx.delete(verifications).where(eq(verifications.id, row.id));
+      } else {
+        await tx
+          .update(verifications)
+          .set({ value: `${salt}:${expectedHex}:${failures + 1}`, updatedAt: now })
+          .where(eq(verifications.id, row.id));
+      }
       return false;
     }
     const deleted = await tx.delete(verifications).where(eq(verifications.id, row.id)).returning({ id: verifications.id });
     return deleted.length > 0;
   });
+}
+
+function pinResetRestrictIdentifier(userId: string): string {
+  return `pin-reset-restrict:${userId}`;
+}
+
+/**
+ * Marks that this user's Payment PIN was just reset by emailed code (never by passkey): for the
+ * reset's 24h outbound cooldown window, credential-enrolling changes - adding or removing passkeys,
+ * enrolling 2FA, setting up or re-linking 2SV - stay closed, so an inbox-only intruder cannot turn
+ * a freshly reset PIN into a permanent account lockout before the owner's alert email lands.
+ */
+export async function markPinResetEnrollmentRestriction(db: Database, userId: string, now: Date = new Date()): Promise<void> {
+  const identifier = pinResetRestrictIdentifier(userId);
+  const expiresAt = new Date(now.getTime() + PIN_RESET_COOLDOWN_MS);
+  await db.transaction(async (tx) => {
+    await tx.delete(verifications).where(eq(verifications.identifier, identifier));
+    await tx.insert(verifications).values({
+      id: randomBytes(16).toString("hex"),
+      identifier,
+      value: "1",
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+}
+
+/** Whether the email-code PIN-reset credential-enrollment restriction is still active for this user. */
+export async function isPinResetEnrollmentRestricted(db: Database, userId: string, now: Date = new Date()): Promise<boolean> {
+  const [row] = await db
+    .select({ id: verifications.id })
+    .from(verifications)
+    .where(and(eq(verifications.identifier, pinResetRestrictIdentifier(userId)), gt(verifications.expiresAt, now)))
+    .limit(1);
+  return Boolean(row);
 }
 
 export type ResetStart = { ok: true; resetAfter: Date } | { ok: false; reason: "password_not_set" | "fresh_sign_in_required" };

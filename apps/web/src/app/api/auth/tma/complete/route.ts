@@ -3,10 +3,19 @@ import { db } from "@/db/client";
 import { authEnv } from "@/lib/auth";
 import { guarded } from "@/lib/http";
 import { log } from "@/lib/log";
-import { currentUser } from "@/lib/session";
+import { getRequestSession } from "@/lib/session";
 import { telegramBotUsername } from "@/lib/telegram";
 import { bindHandoff, TMA_HANDOFF_TOKEN_PATTERN } from "@/lib/tma-handoffs";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
+
+/**
+ * How fresh the browser session completing a handoff must be. The handoff exists to carry a Google
+ * sign-in that JUST happened (the OAuth callback mints a brand-new session row seconds before this
+ * runs), so anything older can only be direct navigation with a stale or Telegram-only session -
+ * which must never let the exchanged Mini App session inherit fresh-Google privileges like the
+ * approval-password reset.
+ */
+const TMA_COMPLETE_FRESH_SIGN_IN_MS = 15 * 60 * 1000;
 
 /**
  * The Mini App Google handoff's landing in the system browser, where Better Auth sent the person
@@ -33,8 +42,17 @@ export async function GET(request: NextRequest) {
       return failed;
     }
 
-    const user = await currentUser();
-    if (!user) return failed;
+    const session = await getRequestSession();
+    if (!session) return failed;
+    const pending =
+      (session.session as { mfaVerified?: boolean }).mfaVerified === false ||
+      (session.session as { twoStepVerified?: boolean }).twoStepVerified === false;
+    if (pending) return failed;
+    // A Telegram-minted session never proves a Google sign-in at all, and a session older than the
+    // freshness window did not just complete one: both refuse to bind the handoff.
+    if ((session.session as { viaTelegram?: boolean }).viaTelegram === true) return failed;
+    if (Date.now() - new Date(session.session.createdAt).getTime() > TMA_COMPLETE_FRESH_SIGN_IN_MS) return failed;
+    const user = session.user;
     const rateLimitedUser = await limitRequest(`tma-complete:${user.id}`, 30);
     if (rateLimitedUser) return rateLimitedUser;
     const code = await bindHandoff(db(), token, user.id);

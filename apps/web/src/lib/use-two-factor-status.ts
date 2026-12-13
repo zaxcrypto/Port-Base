@@ -20,7 +20,7 @@ export interface TwoFactorStatusData {
 
 export type ActiveMfaMethod = "passkey" | "totp" | "pin" | "password";
 
-const TIER2_PAYMENT_ACTION_SCOPES = new Set(["send", "bridge", "gateway"]);
+
 
 /**
  * Pure helper: computes the exact list of usable enrolled 2FA methods for the current device
@@ -40,20 +40,21 @@ export function resolveEnrolledMfaMethods(
 }
 
 /**
- * 3-Tier Verification Policy filter for step-up modals:
- * - Tier 2 outbound payment scopes (`send`, `bridge`, `gateway`): Passkey -> 6-Digit Payment PIN
- *   ONLY. Google Authenticator (`totp`) is strictly excluded so a compromised Google account with
- *   Authenticator Cloud Sync can never bypass Passkey/PIN to drain funds.
- * - Tier 3 account security scopes (`settings`, `security`, `2fa_manage`): full enrolled list
- *   including Google Authenticator.
+ * Verification policy filter for step-up modals. Google Authenticator (`totp`) is never offered for
+ * ANY step-up scope: it is a synchronized-secret login factor, so on its own it must not mint the
+ * proof that moves funds (Tier 2 payment scopes) or rewrites the account's own security posture
+ * (`settings`, `security`, `2fa_manage`). Since every 2FA enrollment requires a passkey or security
+ * password beside TOTP, and every onboarded account holds a Payment PIN, a non-TOTP method always
+ * exists. TOTP still unlocks logins and confirms 2FA disablement inline - just never a step-up.
+ * The scope parameter stays for callers and future scope-specific rules, but does not re-admit TOTP.
  */
 export function resolveStepUpMethodsForScope(
   methods: MfaGateMethods,
   platformPasskeySupported: boolean,
   actionScope: string,
 ): ActiveMfaMethod[] {
-  const all = resolveEnrolledMfaMethods(methods, platformPasskeySupported);
-  return TIER2_PAYMENT_ACTION_SCOPES.has(actionScope) ? all.filter((m) => m !== "totp") : all;
+  void actionScope;
+  return resolveEnrolledMfaMethods(methods, platformPasskeySupported).filter((m) => m !== "totp");
 }
 
 /**
