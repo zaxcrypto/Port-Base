@@ -93,6 +93,7 @@ export const apiErrorCode = z.enum([
   "INSUFFICIENT_BALANCE",
   "INSUFFICIENT_GAS",
   "NO_ROUTE",
+  "MARKET_NOT_ALLOWED",
   "UPSTREAM",
   "SERVICE_UNAVAILABLE",
   "RATE_LIMITED",

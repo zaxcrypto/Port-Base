@@ -25,7 +25,10 @@ vi.mock("@/lib/api/mocks", () => ({ mockMode: () => false }));
 vi.mock("@/lib/auth", () => ({ authEnv: () => ({ BETTER_AUTH_URL: "https://fazer.pro" }) }));
 vi.mock("@/lib/step-up", () => ({ stepUpRp: () => "fazer.pro" }));
 vi.mock("@/lib/mfa", () => ({ verifyTwoFactorStepUp: stepUpMock }));
-vi.mock("@/lib/morpho-base", () => ({ isListedBaseUsdcVault: isListedMock }));
+vi.mock("@/lib/morpho-base", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/morpho-base")>();
+  return { ...actual, isListedBaseUsdcVault: isListedMock };
+});
 vi.mock("@/lib/approval-password", () => ({ getActiveOutboundCooldown: cooldownMock }));
 vi.mock("@/lib/outbound-spend", () => ({
   authorizeAndReserveSpend: authorizeMock,
@@ -92,8 +95,8 @@ describe("POST /api/vaults/action approval enforcement (Wave 1 C-1)", () => {
 
   it.each([
     [{ action: "withdraw", vaultId: LISTED_VAULT, amount: 5 }],
-    [{ action: "borrow", market: { id: "m", symbol: "NVDA", name: "n", icon: "", network: "Base", priceUsd: 1, lltv: 0.8, borrowApy: 0.1, utilization: 0.5, liquidityUsd: 1, live: true }, collateralShares: 1, borrowUsdc: 5 }],
-    [{ action: "repay", positionId: "NVDA-1", repayUsdc: 5 }],
+    [{ action: "borrow", market: { id: "0xb4b42dd66cef25614b94510a910d54b2c148e7621d22b4271566724beda63d13", symbol: "NVDA", name: "n", icon: "", network: "Base", priceUsd: 1, lltv: 0.8, borrowApy: 0.1, utilization: 0.5, liquidityUsd: 1, live: true }, collateralShares: 1, borrowUsdc: 5 }],
+    [{ action: "repay", positionId: "0xb4b42dd66cef25614b94510a910d54b2c148e7621d22b4271566724beda63d13:NVDA", repayUsdc: 5 }],
   ])("rejects %o without approval before any transaction", async (body) => {
     const { POST } = await import("@/app/api/vaults/action/route");
     const res = await POST(post(body));

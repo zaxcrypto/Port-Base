@@ -9,7 +9,7 @@ import { apiError, badRequest, guarded } from "@/lib/http";
 import { BASE_USDC_ADDRESS } from "@/lib/swap";
 import { db } from "@/db/client";
 import { verifyTwoFactorStepUp } from "@/lib/mfa";
-import { isListedBaseUsdcVault } from "@/lib/morpho-base";
+import { canonicalTokenizedMarket, isListedBaseUsdcVault } from "@/lib/morpho-base";
 import { authorizeAndReserveSpend, releaseReservedSpend, spendFailureResponse } from "@/lib/outbound-spend";
 import { getActiveOutboundCooldown } from "@/lib/approval-password";
 import { publicErrorMessage } from "@/lib/safe-error";
@@ -240,7 +240,6 @@ const erc4626WriteAbi = [
  */
 
 const MORPHO_BLUE_ADDRESS = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb" as Address;
-const MORPHO_GRAPHQL = "https://api.morpho.org/graphql";
 
 const morphoMarketParamsComponents = [
   { name: "loanToken", type: "address" },
@@ -317,6 +316,19 @@ const morphoBlueAbi = [
   },
   {
     type: "function",
+    name: "idToMarketParams",
+    stateMutability: "view",
+    inputs: [{ name: "id", type: "bytes32" }],
+    outputs: [
+      { name: "loanToken", type: "address" },
+      { name: "collateralToken", type: "address" },
+      { name: "oracle", type: "address" },
+      { name: "irm", type: "address" },
+      { name: "lltv", type: "uint256" },
+    ],
+  },
+  {
+    type: "function",
     name: "market",
     stateMutability: "view",
     inputs: [{ name: "id", type: "bytes32" }],
@@ -339,78 +351,59 @@ interface MorphoMarketParams {
   lltv: bigint;
 }
 
-interface ResolvedMorphoMarket {
-  params: MorphoMarketParams;
-  availableLiquidityUsd: number;
-}
+const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address;
+const MARKET_ID_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 
-const morphoMarketCache = new Map<string, { at: number; market: ResolvedMorphoMarket | null }>();
+type VerifiedMorphoMarket =
+  | { ok: true; params: MorphoMarketParams; liquidityUnits: bigint }
+  | { ok: false; reason: "unavailable" | "mismatch" };
 
-async function resolveLiveMorphoMarketParams(collateralAddress: Address): Promise<ResolvedMorphoMarket | null> {
-  const cacheKey = collateralAddress.toLowerCase();
-  const cached = morphoMarketCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 60_000) return cached.market;
-  const query = `query BaseCollateralMarkets {
-    markets(first: 30, where: { chainId_in: [8453], collateralAssetAddress_in: ["${collateralAddress}"], loanAssetAddress_in: ["${BASE_USDC_ADDRESS}"] }) {
-      items {
-        lltv
-        irmAddress
-        oracle { address }
-        loanAsset { address }
-        collateralAsset { address }
-        state { supplyAssetsUsd borrowAssetsUsd liquidityAssetsUsd }
-      }
-    }
-  }`;
-  let market: ResolvedMorphoMarket | null = null;
+/**
+ * Reads the exact market params Morpho Blue itself recorded for `marketId` (`idToMarketParams`)
+ * plus the market's live totals in one multicall, and proves they are the market the user approved:
+ * the params hash back to `marketId`, the loan token is Base USDC, and the collateral is the seed's
+ * own contract. The Morpho API is never consulted for execution: market selection by free liquidity
+ * let anyone who created a market with a hostile oracle capture the next borrower's collateral, so
+ * execution params come only from the chain, for a server-side curated market ID.
+ */
+async function readVerifiedMorphoMarket(marketId: Hex, expectedCollateral: Address): Promise<VerifiedMorphoMarket> {
+  const client = getBaseMainnetClient();
+  let paramsResult: readonly [Address, Address, Address, Address, bigint];
+  let marketResult: readonly [bigint, bigint, bigint, bigint, bigint, bigint];
   try {
-    const res = await fetch(MORPHO_GRAPHQL, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ query }),
-      signal: AbortSignal.timeout(6_000),
-      cache: "no-store",
+    const [paramsRead, marketStateRead] = await client.multicall({
+      multicallAddress: MULTICALL3_ADDRESS,
+      contracts: [
+        { address: MORPHO_BLUE_ADDRESS, abi: morphoBlueAbi, functionName: "idToMarketParams", args: [marketId] },
+        { address: MORPHO_BLUE_ADDRESS, abi: morphoBlueAbi, functionName: "market", args: [marketId] },
+      ],
+      allowFailure: false,
     });
-    if (!res.ok) throw new Error(`Morpho GraphQL ${res.status}`);
-    const json = (await res.json()) as {
-      data?: {
-        markets?: {
-          items?: Array<{
-            lltv?: string | null;
-            irmAddress?: string | null;
-            oracle?: { address?: string | null } | null;
-            loanAsset?: { address?: string | null } | null;
-            collateralAsset?: { address?: string | null } | null;
-            state?: { supplyAssetsUsd?: number | null; borrowAssetsUsd?: number | null; liquidityAssetsUsd?: number | null } | null;
-          }>;
-        };
-      };
-    };
-    const candidates = (json.data?.markets?.items ?? [])
-      .map((item) => {
-        if (!item.oracle?.address || !item.irmAddress || !item.loanAsset?.address || !item.collateralAsset?.address || !item.lltv) return null;
-        const supplyUsd = item.state?.supplyAssetsUsd ?? 0;
-        const borrowUsd = item.state?.borrowAssetsUsd ?? 0;
-        const availableLiquidityUsd = Math.max(0, supplyUsd - borrowUsd || item.state?.liquidityAssetsUsd || 0);
-        return {
-          params: {
-            loanToken: item.loanAsset.address as Address,
-            collateralToken: item.collateralAsset.address as Address,
-            oracle: item.oracle.address as Address,
-            irm: item.irmAddress as Address,
-            lltv: BigInt(item.lltv),
-          },
-          availableLiquidityUsd,
-        } satisfies ResolvedMorphoMarket;
-      })
-      .filter((item): item is ResolvedMorphoMarket => Boolean(item))
-      .sort((a, b) => b.availableLiquidityUsd - a.availableLiquidityUsd);
-    market = candidates[0] ?? null;
+    paramsResult = paramsRead as unknown as readonly [Address, Address, Address, Address, bigint];
+    marketResult = marketStateRead as unknown as readonly [bigint, bigint, bigint, bigint, bigint, bigint];
   } catch {
-    market = null;
+    return { ok: false, reason: "unavailable" };
   }
-  morphoMarketCache.set(cacheKey, { at: Date.now(), market });
-  return market;
+
+  const params: MorphoMarketParams = {
+    loanToken: paramsResult[0],
+    collateralToken: paramsResult[1],
+    oracle: paramsResult[2],
+    irm: paramsResult[3],
+    lltv: paramsResult[4],
+  };
+  if (
+    params.loanToken.toLowerCase() !== BASE_USDC_ADDRESS.toLowerCase() ||
+    params.collateralToken.toLowerCase() !== expectedCollateral.toLowerCase() ||
+    morphoMarketId(params).toLowerCase() !== marketId.toLowerCase()
+  ) {
+    return { ok: false, reason: "mismatch" };
+  }
+
+  const totalSupplyAssets = marketResult[0];
+  const totalBorrowAssets = marketResult[2];
+  const liquidityUnits = totalSupplyAssets > totalBorrowAssets ? totalSupplyAssets - totalBorrowAssets : 0n;
+  return { ok: true, params, liquidityUnits };
 }
 
 function morphoMarketId(params: MorphoMarketParams): Hex {
@@ -619,6 +612,17 @@ async function liveVaultAction(
     if (listing !== "listed") {
       return apiError(422, "NO_ROUTE", "This vault is not a listed Morpho USDC vault on Base Mainnet. No transaction was sent.");
     }
+  }
+
+  // A borrow may only target a server-side curated Morpho Blue market, and a repay must carry its
+  // exact market in the position ID. Rejected before any approval, gas or spend work: the approval
+  // the user gives binds this identifier, and execution re-proves the market's params on-chain, so
+  // an attacker-created market can never be selected no matter how much liquidity it offers.
+  if (data.action === "borrow" && (!MARKET_ID_PATTERN.test(data.market.id) || !canonicalTokenizedMarket(data.market.id))) {
+    return apiError(422, "MARKET_NOT_ALLOWED", "This borrow market is not one of Fazer's curated Morpho Blue markets. No transaction was sent.");
+  }
+  if (data.action === "repay" && !MARKET_ID_PATTERN.test(data.positionId.split(":")[0] ?? "")) {
+    return apiError(400, "BAD_REQUEST", "This borrow position does not carry a valid Morpho Blue market id.");
   }
 
   // The 24h PIN-reset outbound cooldown blocks value leaving the account into a protocol
@@ -974,13 +978,20 @@ async function executeLiveMorphoBorrow(
     return apiError(422, "NO_ROUTE", `No live Morpho Blue collateral contract is available for ${data.market.symbol} yet.`);
   }
   const collateralToken = seed.contractAddress as Address;
-  const market = await resolveLiveMorphoMarketParams(collateralToken);
-  if (!market || market.availableLiquidityUsd + 1e-9 < data.borrowUsdc) {
-    return apiError(
-      422,
-      "NO_ROUTE",
-      `No live Morpho Blue USDC liquidity is available for ${seed.symbol} collateral yet. Try NVDA, AAPL, GOOGL, AMZN, TSLA, META, or SPACEX.`,
-    );
+  // Execution uses only the curated market the user approved, with the exact params Morpho Blue
+  // itself recorded on-chain - never a liquidity-ranked API pick, which an attacker-created market
+  // with a hostile oracle would win simply by out-funding the curated one.
+  const marketId = data.market.id.toLowerCase() as Hex;
+  const canonical = canonicalTokenizedMarket(marketId);
+  if (!canonical || canonical.symbol !== seed.symbol) {
+    return apiError(422, "MARKET_NOT_ALLOWED", "This borrow market is not one of Fazer's curated Morpho Blue markets. No transaction was sent.");
+  }
+  const verified = await readVerifiedMorphoMarket(marketId, collateralToken);
+  if (!verified.ok) {
+    if (verified.reason === "unavailable") {
+      return apiError(503, "UPSTREAM", "Could not verify the Morpho Blue market on-chain. No borrow was executed; refresh and try again.");
+    }
+    return apiError(422, "MARKET_NOT_ALLOWED", "The approved market does not match its curated params on-chain. No transaction was sent.");
   }
   const preflight = await computeLiveGasPreflight({
     actionType: "vault",
@@ -995,6 +1006,13 @@ async function executeLiveMorphoBorrow(
   const client = getBaseMainnetClient();
   const collateralUnits = parseUnits(decimalString(data.collateralShares, seed.decimals), seed.decimals);
   const borrowUnits = parseUnits(decimalString(data.borrowUsdc, 6), 6);
+  if (verified.liquidityUnits < borrowUnits) {
+    return apiError(
+      422,
+      "NO_ROUTE",
+      `Not enough live Morpho Blue USDC liquidity is available for ${seed.symbol} collateral right now. Try a smaller amount.`,
+    );
+  }
   let collateralBalance: bigint;
   try {
     collateralBalance = await client.readContract({
@@ -1035,7 +1053,7 @@ async function executeLiveMorphoBorrow(
           data: encodeFunctionData({
             abi: morphoBlueAbi,
             functionName: "supplyCollateral",
-            args: [market.params, collateralUnits, smartAccountAddress, "0x"],
+            args: [verified.params, collateralUnits, smartAccountAddress, "0x"],
           }),
         },
         {
@@ -1043,7 +1061,7 @@ async function executeLiveMorphoBorrow(
           data: encodeFunctionData({
             abi: morphoBlueAbi,
             functionName: "borrow",
-            args: [market.params, borrowUnits, 0n, smartAccountAddress, smartAccountAddress],
+            args: [verified.params, borrowUnits, 0n, smartAccountAddress, smartAccountAddress],
           }),
         },
         ...gasFeeCalls,
@@ -1058,11 +1076,19 @@ async function executeLiveMorphoBorrow(
   }
 }
 
-function repaySeedFromPositionId(positionId: string) {
-  const upper = positionId.toUpperCase();
-  return TOKENIZED_STOCK_SEEDS.find((stock) =>
-    upper.includes(stock.symbol) || upper.includes(stock.apiSymbol.toUpperCase()),
-  ) ?? null;
+/**
+ * The exact market a repay targets comes from the position ID itself (`<marketId>:<symbol>`, as
+ * `readMorphoBlueBorrowPositions` writes it), never from a liquidity-ranked lookup: repaying is how
+ * a borrower unwinds debt, so it must reach the precise market the borrow opened in. Repays are
+ * allowed even for markets outside the curated allowlist, since the worst a repay can do is return
+ * the user's own collateral - it is the rescue path for any position opened before the allowlist.
+ */
+function parseRepayPosition(positionId: string) {
+  const [idPart, symbolPart] = positionId.split(":");
+  if (!idPart || !MARKET_ID_PATTERN.test(idPart) || !symbolPart) return null;
+  const seed = stockSeedForSymbol(symbolPart);
+  if (!seed?.contractAddress) return null;
+  return { marketId: idPart.toLowerCase() as Hex, seed };
 }
 
 async function executeLiveMorphoRepay(
@@ -1070,14 +1096,18 @@ async function executeLiveMorphoRepay(
   smartAccountAddress: Address,
   data: Extract<VaultActionBody, { action: "repay" }>,
 ): Promise<Response> {
-  const seed = repaySeedFromPositionId(data.positionId);
-  if (!seed?.contractAddress) {
+  const parsedPosition = parseRepayPosition(data.positionId);
+  if (!parsedPosition) {
     return apiError(400, "BAD_REQUEST", "Borrow position collateral could not be resolved.");
   }
+  const { marketId, seed } = parsedPosition;
   const collateralToken = seed.contractAddress as Address;
-  const market = await resolveLiveMorphoMarketParams(collateralToken);
-  if (!market) {
-    return apiError(422, "NO_ROUTE", `No live Morpho Blue market exists for ${seed.symbol} collateral yet.`);
+  const verified = await readVerifiedMorphoMarket(marketId, collateralToken);
+  if (!verified.ok) {
+    if (verified.reason === "unavailable") {
+      return apiError(503, "UPSTREAM", "Could not verify the Morpho Blue market on-chain. No repay was executed; refresh and try again.");
+    }
+    return apiError(422, "MARKET_NOT_ALLOWED", "The position's market does not match its params on-chain. No transaction was sent.");
   }
   const preflight = await computeLiveGasPreflight({
     actionType: "vault",
@@ -1090,7 +1120,6 @@ async function executeLiveMorphoRepay(
   }
 
   const client = getBaseMainnetClient();
-  const marketId = morphoMarketId(market.params);
   try {
     const position = await client.readContract({
       address: MORPHO_BLUE_ADDRESS,
@@ -1175,7 +1204,7 @@ async function executeLiveMorphoRepay(
         data: encodeFunctionData({
           abi: morphoBlueAbi,
           functionName: "repay",
-          args: [market.params, repayUnits, repayShares, smartAccountAddress, "0x"],
+          args: [verified.params, repayUnits, repayShares, smartAccountAddress, "0x"],
         }),
       },
     ];
@@ -1185,7 +1214,7 @@ async function executeLiveMorphoRepay(
         data: encodeFunctionData({
           abi: morphoBlueAbi,
           functionName: "withdrawCollateral",
-          args: [market.params, collateralUnitsOnChain, smartAccountAddress, smartAccountAddress],
+          args: [verified.params, collateralUnitsOnChain, smartAccountAddress, smartAccountAddress],
         }),
       });
     }
