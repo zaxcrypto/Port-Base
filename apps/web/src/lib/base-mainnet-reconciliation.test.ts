@@ -46,7 +46,7 @@ describe("base mainnet send", () => {
     expect(wizard).toContain("CRYPTO_WALLET_TILE_LOGOS");
     expect(wizard).not.toContain("BASE_CRYPTO_LOGOS");
     expect(wizard).toContain('{ name: "Base", icon: "/brand/base.svg" }');
-    expect(wizard.split("platformFeeBps: sendQuote?.platformFeeBps").length - 1).toBe(2);
+    expect(wizard.split("platformFeeBps: json.platformFeeBps ?? sendQuote?.platformFeeBps").length - 1).toBe(2);
   });
 });
 

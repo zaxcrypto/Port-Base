@@ -75,8 +75,8 @@ describe("/api/tokenized-stocks route", () => {
       totalUsdValue: number;
       asOf: string;
     };
-    // 12 seeds minus COIN (contractAddress: null) = 11 live B20 rows.
-    expect(body.stocks.length).toBe(11);
+    // 13 seeds minus COIN (contractAddress: null) = 12 live B20 rows.
+    expect(body.stocks.length).toBe(12);
     expect(body.stocks.find((s) => s.symbol === "COIN")).toBeUndefined();
     const nvda = body.stocks.find((s) => s.symbol === "NVDA")!;
     expect(nvda.price).toBe(200);
@@ -94,7 +94,7 @@ describe("/api/tokenized-stocks route", () => {
     const body = (await res.json()) as {
       stocks: { symbol: string; balance: number; usdValue: number }[];
     };
-    expect(body.stocks.length).toBe(11);
+    expect(body.stocks.length).toBe(12);
     for (const stock of body.stocks) {
       expect(stock.balance).toBe(0);
       expect(stock.usdValue).toBe(0);
