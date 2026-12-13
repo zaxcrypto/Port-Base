@@ -5,7 +5,6 @@ import { DOT, payButtonFor, svg } from "./pay-button.ts";
 import { X_SITE } from "./x-site.ts";
 import { createXProfileWidget, xProfileFetchMessage } from "./x-profile-widget.ts";
 import { asXProfilePayload, type XProfileFetchResult } from "./x-profile-shared.ts";
-import { createPayModal } from "./pay-modal.ts";
 import {
   asFloatingPrefs,
   asSheetSpot,
@@ -92,7 +91,6 @@ function initFloatingOrb(): void {
   // The X profile integration (x-profile-widget.ts): the address pill under a profile's handle and
   // the pending-funds card in the sidebar. It asks the worker once per handle per 2-minute TTL;
   // the worker's shared cache makes repeat views and tab switches free.
-  const widgetSendModal = onX ? createPayModal() : null;
   const xProfileWidget = onX
     ? createXProfileWidget({
         sendRequest: async (handle) => {
@@ -104,11 +102,6 @@ function initFloatingOrb(): void {
             payload: asXProfilePayload(response.payload),
             cached: response.cached === true,
           };
-        },
-        openSend: (handle) => {
-          if (!extensionContextValid()) return;
-          closeSheet();
-          widgetSendModal?.open({ platform: "x", handle });
         },
       })
     : null;
@@ -1411,7 +1404,6 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
     orbNotificationDom.hide();
     pay?.teardown();
     xProfileWidget?.teardown();
-    widgetSendModal?.teardown();
     notifyHost.remove();
     walletHost.remove();
     sheetHost.remove();

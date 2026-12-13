@@ -8,7 +8,7 @@ import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResu
  *
  *   Zone A - the address bar: a compact pill directly below the profile's @handle row (above the
  *            bio). Linked users show their Fazer wallet addresses with one-click copy; everyone
- *            else gets a muted "Not a Fazer user yet" with a Send action.
+ *            else gets a muted "Not a Fazer user yet" pill.
  *   Zone B - the sidebar card: "Pending on Fazer" above the sidebar modules, listing the payments
  *            waiting for that handle, a count badge, lock hints - or the muted empty/private pill.
  *
@@ -20,8 +20,6 @@ import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResu
 export interface XProfileWidgetDeps {
   /** Asks the worker for one handle's payload; null when the extension context is gone. */
   sendRequest: (handle: string) => Promise<XProfileFetchResult | null>;
-  /** Opens the Fazer send flow for a handle (the pay modal), or null when unavailable. */
-  openSend?: ((handle: string) => void) | null;
 }
 
 const ZONE_A_ATTR = "data-fazer-x-address";
@@ -182,13 +180,6 @@ function zoneAStyle(theme: WidgetTheme): string {
   border: 1px solid ${theme.border}; background: ${theme.card}; padding: 5px 12px; ${SHARED_FONT}
 }
 .muted-text { font-size: 12.5px; font-weight: 500; color: ${theme.muted}; white-space: nowrap; }
-.send {
-  border: 0; border-radius: 9999px; padding: 3px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer;
-  background: ${theme.dark ? "rgb(239, 243, 244)" : "rgb(15, 20, 25)"}; color: ${theme.dark ? "rgb(15, 20, 25)" : "rgb(255, 255, 255)"};
-  transition: opacity 140ms, scale 140ms; ${SHARED_FONT}
-}
-.send:hover { opacity: 0.88; }
-.send:active { scale: 0.96; }
 @media print { :host { display: none; } }
 `;
 }
@@ -302,19 +293,6 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       text.className = "muted-text";
       text.textContent = "Not a Fazer user yet";
       pill.append(text);
-      if (deps.openSend && handle) {
-        const send = document.createElement("button");
-        send.type = "button";
-        send.className = "send";
-        send.textContent = "Send";
-        send.setAttribute("aria-label", `Send a payment to @${handle} with Fazer`);
-        send.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (handle) deps.openSend?.(handle);
-        });
-        pill.append(send);
-      }
       const mark = document.createElement("span");
       mark.className = "mark";
       mark.append(fazerMark(13));
