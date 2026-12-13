@@ -67,6 +67,28 @@ function copyIcon(size: number): SVGSVGElement {
   );
 }
 
+/** A small chevron, pointing down unless `up` - same stroke language as X's own expanders. */
+function chevronIcon(size: number, up: boolean): SVGSVGElement {
+  return svgEl(
+    "svg",
+    {
+      viewBox: "0 0 24 24",
+      width: String(size),
+      height: String(size),
+      fill: "none",
+      "aria-hidden": "true",
+      style: up ? "transform: rotate(180deg);" : "",
+    },
+    svgEl("path", {
+      d: "M6 9l6 6 6-6",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    }),
+  );
+}
+
 /** 0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4 -> 0x2dF9...7FF4 */
 export function truncateAddress(address: string): string {
   return address.length > 12 ? `${address.slice(0, 6)}...${address.slice(-4)}` : address;
@@ -312,15 +334,24 @@ function zoneAStyle(theme: WidgetTheme): string {
   return `
 :host { all: initial; display: block; margin: 4px 0 2px; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-.bar {
-  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; border-radius: 9999px;
-  border: 1px solid ${theme.border}; background: ${theme.card}; padding: 5px 12px; ${SHARED_FONT}
+.acc { display: flex; flex-direction: column; ${SHARED_FONT} }
+.acc-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 0; border: 0; background: transparent;
+  cursor: pointer; text-align: left; border-radius: 8px;
 }
-.group { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.chain-icon { width: 15px; height: 15px; border-radius: 9999px; flex: 0 0 auto; display: block; }
-.chain { font-size: 12px; font-weight: 500; color: ${theme.muted}; letter-spacing: 0.01em; flex: 0 0 auto; white-space: nowrap; }
-.addr { font-size: 12.5px; font-weight: 600; color: ${theme.ink}; font-variant-numeric: tabular-nums; white-space: nowrap; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
-.sep { width: 1px; height: 14px; background: ${theme.border}; flex: 0 0 auto; margin: 0 1px; }
+.acc-mark { display: grid; place-items: center; width: 20px; height: 20px; color: #4d4dff; flex: 0 0 auto; }
+.acc-title { font-size: 15px; font-weight: 400; color: ${theme.ink}; line-height: 20px; }
+.acc-title b { font-weight: 700; }
+.acc-head:hover .acc-title { text-decoration: underline; text-decoration-color: ${theme.muted}; text-underline-offset: 3px; }
+.chev { display: grid; place-items: center; width: 18px; height: 18px; color: ${theme.muted}; flex: 0 0 auto; margin-left: 2px; }
+.acc-body { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 6px 0 6px 36px; }
+.acc-body[hidden] { display: none; }
+.rail { position: absolute; left: 9px; top: -2px; bottom: 14px; border-left: 2px dotted ${theme.dark ? "rgba(255,255,255,0.18)" : "rgba(15,20,25,0.18)"}; }
+.acc-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.acc-chain { width: 30px; height: 30px; border-radius: 9999px; flex: 0 0 auto; display: block; }
+.acc-rowmeta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.acc-rowtitle { font-size: 15px; font-weight: 700; color: ${theme.ink}; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-rowaddr { font-size: 14px; font-weight: 400; color: ${theme.muted}; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .copy {
   display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 9999px; flex: 0 0 auto;
   background: transparent; color: ${theme.muted}; cursor: pointer; transition: background-color 140ms, color 140ms; padding: 0;
@@ -401,6 +432,8 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
   let asking = false;
   let renderSig = "";
   let zoneBPrecise = false;
+  let zoneAExpanded = false;
+  let rawHandle: string | null = null;
 
   async function ensureData(next: string): Promise<void> {
     if (asking || data || failed) return;
@@ -479,45 +512,77 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     if (data.addresses.baseMainnet) rows.push({ chain: "Base Mainnet", address: data.addresses.baseMainnet, icon: BASE_CHAIN_ICON_URI });
     if (data.addresses.arcTestnet) rows.push({ chain: "Arc Testnet", address: data.addresses.arcTestnet, icon: ARC_CHAIN_ICON_URI });
     if (rows.length === 0) return;
-    const bar = document.createElement("div");
-    bar.className = "bar";
-    rows.forEach((row, index) => {
-      if (index > 0) {
-        const sep = document.createElement("span");
-        sep.className = "sep";
-        bar.append(sep);
-      }
-      const group = document.createElement("span");
-      group.className = "group";
+    // X's affiliations pattern: a flat collapsed row in the profile flow that expands into
+    // connector-railed detail rows, so the addresses stay one click away without visual noise.
+    const acc = document.createElement("div");
+    acc.className = "acc";
+    const headButton = document.createElement("button");
+    headButton.type = "button";
+    headButton.className = "acc-head";
+    headButton.setAttribute("aria-expanded", zoneAExpanded ? "true" : "false");
+    const mark = document.createElement("span");
+    mark.className = "acc-mark";
+    mark.append(fazerMark(14));
+    const title = document.createElement("span");
+    title.className = "acc-title";
+    const who = document.createElement("b");
+    who.textContent = `@${rawHandle ?? handle ?? ""}`;
+    title.append(who, document.createTextNode(" on Fazer"));
+    const chev = document.createElement("span");
+    chev.className = "chev";
+    chev.append(chevronIcon(14, zoneAExpanded));
+    headButton.append(mark, title, chev);
+    acc.append(headButton);
+
+    const body = document.createElement("div");
+    body.className = "acc-body";
+    if (!zoneAExpanded) body.setAttribute("hidden", "");
+    const rail = document.createElement("span");
+    rail.className = "rail";
+    body.append(rail);
+    for (const row of rows) {
+      const line = document.createElement("div");
+      line.className = "acc-row";
       const icon = document.createElement("img");
-      icon.className = "chain-icon";
+      icon.className = "acc-chain";
       icon.src = row.icon;
       icon.alt = "";
+      const meta = document.createElement("span");
+      meta.className = "acc-rowmeta";
       const chain = document.createElement("span");
-      chain.className = "chain";
+      chain.className = "acc-rowtitle";
       chain.textContent = row.chain;
       const addr = document.createElement("span");
-      addr.className = "addr";
+      addr.className = "acc-rowaddr";
       addr.textContent = truncateAddress(row.address);
       addr.title = row.address;
+      meta.append(chain, addr);
       const copy = document.createElement("button");
       copy.type = "button";
       copy.className = "copy";
       copy.setAttribute("aria-label", `Copy ${row.chain} address`);
-      copy.append(copyIcon(12));
+      copy.append(copyIcon(13));
       copy.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
         void copyText(row.address, copy);
       });
-      group.append(icon, chain, addr, copy);
-      bar.append(group);
+      line.append(icon, meta, copy);
+      body.append(line);
+    }
+    acc.append(body);
+
+    headButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      zoneAExpanded = !zoneAExpanded;
+      headButton.setAttribute("aria-expanded", zoneAExpanded ? "true" : "false");
+      if (zoneAExpanded) body.removeAttribute("hidden");
+      else body.setAttribute("hidden", "");
+      chev.textContent = "";
+      chev.append(chevronIcon(14, zoneAExpanded));
     });
-    const mark = document.createElement("span");
-    mark.className = "mark";
-    mark.append(fazerMark(12));
-    bar.append(mark);
-    zoneARoot.append(bar);
+    zoneARoot.append(acc);
   }
 
   function renderZoneB(theme: WidgetTheme, look: ModuleLook): void {
@@ -686,10 +751,12 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     }
     if (current !== handle) {
       handle = current;
+      rawHandle = location.pathname.split("/").filter((segment) => segment.length > 0)[0] ?? null;
       data = null;
       failed = false;
       renderSig = "";
       zoneBPrecise = false;
+      zoneAExpanded = false;
       zoneAHost.remove();
       zoneBHost.remove();
       void ensureData(current);
