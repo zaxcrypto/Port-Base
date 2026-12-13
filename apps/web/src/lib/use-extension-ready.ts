@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect } from "react";
+import { isPinnedExtensionOrigin } from "@/lib/fazer-extension-ids";
 
 /** Sent once per page load, so the frame reveals the page only once. */
 let told = false;
 
+// Only the pinned Fazer extension hears readiness/close signals - posting them to an unrelated
+// extension would leak page lifecycle the same way framing it would leak clicks.
 function isAllowedParentOrigin(origin: string | undefined): origin is string {
-  return Boolean(origin?.startsWith("chrome-extension://"));
+  return isPinnedExtensionOrigin(origin);
 }
 
 /**

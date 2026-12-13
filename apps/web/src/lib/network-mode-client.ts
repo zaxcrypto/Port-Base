@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { isPinnedExtensionOrigin } from "./fazer-extension-ids";
 import { NETWORK_MODE_HEADER, defaultNetworkMode, parseNetworkMode, type NetworkMode } from "./network-mode";
 
 export const NETWORK_MODE_STORAGE_KEY = "fazer:network_mode";
@@ -108,7 +109,7 @@ let hydratedForUserId: string | null = null;
 export function extensionWorkerBridgesMode(): boolean {
   if (typeof window === "undefined") return false;
   if (typeof document !== "undefined" && document.documentElement?.dataset?.fazerExtensionSync === "1") return true;
-  return window.parent !== window && (window.location?.ancestorOrigins?.[0]?.startsWith("chrome-extension://") ?? false);
+  return window.parent !== window && isPinnedExtensionOrigin(window.location?.ancestorOrigins?.[0]);
 }
 
 export function hydrateNetworkModeFromServer(userId: string, mode: unknown, fetchStartedAt: number): void {

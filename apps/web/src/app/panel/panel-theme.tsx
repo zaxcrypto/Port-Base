@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useForcedTheme } from "@/components/providers";
+import { isPinnedExtensionOrigin } from "@/lib/fazer-extension-ids";
 import { useForcedPalette, type ColorPalette } from "@/lib/personalization";
 
 const PALETTES: readonly ColorPalette[] = ["base-blue", "cyan", "purple", "blue", "red", "green", "brown", "mono"];
@@ -56,7 +57,7 @@ export function PanelTheme() {
   useEffect(() => {
     if (window.parent === window) return;
     const frame = window.location.ancestorOrigins?.[0];
-    if (!frame?.startsWith("chrome-extension://")) return;
+    if (!isPinnedExtensionOrigin(frame)) return;
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window.parent || event.origin !== frame || !validThemeMessage(event.data)) return;
       setLive({ theme: event.data.theme, palette: event.data.palette });

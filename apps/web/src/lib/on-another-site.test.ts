@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isOnAnotherSite } from "./on-another-site";
 
+// The extension-frame cases below exercise the pinned-extension exemption, so pin the test ID.
+process.env.FAZER_EXTENSION_IDS = "abcdefghijklmnopabcdefghijklmnop";
+
 const DOTS = "https://dots.example";
 const EXTENSION = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
 

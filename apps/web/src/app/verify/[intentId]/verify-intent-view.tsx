@@ -10,6 +10,7 @@ import { PinPad } from "@/components/pin-pad";
 import { useSession } from "@/components/session";
 import { FazerBootScreen } from "@/components/fazer-boot";
 import { formatUsdc } from "@/lib/chain";
+import { isPinnedExtensionOrigin } from "@/lib/fazer-extension-ids";
 import { intentFeeLabels } from "@/lib/fee-display";
 import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
 import { FazerMark3D } from "@/components/wordmark";
@@ -128,7 +129,7 @@ export function VerifyIntentView({
     onResult?.(result);
     if (!onResult && window.parent !== window) {
       const ancestor = window.location.ancestorOrigins?.[0];
-      if (ancestor === window.location.origin || ancestor?.startsWith("chrome-extension://")) {
+      if (ancestor === window.location.origin || isPinnedExtensionOrigin(ancestor)) {
         window.parent.postMessage(result, ancestor);
       }
     }
