@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { FazerReceiptCard } from "@/components/fazer-receipt";
 import { txUrl } from "./explorer";
-import { intentFeeLabels } from "./fee-display";
+import { fazerFeeDisplay, intentFeeLabels } from "./fee-display";
 
 const SRC = join(__dirname, "..");
 const read = (path: string) => readFileSync(join(SRC, path), "utf8");
@@ -116,5 +116,40 @@ describe("source guards: no mainnet surface can print Arc or sponsored-free fees
     expect(src).not.toMatch(/feeMode === "testnet" \? "Free · Sponsored" : "0\.00 USDC"/);
     expect(src).toContain("networkMode={effectiveMode}");
     expect(src).toContain("paymentNetworkMode={queuedSnapshot?.networkMode ?? payment.networkMode}");
+  });
+});
+
+describe("send responses carry platformFeeBps and sourceGasFeeUnits so the receipt renders the 0.05% fee", () => {
+  it("base asset sends return both fields on live and replayed receipts", () => {
+    const src = read("lib/base-asset-send.ts");
+    expect(src).toContain("platformFeeBps: fee.platformFeeBps");
+    expect(src).toContain("sourceGasFeeUnits: fee.sourceGasFeeUnits");
+    expect(src).toContain('Number(fazerSendFeeBps(params.networkMode, "base"))');
+    expect(src).toContain('preflight.route === "PAYMASTER_TOKEN_DEDUCT"');
+  });
+
+  it("the fazer and crypto send routes return both fields on success and replay", () => {
+    for (const path of ["app/api/send/fazer/route.ts", "app/api/send/crypto/route.ts"]) {
+      const src = read(path);
+      expect(src, path).toContain("platformFeeBps: quote.platformFeeBps");
+      expect(src, path).toContain("sourceGasFeeUnits: quote.sourceGasFeeUnits");
+      // Idempotency replay has no quote in scope: bps is re-derived, gas units come off the row.
+      expect(src, path).toContain("Number(fazerSendFeeBps(networkMode, chain))");
+      expect(src, path).toContain("gasFeeUnits.toString()");
+    }
+  });
+
+  it("send-wizard binds the response fields with the quote as fallback and never fakes a charged gas unit", () => {
+    const src = read("app/(app)/send/send-wizard.tsx");
+    expect(src).toContain("platformFeeBps: json.platformFeeBps ?? sendQuote?.platformFeeBps");
+    expect(src).toContain("sourceGasFeeUnits: json.sourceGasFeeUnits ?? sendQuote?.sourceGasFeeUnits");
+    // An absent gas field means free gas, not a phantom 1-unit charge rendering "0.00 USDC".
+    expect(src).not.toContain('sourceGasFeeUnits ?? "1"');
+  });
+
+  it("fazerFeeDisplay renders the 0.05% fee for a metered mainnet send", () => {
+    const fee = fazerFeeDisplay({ platformFeeBps: 5, platformFeeUsdc: "0.00003329", feeMode: "added_on_top" }, "CRCL");
+    expect(fee.free).toBe(false);
+    expect(fee.text).toContain("0.05%");
   });
 });

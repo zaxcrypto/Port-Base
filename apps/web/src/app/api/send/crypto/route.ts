@@ -19,6 +19,7 @@ import {
   ensureCircleChainWallet,
 } from "@/lib/circle";
 import { findCryptoTransfer, runCryptoSend } from "@/lib/crypto-transfers";
+import { fazerSendFeeBps } from "@/lib/fees";
 import { verifyActionQuoteToken } from "@/lib/gas-oracle";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { verifyTwoFactorStepUp } from "@/lib/mfa";
@@ -158,6 +159,8 @@ export async function POST(request: Request) {
         to,
         amount,
         feeMode: replay.feeMode,
+        platformFeeBps: Number(fazerSendFeeBps(networkMode, chain)),
+        sourceGasFeeUnits: replay.gasFeeUnits.toString(),
       });
     }
     if (replay?.status === "pending") {
@@ -415,6 +418,8 @@ networkMode,
       totalFeeUsdc: quote.totalFeeUsdc,
       sourceGasFeeUsdc: quote.sourceGasFeeUsdc,
       platformFeeUsdc: quote.platformFeeUsdc,
+      platformFeeBps: quote.platformFeeBps,
+      sourceGasFeeUnits: quote.sourceGasFeeUnits,
     });
   });
 }
