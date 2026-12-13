@@ -319,6 +319,7 @@ idempotencyKey: opIdempotencyKey,
                     ? [{ to: BASE_MAINNET_USDC_ADDRESS, data: encodeErc20Transfer(quote.treasuryAddress as Address, totalFeeUnits) }]
                     : []),
                 ],
+                reimbursementUnits: totalFeeUnits > 0n && quote.treasuryAddress ? totalFeeUnits : 0n,
               });
               broadcasted = true;
               await consumeRelayerGas(gasRes.reservationId, { actualWei: estimatedRelayerWei }).catch(() => {});

@@ -1795,6 +1795,30 @@ export const userTwoStep = pgTable("user_two_step", {
   updatedAt: updatedAt(),
 });
 
+/**
+ * Relayer ETH top-ups into user smart accounts, one row per sponsorship. The top-up exists to
+ * bootstrap gasless execution, never to fund an account: caps (3 per user per day, 10 lifetime
+ * per smart account) are enforced against this ledger before any new top-up is signed, so a
+ * user cannot drain the relayer by cycling sponsored actions and sweeping the ETH out.
+ */
+export const smartAccountGasTopups = pgTable(
+  "smart_account_gas_topups",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    smartAccountAddress: text("smart_account_address").notNull(),
+    amountWei: text("amount_wei").notNull(),
+    txHash: text("tx_hash"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("smart_account_gas_topups_user_day").on(t.userId, t.createdAt),
+    index("smart_account_gas_topups_account").on(t.smartAccountAddress),
+  ],
+);
+
 export const TWO_STEP_SETUP_PURPOSES = ["setup", "relink"] as const;
 export type TwoStepSetupPurpose = (typeof TWO_STEP_SETUP_PURPOSES)[number];
 

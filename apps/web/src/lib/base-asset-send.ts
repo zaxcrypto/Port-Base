@@ -9,7 +9,7 @@ import { findCryptoTransfer, insertPendingCryptoTransfer, markCryptoTransferComp
 import { formatFeeUnitsExact } from "@/lib/fee-display";
 import { dotsFee, fazerSendFeeBps, splitSendAmount } from "@/lib/fees";
 import { BASE_MAINNET_USDC_ADDRESS } from "@/lib/chain";
-import { computeLiveGasPreflight } from "@/lib/gas-preflight";
+import { computeLiveGasPreflight, reportGasEstimateDrift } from "@/lib/gas-preflight";
 import { apiError } from "@/lib/http";
 import { log } from "@/lib/log";
 import { EnvironmentConfigError } from "@/lib/env";
@@ -355,7 +355,13 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
 
   let txHash: string;
   try {
-    txHash = (await sendCdpSponsoredCalls({ userId: params.userId, calls, gasRoute: preflight.route })).txHash;
+    const sendReimbursementUnits =
+      preflight.route === "PAYMASTER_TOKEN_DEDUCT" && preflight.gasFeeTokenUnits ? BigInt(preflight.gasFeeTokenUnits) : 0n;
+    txHash = (await sendCdpSponsoredCalls({ userId: params.userId, calls, gasRoute: preflight.route, reimbursementUnits: sendReimbursementUnits })).txHash;
+    const driftEstimate = Number(preflight.estimatedGasEth);
+    if (Number.isFinite(driftEstimate) && driftEstimate > 0) {
+      reportGasEstimateDrift({ actionType: "send", estimatedGasEth: driftEstimate, txHash: txHash as `0x${string}` });
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : "The transfer failed to execute.";
     await markFailed(message);

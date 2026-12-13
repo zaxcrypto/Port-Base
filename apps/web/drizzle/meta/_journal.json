@@ -498,6 +498,13 @@
       "when": 1797140899025,
       "tag": "0070_true_ares",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797192281891,
+      "tag": "0071_smart_account_gas_topups",
+      "breakpoints": true
     }
   ]
 }

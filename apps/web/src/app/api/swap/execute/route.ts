@@ -19,7 +19,7 @@ import { authorizeAndReserveSpend, releaseReservedSpend, spendFailureResponse } 
 import { limitRequest } from "@/lib/rate-limit";
 import { publicErrorMessage } from "@/lib/safe-error";
 import { log } from "@/lib/log";
-import { computeLiveGasPreflight, isPaymasterSponsorshipLive } from "@/lib/gas-preflight";
+import { computeLiveGasPreflight, reportGasEstimateDrift, isPaymasterSponsorshipLive } from "@/lib/gas-preflight";
 import { envelopeUnitPriceUsd, PriceUnavailableError } from "@/lib/spend-pricing";
 import { stepUpRp } from "@/lib/step-up";
 import { assertSwapVenueAllowed } from "@/lib/swap-allowlist";
@@ -290,6 +290,16 @@ async function fetchBestExecutableSwap(params: {
   throw failures[0] ?? new LifiQuoteError("Jumper / LI.FI routing is temporarily unavailable.", 502, "UPSTREAM");
 }
 
+function swapFeeCallUnits(feeCall: SponsoredCall): bigint {
+  try {
+    const data = typeof feeCall.data === "string" ? feeCall.data : "";
+    if (!data.startsWith("0xa9059cbb") || data.length < 10 + 64 + 64) return 0n;
+    return BigInt(`0x${data.slice(10 + 64, 10 + 64 + 64)}`);
+  } catch {
+    return 0n;
+  }
+}
+
 async function executeSingleHopSwap(params: {
   userId: string;
   smartAccountAddress: Address;
@@ -357,7 +367,12 @@ async function executeSingleHopSwap(params: {
       overrideGasLimit: resolveSwapCallGasLimit(venue.gas),
     });
     if (params.feeTransferCall) calls.push({ ...params.feeTransferCall, overrideGasLimit: ERC20_CALL_GAS_LIMIT });
-    const executed = await sendCdpSponsoredCalls({ userId: params.userId, calls, gasRoute: params.gasRoute });
+    const executed = await sendCdpSponsoredCalls({
+      userId: params.userId,
+      calls,
+      gasRoute: params.gasRoute,
+      reimbursementUnits: params.feeTransferCall ? swapFeeCallUnits(params.feeTransferCall) : 0n,
+    });
     return { txHash: executed.txHash, buyAmount: venue.buyAmount, provider: venue.provider, routeDisplay: venue.routeDisplay };
   };
 
@@ -373,7 +388,11 @@ async function executeSingleHopSwap(params: {
     });
     // Top up gas before the retry quote is minted so it does not age during the transfer.
     if (params.gasRoute === "PAYMASTER_TOKEN_DEDUCT" && !(await isPaymasterSponsorshipLive().catch(() => false))) {
-      await sponsorSmartAccountGasFromRelayer(params.smartAccountAddress);
+      await sponsorSmartAccountGasFromRelayer({
+        userId: params.userId,
+        smartAccountAddress: params.smartAccountAddress,
+        reimbursementUnits: params.feeTransferCall ? swapFeeCallUnits(params.feeTransferCall) : 0n,
+      });
     }
     return prepareAndExecute(retrySlippageBps, lastVenueTool ? [lastVenueTool] : undefined);
   }
@@ -674,13 +693,6 @@ export async function POST(request: Request) {
       return releaseSpend(apiError(422, "INSUFFICIENT_BALANCE", preflight.message ?? "Not enough ETH on Base for network gas."));
     }
 
-    // Step 1 - pre-quote gas sponsorship. When the managed paymaster is unavailable the relayer
-    // top-up is a separate transaction whose confirmation takes seconds, so it must complete
-    // before the 0x quote is minted; otherwise the quote is already aged before execution starts.
-    if (preflight.route === "PAYMASTER_TOKEN_DEDUCT" && !(await isPaymasterSponsorshipLive().catch(() => false))) {
-      await sponsorSmartAccountGasFromRelayer(smartAccountAddress);
-    }
-
     let feeUnits =
       preflight.route === "PAYMASTER_TOKEN_DEDUCT" && preflight.gasFeeTokenUnits && BigInt(preflight.gasFeeTokenUnits) > 0n
         ? BigInt(preflight.gasFeeTokenUnits)
@@ -688,6 +700,14 @@ export async function POST(request: Request) {
     if (preflight.route === "PAYMASTER_TOKEN_DEDUCT" && preflight.gasFeeTokenSymbol === quote.sellToken) {
       const headroom = onChainSellBalance > sellUnits ? onChainSellBalance - sellUnits : 0n;
       feeUnits = feeUnits > headroom ? headroom : feeUnits;
+    }
+
+    // Step 1 - pre-quote gas sponsorship. When the managed paymaster is unavailable the relayer
+    // top-up is a separate transaction whose confirmation takes seconds, so it must complete
+    // before the 0x quote is minted; otherwise the quote is already aged before execution starts.
+    // The top-up only happens against the exact reimbursement leg this batch carries.
+    if (preflight.route === "PAYMASTER_TOKEN_DEDUCT" && !(await isPaymasterSponsorshipLive().catch(() => false))) {
+      await sponsorSmartAccountGasFromRelayer({ userId: user.id, smartAccountAddress, reimbursementUnits: feeUnits });
     }
     const feeTokenAddress = (preflight.gasFeeTokenSymbol === "USDC" ? BASE_USDC_ADDRESS : sell.address) as Address;
     const buildFeeTransferCall = (tokenAddress: Address, units: bigint): SponsoredCall | null =>
@@ -808,7 +828,11 @@ export async function POST(request: Request) {
       }
 
       if (preflight.route === "PAYMASTER_TOKEN_DEDUCT" && !(await isPaymasterSponsorshipLive().catch(() => false))) {
-        await sponsorSmartAccountGasFromRelayer(smartAccountAddress);
+        await sponsorSmartAccountGasFromRelayer({
+          userId: user.id,
+          smartAccountAddress,
+          reimbursementUnits: leg2FeeTransferCall ? feeUnits : 0n,
+        });
       }
 
       try {
@@ -932,6 +956,14 @@ export async function POST(request: Request) {
           toSymbol: quote.buyToken,
         },
       });
+    }
+
+    // Post-execution drift check: the reimbursement was sized from the preflight estimate, and a
+    // systematic gap between it and what the chain actually charged is exactly the mis-pricing
+    // the treasury can bleed through - so divergence past the alert threshold pages.
+    const driftEstimate = Number(preflight.estimatedGasEth);
+    if (executedTxHash !== "0x0" && Number.isFinite(driftEstimate) && driftEstimate > 0) {
+      reportGasEstimateDrift({ actionType: "swap", estimatedGasEth: driftEstimate, txHash: executedTxHash });
     }
 
     return Response.json({

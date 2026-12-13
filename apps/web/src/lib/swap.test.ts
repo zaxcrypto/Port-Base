@@ -136,7 +136,9 @@ describe("live swap execution reliability invariants", () => {
     expect(executeRouteSource).toContain("feeUnits = feeUnits > headroom ? headroom : feeUnits");
     expect(executeRouteSource).toContain("fetchOdosBaseSwap({");
     expect(executeRouteSource).toContain("const retrySlippageBps = Math.min(300, params.slippageBps + 100)");
-    expect((executeRouteSource.match(/sponsorSmartAccountGasFromRelayer\(smartAccountAddress\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    // Both sponsorship points now carry the exact reimbursement evidence and per-user identity.
+    expect((executeRouteSource.match(/sponsorSmartAccountGasFromRelayer\(\{/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((executeRouteSource.match(/reimbursementUnits:/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 
   it("routes through Jumper / LI.FI first with 0x and Odos fallbacks, no max approval, no 0x key gate", () => {

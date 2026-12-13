@@ -60,12 +60,65 @@ const RELAYER_GAS_TOP_UP_WEI = 60_000_000_000_000n; // 0.00006 ETH, enough for a
  * gas. Returns false when no relayer is configured or the top-up cannot land - never throws,
  * since the caller still has the plain ETH fallback.
  */
-export async function sponsorSmartAccountGasFromRelayer(
-  smartAccountAddress: Address,
-  minBalanceWei: bigint = RELAYER_GAS_TOP_UP_WEI,
-): Promise<boolean> {
+/**
+ * Relayer top-up accounting: the sponsorship exists to bootstrap gasless execution, never to
+ * fund an account. Without these caps a user can cycle sponsored actions and sweep the topped-up
+ * ETH out through legitimate sends, draining the relayer a few cents at a time forever.
+ */
+const RELAYER_TOP_UP_DAILY_USER_CAP = 3;
+const RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP = 10;
+
+/**
+ * Tops up a smart account from the relayer EOA, but only when the economics close:
+ * - `reimbursementUnits` is the batch's treasury reimbursement leg in base units and must be
+ *   positive - a top-up the batch does not pay back is a plain gift of ETH and never happens.
+ * - At most 3 top-ups per user per rolling 24h and 10 lifetime per smart account, accounted in
+ *   the smart_account_gas_topups ledger. The caps and the ledger write both fail closed: when
+ *   the database cannot answer, no sponsorship happens.
+ */
+export async function sponsorSmartAccountGasFromRelayer(params: {
+  userId: string;
+  smartAccountAddress: Address;
+  reimbursementUnits: bigint;
+  minBalanceWei?: bigint;
+}): Promise<boolean> {
+  const { userId, smartAccountAddress, reimbursementUnits } = params;
+  const minBalanceWei = params.minBalanceWei ?? RELAYER_GAS_TOP_UP_WEI;
+  if (reimbursementUnits <= 0n) {
+    log.warn("cdp relayer gas sponsorship refused: batch carries no treasury reimbursement leg", { smartAccountAddress });
+    return false;
+  }
   const raw = envValue("RELAYER_PRIVATE_KEY")?.trim();
   if (!raw) return false;
+  try {
+    const { db } = await import("@/db/client");
+    const { smartAccountGasTopups } = await import("@/db/schema");
+    const { and, eq, gte, sql } = await import("drizzle-orm");
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [dailyRow] = await db()
+      .select({ count: sql<number>`count(*)::int` })
+      .from(smartAccountGasTopups)
+      .where(and(eq(smartAccountGasTopups.userId, userId), gte(smartAccountGasTopups.createdAt, since)));
+    if ((dailyRow?.count ?? 0) >= RELAYER_TOP_UP_DAILY_USER_CAP) {
+      log.warn("cdp relayer gas sponsorship refused: daily per-user cap reached", { userId, smartAccountAddress });
+      return false;
+    }
+    const [lifetimeRow] = await db()
+      .select({ count: sql<number>`count(*)::int` })
+      .from(smartAccountGasTopups)
+      .where(eq(smartAccountGasTopups.smartAccountAddress, smartAccountAddress.toLowerCase()));
+    if ((lifetimeRow?.count ?? 0) >= RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP) {
+      log.warn("cdp relayer gas sponsorship refused: lifetime per-account cap reached", { smartAccountAddress });
+      return false;
+    }
+  } catch (error) {
+    // Fail closed: an unaccountable top-up is exactly what the caps exist to prevent.
+    log.warn("cdp relayer gas sponsorship refused: accounting unavailable", {
+      smartAccountAddress,
+      error: error instanceof Error ? error.message.slice(0, 160) : String(error),
+    });
+    return false;
+  }
   try {
     const account = privateKeyToAccount(parseHexPrivateKey(raw, "RELAYER_PRIVATE_KEY"));
     const publicClient = getBaseMainnetClient();
@@ -87,6 +140,23 @@ export async function sponsorSmartAccountGasFromRelayer(
     });
     log.info("cdp relayer gas sponsorship top-up", { smartAccountAddress, topUpWei: topUpWei.toString() });
     await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 25_000 });
+    try {
+      const { db } = await import("@/db/client");
+      const { smartAccountGasTopups } = await import("@/db/schema");
+      await db().insert(smartAccountGasTopups).values({
+        userId,
+        smartAccountAddress: smartAccountAddress.toLowerCase(),
+        amountWei: topUpWei.toString(),
+        txHash: hash,
+      });
+    } catch (ledgerError) {
+      // The ETH already moved - the ledger write failing must not pretend the top-up never
+      // happened, so this logs loudly for the drift it creates in the caps.
+      log.error("cdp relayer gas top-up ledger write failed after confirmed transfer", {
+        smartAccountAddress,
+        error: ledgerError instanceof Error ? ledgerError.message.slice(0, 160) : String(ledgerError),
+      });
+    }
     return true;
   } catch (error) {
     log.warn("cdp relayer gas sponsorship failed", {
@@ -102,6 +172,12 @@ export async function sendCdpSponsoredCalls(params: {
   calls: Array<{ to: Address; data?: Hex; value?: bigint; overrideGasLimit?: bigint }>;
   /** Pre-flight deterministic route: USER_NATIVE_ETH skips the paymaster roundtrip entirely. */
   gasRoute?: "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH";
+  /**
+   * The batch's treasury reimbursement leg in base units, when one exists. The relayer top-up
+   * fallback below only ever fires against positive evidence - a batch that does not pay its
+   * gas back is never topped up, it simply fails.
+   */
+  reimbursementUnits?: bigint;
 }): Promise<{ userOpHash: Hex; txHash: Hex; sponsored: boolean }> {
   const cdp = getCdpClient();
   const paymasterUrl = envValue("CDP_PAYMASTER_URL");
@@ -185,7 +261,11 @@ export async function sendCdpSponsoredCalls(params: {
       }
     }
     if (!sent) {
-      const toppedUp = await sponsorSmartAccountGasFromRelayer(smartAccount.address);
+      const toppedUp = await sponsorSmartAccountGasFromRelayer({
+        userId: params.userId,
+        smartAccountAddress: smartAccount.address,
+        reimbursementUnits: params.reimbursementUnits ?? 0n,
+      });
       if (toppedUp) sponsored = true;
       sent = await submit(false);
     }
