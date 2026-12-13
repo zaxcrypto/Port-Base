@@ -140,18 +140,110 @@ export function findProfileNameBlock(doc: Document, handle: string): HTMLElement
   return null;
 }
 
-/** The sidebar module container of the "Live on X" section, or the sidebar column itself. */
-export function findSidebarAnchor(doc: Document): { parent: HTMLElement; before: HTMLElement | null } | null {
-  const column = doc.querySelector<HTMLElement>('[data-testid="sidebarColumn"]');
-  if (!column) return null;
-  for (const span of Array.from(column.querySelectorAll("span"))) {
-    const text = span.textContent?.trim() ?? "";
-    if (!/^live on x/i.test(text) && !/^what's happening/i.test(text)) continue;
-    let module: HTMLElement = span;
-    while (module.parentElement && module.parentElement !== column) module = module.parentElement;
-    if (module !== span) return { parent: column, before: module };
+/** The sidebar module headings X uses, in priority order: the card our Zone B sits directly above. */
+const SIDEBAR_HEADINGS = [/^live on x$/i, /^what’s happening$/i, /^what's happening$/i, /^you might like$/i];
+
+/** An element's own rounded-card radius, 0 when square; X sidebar modules round at 16px. */
+function cornerRadius(el: Element, styles: (el: Element) => CSSStyleDeclaration): number {
+  const radius = parseFloat(styles(el).borderTopLeftRadius);
+  return Number.isFinite(radius) ? radius : 0;
+}
+
+/** The leaf span/h2/h3 carrying a sidebar module heading inside `scope`, in priority order. */
+function findModuleHeading(scope: Element | Document): Element | null {
+  const candidates = Array.from(scope.querySelectorAll("span, h2, h3"));
+  for (const pattern of SIDEBAR_HEADINGS) {
+    for (const el of candidates) {
+      const text = el.textContent?.trim() ?? "";
+      if (text.length > 40) continue;
+      if (pattern.test(text)) return el;
+    }
   }
-  return { parent: column, before: null };
+  return null;
+}
+
+/**
+ * The right-hand sidebar column on either X web app: the old one's `[data-testid="sidebarColumn"]`,
+ * the new one's semantic `<aside>` that sits outside `<main>` on the right half of the viewport.
+ */
+export function findSidebarColumn(doc: Document): HTMLElement | null {
+  const testid = doc.querySelector<HTMLElement>('[data-testid="sidebarColumn"]');
+  if (testid) return testid;
+  const viewWidth = doc.documentElement?.clientWidth ?? 0;
+  let best: { aside: HTMLElement; score: number } | null = null;
+  for (const aside of Array.from(doc.querySelectorAll<HTMLElement>("aside"))) {
+    if (aside.closest("main")) continue;
+    const rect = aside.getBoundingClientRect();
+    if (rect.width < 200 || rect.width > 560) continue;
+    if (viewWidth > 0 && rect.left < viewWidth * 0.45) continue;
+    // Score the evidence: sitting next to <main> is how X nests the sidebar, the search input or
+    // a module heading only live in the right column - this keeps the left navigation rail from
+    // ever winning on wide screens where it can drift past the viewport midpoint.
+    let score = 0;
+    if (aside.parentElement?.querySelector("main")) score += 2;
+    if (aside.querySelector("input") || findModuleHeading(aside) !== null) score += 2;
+    if (!best || score > best.score) best = { aside, score };
+  }
+  return best?.aside ?? null;
+}
+
+/**
+ * The module card a heading belongs to: walk up to the first rounded container (X sidebar cards
+ * round at 16px in both apps); when nothing rounds, the heading's highest ancestor still inside
+ * the sidebar. Never climbs past the sidebar column itself.
+ */
+function moduleCardFor(heading: Element, column: HTMLElement, styles: (el: Element) => CSSStyleDeclaration): HTMLElement | null {
+  let node: HTMLElement | null = heading.parentElement;
+  let topInside: HTMLElement | null = null;
+  for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
+    if (node === column) break;
+    if (!column.contains(node)) break;
+    topInside = node;
+    if (cornerRadius(node, styles) >= 8) return node;
+  }
+  return topInside;
+}
+
+export interface SidebarAnchor {
+  /** The element our host inserts into. */
+  parent: HTMLElement;
+  /** The sibling our host inserts before. */
+  before: HTMLElement | null;
+  /** True when anchored precisely above a module card; false for the looser fallback positions. */
+  precise: boolean;
+}
+
+/**
+ * Where Zone B goes inside the sidebar: directly above the "Live on X" (or "What's happening" /
+ * "You might like") module card when one is on screen; otherwise just below the search input's
+ * block; otherwise the top of the column. Null when there is no sidebar on screen at all - X
+ * lazy-loads it, so callers keep re-checking on the mutation stream.
+ */
+export function findSidebarAnchor(doc: Document, styles: (el: Element) => CSSStyleDeclaration): SidebarAnchor | null {
+  const column = findSidebarColumn(doc);
+  if (!column) return null;
+
+  const heading = findModuleHeading(column);
+  if (heading) {
+    const card = moduleCardFor(heading, column, styles);
+    if (card && card.parentElement) return { parent: card.parentElement as HTMLElement, before: card, precise: true };
+  }
+
+  // Below the search box: climb from the input while the parent still wraps the search area.
+  const input = column.querySelector<HTMLElement>('[data-testid="SearchBox_Search_Input"]') ?? column.querySelector<HTMLElement>("input");
+  if (input) {
+    let block: HTMLElement | null = input.parentElement;
+    while (block && block.parentElement && block.parentElement !== column && block.parentElement.querySelectorAll("input").length > 0) {
+      block = block.parentElement;
+    }
+    if (block && column.contains(block) && block.nextElementSibling instanceof HTMLElement && block.parentElement) {
+      return { parent: block.parentElement as HTMLElement, before: block.nextElementSibling as HTMLElement, precise: false };
+    }
+  }
+
+  const first = column.firstElementChild;
+  if (first instanceof HTMLElement) return { parent: column, before: first, precise: false };
+  return { parent: column, before: null, precise: false };
 }
 
 const SHARED_FONT = `font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;`;
@@ -214,12 +306,27 @@ function zoneBStyle(theme: WidgetTheme): string {
 `;
 }
 
+/**
+ * The Zone B placement decision, pure for tests: what the host needs given whether it is mounted,
+ * whether it already sits at the precise module anchor, and where the sidebar wants it now. Data
+ * flow never enters this - re-anchoring after an X re-render costs zero requests by construction.
+ */
+export type ZoneBPlacement = "skip" | "remove" | "insert";
+
+export function zoneBPlacementAction(hostConnected: boolean, wasPrecise: boolean, anchor: SidebarAnchor | null): ZoneBPlacement {
+  if (!anchor) return "remove";
+  if (hostConnected && wasPrecise) return "skip";
+  return "insert";
+}
+
 export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void; teardown(): void } {
   const zoneAHost = document.createElement("div");
   zoneAHost.setAttribute(ZONE_A_ATTR, "");
   const zoneARoot = zoneAHost.attachShadow({ mode: "closed" });
   const zoneBHost = document.createElement("div");
   zoneBHost.setAttribute(ZONE_B_ATTR, "");
+  // X's sidebar is a flex column in both apps: never let the host compress or shrink-wrap.
+  zoneBHost.style.cssText = "display: block; width: 100%; flex-shrink: 0; align-self: stretch;";
   const zoneBRoot = zoneBHost.attachShadow({ mode: "closed" });
 
   let handle: string | null = null;
@@ -227,6 +334,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
   let failed = false;
   let asking = false;
   let renderSig = "";
+  let zoneBPrecise = false;
 
   async function ensureData(next: string): Promise<void> {
     if (asking || data || failed) return;
@@ -444,15 +552,35 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     } else {
       zoneAHost.remove();
     }
-    const sidebar = findSidebarAnchor(document);
-    if (sidebar && data) {
-      const wanted = sidebar.before;
-      if (zoneBHost.parentElement !== sidebar.parent || (wanted && zoneBHost.nextElementSibling !== wanted)) {
-        sidebar.parent.insertBefore(zoneBHost, wanted ?? sidebar.parent.firstElementChild);
-      }
-    } else {
+    if (!data) {
       zoneBHost.remove();
+      zoneBPrecise = false;
+      return;
     }
+    // Cheap path: once the host is mounted at the precise module anchor, X so rarely reorders
+    // sidebar modules that re-measuring computed styles every frame would be waste. When React
+    // wipes the sidebar our host disconnects and lands back here; a fallback-placed host keeps
+    // looking for the precise module anchor as the lazy sidebar content loads in.
+    if (zoneBHost.isConnected && zoneBPrecise) return;
+    const sidebar = findSidebarAnchor(document, getComputedStyle);
+    const action = zoneBPlacementAction(zoneBHost.isConnected, zoneBPrecise, sidebar);
+    if (action === "skip") return;
+    if (action === "remove" || !sidebar) {
+      zoneBHost.remove();
+      zoneBPrecise = false;
+      return;
+    }
+    const wellPlaced =
+      zoneBHost.parentElement === sidebar.parent &&
+      (sidebar.before === null ? zoneBHost.nextElementSibling !== null : zoneBHost.nextElementSibling === sidebar.before);
+    if (wellPlaced && sidebar.precise) {
+      zoneBPrecise = true;
+      return;
+    }
+    if (wellPlaced && !sidebar.precise && zoneBHost.isConnected) return;
+    if (sidebar.before) sidebar.parent.insertBefore(zoneBHost, sidebar.before);
+    else sidebar.parent.insertBefore(zoneBHost, sidebar.parent.firstElementChild);
+    zoneBPrecise = sidebar.precise;
   }
 
   function place(): void {
@@ -463,6 +591,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
         data = null;
         failed = false;
         renderSig = "";
+        zoneBPrecise = false;
       }
       zoneAHost.remove();
       zoneBHost.remove();
@@ -473,6 +602,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       data = null;
       failed = false;
       renderSig = "";
+      zoneBPrecise = false;
       zoneAHost.remove();
       zoneBHost.remove();
       void ensureData(current);
