@@ -45,8 +45,17 @@ test("isXHost and extension registration scope X DOM injection strictly to X", (
   assert.ok(content.includes('themeObserver.observe(document.body, { attributes: true, attributeFilter: ["style", "class"] })'));
   // Re-observing the same target with one observer would replace the childList registration.
   assert.ok(!content.includes('observer.observe(document.documentElement, { attributes: true'));
-  assert.ok(content.includes(":host([data-idle]) { opacity: 0.5; }"));
-  assert.ok(content.includes("opacity 250ms ease"));
+  // Activity state never sits on the page-visible host: the orb dims through the button inside
+  // its closed shadow tree, so a host page cannot observe call/notification timing on attributes.
+  assert.ok(content.includes("button[data-idle] { opacity: 0.5; }"));
+  assert.ok(!content.includes(":host([data-idle])"), "host never carries activity state");
+  assert.ok(!content.includes(":host([data-call])"), "host never carries call state");
+  assert.ok(!content.includes(":host([data-notify])"), "host never carries notify state");
+  assert.ok(!content.includes(":host([data-attention])"), "host never carries attention state");
+  assert.ok(!content.includes(":host([data-opened])"), "host never carries opened state");
+  assert.ok(!content.includes(":host([data-blink])"), "host never carries blink state");
+  assert.ok(!content.includes(":host([data-stack])"), "host never carries stack state");
+  assert.ok(content.includes("transition: opacity 250ms ease"));
 });
 
 test("isPollingRelevantTabUrl matches X, Twitter, fazer.pro, localhost, and the web origin only", () => {

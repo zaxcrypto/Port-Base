@@ -1,5 +1,6 @@
 declare const IS_PRODUCTION: boolean;
 
+import { createOrbTamperWatch } from "./orb-tamper-watch.ts";
 import { applyBrandVars, FAZER_LOGO_PALETTE, SURFACE_THEMES } from "./brand.ts";
 import { DOT, payButtonFor, svg } from "./pay-button.ts";
 import { X_SITE } from "./x-site.ts";
@@ -116,19 +117,20 @@ function initFloatingOrb(): void {
   const WALLET_STYLE = `
 :host {
   all: initial; position: fixed; z-index: 0; display: block; opacity: 1; overflow: visible;
-  transition: left 240ms cubic-bezier(0.16, 1, 0.3, 1), top 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 250ms ease;
+  transition: left 240ms cubic-bezier(0.16, 1, 0.3, 1), top 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 :host([data-global]) { z-index: 2147483646; }
-:host([data-idle]) { opacity: 0.5; }
-:host([data-notify]), :host([data-idle][data-notify]) { opacity: 1 !important; }
-:host([data-notify]) { transition: left 240ms cubic-bezier(0.16, 1, 0.3, 1), top 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 60ms ease-out !important; }
-:host([data-dragging]) { transition: none; opacity: 1; }
+button[data-idle] { opacity: 0.5; }
+button[data-notify], button[data-idle][data-notify] { opacity: 1 !important; }
+button[data-notify] { transition: opacity 60ms ease-out !important; }
+:host([data-dragging]) { transition: none; }
 button {
   position: relative; display: block; box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 0;
   border: 0; background: none; cursor: pointer; outline: none; touch-action: none; overflow: visible;
   user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  transition: opacity 250ms ease;
 }
-:host([data-dragging]) button { cursor: grabbing; }
+:host([data-dragging]) button { cursor: grabbing; opacity: 1; }
 /* The pill: X's own glass behind the orb, opening toward the page, with what the button does. */
 .pill {
   position: absolute; top: 50%; right: 0; display: flex; align-items: center; box-sizing: border-box;
@@ -150,19 +152,19 @@ button {
   width: var(--dots-pill, 205px); opacity: 1; transform: translateX(0);
 }
 :host(:not([data-dragging])) button:is(:hover, :focus-visible) .label { opacity: 1; transition: opacity 200ms 90ms; }
-:host([data-notify]) .pill, button[data-notify] .pill, .pill[data-notify] {
+button[data-notify] .pill, .pill[data-notify] {
   width: var(--dots-notify-pill, 268px); min-width: 200px; max-width: min(320px, calc(100vw - 28px));
   opacity: 1; transform: translateX(0); pointer-events: auto;
 }
-:host([data-notify]) .label, button[data-notify] .label, .pill[data-notify] .label {
+button[data-notify] .label, .pill[data-notify] .label {
   flex: 0 1 100%; min-width: 0; max-width: 100%; opacity: 1; overflow: hidden; text-overflow: ellipsis;
   transition: opacity 200ms 70ms;
 }
 /* While dragging, open, or displaying a notification portal pill, hide the inner hover pill. */
-:host([data-dragging]) .pill, :host([data-open]) .pill, :host([data-notify]) .pill { display: none !important; }
+:host([data-dragging]) .pill, :host([data-open]) .pill, button[data-notify] .pill { display: none !important; }
 /* While the call/toast stack owns the portal the white hover pill never renders; hover lifts the orb. */
-:host([data-stack]) .pill { display: none !important; }
-:host([data-stack]:not([data-dragging])) button:is(:hover, :focus-visible) .orb { scale: 1.05; }
+button[data-stack] .pill { display: none !important; }
+:host(:not([data-dragging])) button[data-stack]:is(:hover, :focus-visible) .orb { scale: 1.05; }
 /* The orb: the Fazer sphere, floating gently, with eyes. */
 .orb {
   position: absolute; inset: 2px; border-radius: 50%; background: var(--fazer-sphere, ${DOT});
@@ -170,7 +172,7 @@ button {
   animation: dots-float 3.6s ease-in-out infinite; transition: scale 160ms;
 }
 @keyframes dots-float { 0%, 100% { translate: 0 1.5px; } 50% { translate: 0 -1.5px; } }
-:host([data-attention]) .orb, button[data-attention] .orb {
+button[data-attention] .orb {
   animation: dots-hop 650ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
 }
 @keyframes dots-hop {
@@ -187,8 +189,8 @@ button {
   width: 13%; height: 26%; border-radius: 9999px; background: #fff; box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.22);
   transform-origin: center; transition: scale 70ms ease-in;
 }
-:host([data-blink]) .eye { scale: 1 0.12; }
-:host([data-attention]) .eye, button[data-attention] .eye {
+button[data-blink] .eye { scale: 1 0.12; }
+button[data-attention] .eye {
   animation: dots-double-blink 520ms ease-in-out 1 both;
 }
 @keyframes dots-double-blink {
@@ -203,17 +205,17 @@ button:focus-visible .orb { outline: 2px solid var(--fazer-ring); outline-offset
 /* A press sinks in, and opening the wallet sends a Fazer ring out from the orb. */
 :host(:not([data-dragging])) button:active .orb { scale: 0.92; }
 .ring { position: absolute; inset: 2px; border-radius: 50%; pointer-events: none; }
-:host([data-opened]) .ring { animation: dots-ring 560ms cubic-bezier(0.16, 1, 0.3, 1); }
-:host([data-call]) .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+button[data-opened] .ring { animation: dots-ring 560ms cubic-bezier(0.16, 1, 0.3, 1); }
+button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
 @keyframes dots-ring { from { box-shadow: 0 0 0 0 rgb(var(--fazer-accent-rgb, 49 92 255) / 0.45); } to { box-shadow: 0 0 0 16px rgb(var(--fazer-accent-rgb, 49 92 255) / 0); } }
 @media (prefers-reduced-motion: reduce) {
   :host, .pill, .label, .eyes, .eye, .orb { transition: none; }
   .orb { animation: none; }
-  :host([data-attention]) .orb, button[data-attention] .orb, :host([data-attention]) .eye, button[data-attention] .eye { animation: none; }
+  button[data-attention] .orb, button[data-attention] .eye { animation: none; }
   .eyes { translate: none; }
-  :host([data-blink]) .eye { scale: none; }
-  :host([data-dragging]) .orb, :host(:not([data-dragging])) button:active .orb, :host([data-stack]:not([data-dragging])) button:is(:hover, :focus-visible) .orb { scale: none; }
-  :host([data-opened]) .ring, :host([data-call]) .ring { animation: none; }
+  button[data-blink] .eye { scale: none; }
+  :host([data-dragging]) .orb, :host(:not([data-dragging])) button:active .orb, :host(:not([data-dragging])) button[data-stack]:is(:hover, :focus-visible) .orb { scale: none; }
+  button[data-opened] .ring, button[data-call] .ring { animation: none; }
 }
 @media print { :host { display: none; } }
 `;
@@ -363,6 +365,7 @@ button:focus-visible .orb { outline: 2px solid var(--fazer-ring); outline-offset
     if (!press.moved && Math.hypot(event.clientX - press.startX, event.clientY - press.startY) < 5) return;
     press.moved = true;
     walletHost.dataset.dragging = "";
+    walletButton.dataset.dragging = "";
     orbNotificationDom.setDragging(true);
     idle.setDragging(true);
     const size = walletHost.offsetWidth;
@@ -383,6 +386,7 @@ button:focus-visible .orb { outline: 2px solid var(--fazer-ring); outline-offset
     const moved = press.moved;
     press = null;
     delete walletHost.dataset.dragging;
+    delete walletButton.dataset.dragging;
     orbNotificationDom.setDragging(false);
     idle.setDragging(false);
     if (!moved || !prefs) return;
@@ -405,8 +409,8 @@ button:focus-visible .orb { outline: 2px solid var(--fazer-ring); outline-offset
 
   const idle = createOrbIdleController({
     onDimChange: (dimmed) => {
-      if (dimmed) walletHost.dataset.idle = "";
-      else delete walletHost.dataset.idle;
+      if (dimmed) walletButton.dataset.idle = "";
+      else delete walletButton.dataset.idle;
     },
   });
 
@@ -482,15 +486,15 @@ button:focus-visible .orb { outline: 2px solid var(--fazer-ring); outline-offset
   const orbCallPill = createOrbCallPillController({
     renderCall: (state, nowMs) => {
       orbRenderedCallId = state.callId;
-      if (state.phase === "incoming" || state.phase === "outgoing") walletHost.dataset.call = "";
-      else delete walletHost.dataset.call;
+      if (state.phase === "incoming" || state.phase === "outgoing") walletButton.dataset.call = "";
+      else delete walletButton.dataset.call;
       // Peer identity, call phase and the action list live inside the closed shadow tree (the
       // pill), never on host-page-visible attributes.
       notifyPillDom.renderCall(state, nowMs);
     },
     clearCall: () => {
       orbRenderedCallId = null;
-      delete walletHost.dataset.call;
+      delete walletButton.dataset.call;
       notifyPillDom.clearCall();
     },
     showPill: () => orbNotificationDom.revealPortal(),
@@ -509,7 +513,9 @@ button:focus-visible .orb { outline: 2px solid var(--fazer-ring); outline-offset
     isPanelOpen: () => sheetOpen,
     onRender: (view) => {
       notifyStackDom.render(view);
-      notifyHost.dataset.overflowCount = String(view.hiddenCount);
+      if (typeof IS_PRODUCTION !== "undefined" && !IS_PRODUCTION) {
+        notifyHost.dataset.overflowCount = String(view.hiddenCount);
+      }
       orbNotificationDom.refreshVisibility();
       writeStackProbe();
     },
@@ -566,10 +572,10 @@ button:focus-visible .orb { outline: 2px solid var(--fazer-ring); outline-offset
     openSheet();
     // Restart the ring even on a quick second press.
     clearTimeout(ringDone);
-    delete walletHost.dataset.opened;
-    void walletHost.offsetWidth;
-    walletHost.dataset.opened = "";
-    ringDone = setTimeout(() => delete walletHost.dataset.opened, 600);
+    delete walletButton.dataset.opened;
+    void walletButton.offsetWidth;
+    walletButton.dataset.opened = "";
+    ringDone = setTimeout(() => delete walletButton.dataset.opened, 600);
   }
 
   walletButton.addEventListener("click", () => {
@@ -699,8 +705,8 @@ button:focus-visible .orb { outline: 2px solid var(--fazer-ring); outline-offset
 
   function blink(): void {
     if (walletHost.isConnected && !reducedMotion.matches && document.visibilityState === "visible") {
-      walletHost.dataset.blink = "";
-      setTimeout(() => delete walletHost.dataset.blink, 130);
+      walletButton.dataset.blink = "";
+      setTimeout(() => delete walletButton.dataset.blink, 130);
     }
     blinkTimer = setTimeout(blink, 2600 + Math.random() * 4000);
   }
@@ -1183,7 +1189,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
       if (walletHost.parentNode !== document.documentElement) document.documentElement.append(walletHost);
     }
     if (!wasConnected) idle.start();
-    if (!pillWidth && !("notify" in walletHost.dataset)) {
+    if (!pillWidth && !("notify" in walletButton.dataset)) {
       pillWidth = Math.max(walletLabel.scrollWidth, walletLabel.offsetWidth, 205);
       host.setProperty("--dots-pill", `${pillWidth}px`);
     }
@@ -1306,6 +1312,9 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
    * closed shadow root. Anchor and rows always describe the same frame.
    */
   function writeStackProbe(anchor?: { left: number; top: number; width: number; height: number }): void {
+    // Probe rows are instrumentation for development and tests only: in production the host
+    // never carries live notification geometry an outside page could measure activity through.
+    if (typeof IS_PRODUCTION === "undefined" || IS_PRODUCTION) return;
     try {
       stackProbeFrame += 1;
       notifyHost.dataset.frame = String(stackProbeFrame);
@@ -1334,6 +1343,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
 
   /** Mirrors the inside-shadow hover pill's expanded state onto the host for external probes. */
   function updatePillProbe(): void {
+    if (typeof IS_PRODUCTION === "undefined" || IS_PRODUCTION) return;
     try {
       const rect = walletPill.getBoundingClientRect();
       walletHost.dataset.pillExpanded = rect.width > 80 && rect.height > 20 ? "true" : "false";
@@ -1377,9 +1387,39 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
 
   let tornDown = false;
 
+  /**
+   * The orb floats inside pages Fazer does not control, and its hosts are plain page DOM: a
+   * hostile page can make them invisible yet clickable (the clickjacker's primitive), restyle
+   * or detach them. Legitimate host state is constant - activity lives inside the closed
+   * shadow tree now - so any deviation is manipulation, and the only safe answer is removing
+   * every interactive orb surface from the page for the rest of its lifetime.
+   */
+  const tamperWatch = createOrbTamperWatch({
+    hosts: () => [
+      {
+        element: walletHost as never,
+        // The user can hide the orb entirely in settings, and before preferences load it is
+        // legitimately unmounted - only a mounted-should-be-visible orb is protected.
+        expectVisible: () => Boolean(prefs) && !prefs?.hidden,
+        zIndexes: () => ["0", "2147483646"],
+      },
+      {
+        element: notifyHost as never,
+        expectVisible: () => !notifyHost.hidden,
+        expectPointerEventsNone: true,
+        zIndexes: () => ["2147483647"],
+      },
+    ],
+    onTamper: (reason) => {
+      console.warn("[fazer] orb host tampered with, tearing down:", reason);
+      teardown();
+    },
+  });
+
   function teardown(): void {
     if (tornDown) return;
     tornDown = true;
+    tamperWatch.teardown();
     observer.disconnect();
     themeObserver.disconnect();
     removeRuntimeMessageListener(onRuntimeMessage);
