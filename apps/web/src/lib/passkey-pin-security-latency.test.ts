@@ -75,8 +75,8 @@ describe("passkey & PIN latency optimizations", () => {
   it("eliminates wasted Round-1 POST /api/send round-trip before opening Tier 2 verification", () => {
     const wizardSrc = src("src/app/(app)/send/send-wizard.tsx");
     const fnStart = wizardSrc.indexOf("async function runWithTier2Verification");
-    const fnBlock = wizardSrc.slice(fnStart, fnStart + 800);
-    const promptIdx = fnBlock.indexOf('await requestMfaStepUp("send", "Confirm Transfer")');
+    const fnBlock = wizardSrc.slice(fnStart, fnStart + 1200);
+    const promptIdx = fnBlock.indexOf('await requestMfaStepUp("send", "Confirm Transfer", stepUpOpts)');
     const execIdx = fnBlock.indexOf("await execute(null, stepUpToken)");
     expect(promptIdx).toBeGreaterThan(-1);
     expect(execIdx).toBeGreaterThan(promptIdx);

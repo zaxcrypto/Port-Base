@@ -49,7 +49,7 @@ describe("in-page Fazer Send Wizard extension integration", () => {
 
   it("uses the canonical smart-default step-up sheet in frames with occlusion hardening", () => {
     const wizard = read("src/app/(app)/send/send-wizard.tsx");
-    expect(wizard).toContain('requestMfaStepUp("send", "Confirm Transfer")');
+    expect(wizard).toContain('requestMfaStepUp("send", "Confirm Transfer", stepUpOpts)');
     expect(wizard).not.toContain("passkeyOnly: onAnotherSite");
     expect(wizard).not.toContain("onAnotherSite: true");
     const modal = read("src/components/mfa-step-up-modal.tsx");

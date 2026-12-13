@@ -685,6 +685,12 @@ export function SendWizard({
   }, []);
   const [recipientRetryNonce, setRecipientRetryNonce] = useState(0);
   const onAnotherSite = useOnAnotherSite();
+  // Inside another site's frame a direct send may only ever confirm with a passkey: anything
+  // typed into the frame (PIN, password) can be overlayed or keylogged by the outer page, while
+  // the passkey ceremony is browser chrome it cannot touch. Users without a passkey hit the hard
+  // block with the Continue on Fazer escape instead of a weaker fallback. The intent-bound PIN
+  // fallback of /verify/[intentId] is a separate flow and stays exactly as designed.
+  const stepUpOpts = onAnotherSite ? { passkeyOnly: true as const } : undefined;
   const [reviewFooter, setReviewFooter] = useState<HTMLDivElement | null>(null);
   const { plain: reviewPlain, covered: reviewCovered } = useInPlainView(reviewFooter, onAnotherSite && step === "review");
   const spendSettings = useSpendSettings({ enabled: !focusedPay });
@@ -699,19 +705,19 @@ export function SendWizard({
     const status = twoFactor.status;
     const platform = getCachedPlatformPasskeySupport();
     if (!status || platform === null) return null;
-    return (
-      resolveStepUpMethodsForScope(
-        {
-          totp: status.totpConfigured,
-          passkey: status.hasPasskey,
-          pin: status.hasPin === true,
-          password: status.hasSecurityPassword,
-        },
-        platform,
-        "send",
-      )[0] ?? null
+    const methods = resolveStepUpMethodsForScope(
+      {
+        totp: status.totpConfigured,
+        passkey: status.hasPasskey,
+        pin: status.hasPin === true,
+        password: status.hasSecurityPassword,
+      },
+      platform,
+      "send",
     );
-  }, [twoFactor.status]);
+    // The phrasing must agree with what the sheet can actually offer inside the frame.
+    return (onAnotherSite ? methods.filter((method) => method === "passkey") : methods)[0] ?? null;
+  }, [twoFactor.status, onAnotherSite]);
   const outboundCooldown = useOutboundCooldown();
 
   /**
@@ -726,7 +732,7 @@ export function SendWizard({
     // Every outbound transfer requires Tier 2 step-up verification (Passkey or 6-digit PIN).
     // Prompt immediately on click instead of burning a full Round-1 POST /api/send round-trip
     // just to receive 403 APPROVAL_REQUIRED (cuts 1.5-3s of latency before the sheet opens).
-    let stepUpToken: string | null = await requestMfaStepUp("send", "Confirm Transfer");
+    let stepUpToken: string | null = await requestMfaStepUp("send", "Confirm Transfer", stepUpOpts);
     if (!stepUpToken) throw new ApprovalStopped("cancelled", "Nothing was approved.");
 
     for (let round = 1; round <= 3; round++) {
@@ -734,7 +740,7 @@ export function SendWizard({
         return await execute(null, stepUpToken);
       } catch (err) {
         if (!asksForApproval(err) || round === 3) throw err;
-        stepUpToken = await requestMfaStepUp("send", "Confirm Transfer");
+        stepUpToken = await requestMfaStepUp("send", "Confirm Transfer", stepUpOpts);
         if (!stepUpToken) throw new ApprovalStopped("cancelled", "Nothing was approved.");
       }
     }
@@ -1146,6 +1152,7 @@ export function SendWizard({
               },
               "send",
               "Confirm Transfer",
+              stepUpOpts,
             );
             const body = (await res.json().catch(() => null)) as {
               txHash?: string;
@@ -1253,6 +1260,7 @@ export function SendWizard({
               },
               "send",
               "Confirm Transfer",
+              stepUpOpts,
             );
             const body = (await res.json().catch(() => null)) as {
               txHash?: string;
@@ -1420,6 +1428,7 @@ export function SendWizard({
               },
               "send",
               "Confirm Transfer",
+              stepUpOpts,
             );
             const body = (await res.json().catch(() => null)) as {
               payment?: {

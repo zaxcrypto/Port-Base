@@ -23,7 +23,9 @@ import {
   type ActiveMfaMethod,
 } from "@/lib/use-two-factor-status";
 
-type ModalView = "loading" | "choose" | ActiveMfaMethod;
+// "passkey-required" is the framed-direct-send hard block: the user has no passkey, and no
+// weaker factor may be offered inside another site's frame - the only way forward is top-level.
+type ModalView = "loading" | "choose" | "passkey-required" | ActiveMfaMethod;
 
 function initialEnrolledSnapshot(actionScope: MfaActionScope): ActiveMfaMethod[] | null {
   const cached = getCachedTwoFactorStatus();
@@ -45,12 +47,14 @@ export function MfaStepUpModal({
   isOpen,
   actionScope,
   title,
+  passkeyOnly = false,
   onVerified,
   onCancel,
 }: {
   isOpen: boolean;
   actionScope: MfaActionScope;
   title?: string;
+  passkeyOnly?: boolean;
   onVerified: (token: string) => void;
   onCancel: () => void;
 }) {
@@ -83,9 +87,14 @@ export function MfaStepUpModal({
       setPasskeyFallbackNote(null);
       setPasskeyAttempted(false);
       const snap = initialEnrolledSnapshot(actionScope);
-      setEnrolled(snap);
-      const v = initialMfaMethodView(snap);
-      setView(v === "empty" ? "choose" : v);
+      const constrained = passkeyOnly && snap ? snap.filter((method) => method === "passkey") : snap;
+      setEnrolled(constrained);
+      if (passkeyOnly && constrained && !constrained.includes("passkey")) {
+        setView("passkey-required");
+      } else {
+        const v = initialMfaMethodView(constrained);
+        setView(v === "empty" ? "choose" : v);
+      }
     }
   }
 
@@ -105,14 +114,19 @@ export function MfaStepUpModal({
         platform,
         actionScope,
       );
-      setEnrolled(list);
-      const v = initialMfaMethodView(list);
-      setView(v === "empty" ? "choose" : v);
+      const constrained = passkeyOnly ? list.filter((method) => method === "passkey") : list;
+      setEnrolled(constrained);
+      if (passkeyOnly && !constrained.includes("passkey")) {
+        setView("passkey-required");
+      } else {
+        const v = initialMfaMethodView(constrained);
+        setView(v === "empty" ? "choose" : v);
+      }
     });
     return () => {
       active = false;
     };
-  }, [isOpen, enrolled, actionScope]);
+  }, [isOpen, enrolled, actionScope, passkeyOnly]);
 
   // Publish the live view so dimmed surfaces behind the sheet (send review button and the
   // like) phrase their waiting copy after the method actually in use, passkey fallback included.
@@ -486,6 +500,29 @@ export function MfaStepUpModal({
               )}
             </div>
           </div>
+        ) : view === "passkey-required" ? (
+          <div className="p-5 sm:p-6 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4">
+            <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-muted/70">
+              <Fingerprint className="size-5 text-foreground/80" />
+            </div>
+            <p className="text-[14px] font-medium text-foreground text-center text-pretty">
+              A passkey is required to send inside another site.
+            </p>
+            <p className="text-[13.5px] text-muted-foreground text-center text-pretty">
+              This page is embedded in a site that is not Fazer, so only your passkey can confirm
+              a transfer here - nothing typed into a frame can be trusted. Finish on Fazer, or add
+              a passkey in Settings first.
+            </p>
+            <a
+              href="/send"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-white text-neutral-900 border border-black/10 hover:bg-neutral-50 dark:bg-[#12151c] dark:text-white dark:border-white/15 dark:hover:bg-[#1a1e27] font-semibold text-[14.5px] transition-all active:scale-[0.99]"
+            >
+              <span>Continue on Fazer</span>
+              <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
+            </a>
+          </div>
         ) : view === "pin" ? (
           <div className="p-5 sm:p-6 pb-[max(24px,env(safe-area-inset-bottom))] space-y-3">
             <p className="text-[13.5px] text-muted-foreground text-center">
@@ -653,6 +690,7 @@ export function MfaStepUpHost() {
       isOpen={pending !== null}
       actionScope={pending?.actionScope ?? "send"}
       title={pending?.title}
+      passkeyOnly={pending?.passkeyOnly === true}
       onVerified={(token) => {
         const cur = pending;
         setPending(null);
