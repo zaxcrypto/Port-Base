@@ -550,6 +550,8 @@ export const settings = pgTable(
     appLockEnabled: boolean("app_lock_enabled").notNull().default(true),
     /** Inactivity window before App Lock re-engages: one of 30, 60, 120, 300 minutes. */
     appLockTimeoutMinutes: integer("app_lock_timeout_minutes").notNull().default(30),
+    /** When false, the public X-profile endpoint reports this user's pending funds as hidden (extension widget). */
+    showPublicPendingOnX: boolean("show_public_pending_on_x").notNull().default(true),
     updatedAt: updatedAt(),
   },
   (t) => [
@@ -746,6 +748,9 @@ export const payments = pgTable(
     index("payments_mode_held_by_account")
       .on(t.networkMode, t.recipientPlatform, t.recipientAccountId)
       .where(sql`${t.route} = 'escrow' and ${t.status} = 'held'`),
+    index("payments_x_handle_pending_idx")
+      .on(t.recipientPlatform, sql`lower(${t.recipientHandle})`, t.status)
+      .where(sql`${t.route} = 'escrow' and ${t.status} in ('pending', 'held')`),
     index("payments_mode_expiry").on(t.networkMode, t.expiresAt).where(sql`${t.status} = 'held'`),
     index("payments_mode_status_created_idx").on(t.networkMode, t.status, t.createdAt),
     index("payments_mode_recipient_created_idx")

@@ -3,6 +3,9 @@ declare const IS_PRODUCTION: boolean;
 import { applyBrandVars, FAZER_LOGO_PALETTE, SURFACE_THEMES } from "./brand.ts";
 import { DOT, payButtonFor, svg } from "./pay-button.ts";
 import { X_SITE } from "./x-site.ts";
+import { createXProfileWidget, xProfileFetchMessage } from "./x-profile-widget.ts";
+import { asXProfilePayload, type XProfileFetchResult } from "./x-profile-shared.ts";
+import { createPayModal } from "./pay-modal.ts";
 import {
   asFloatingPrefs,
   asSheetSpot,
@@ -85,6 +88,30 @@ function initFloatingOrb(): void {
 
   // The Pay button, in a profile's row of round buttons (x-site.ts), strictly scoped to X.
   const pay = onX ? payButtonFor(X_SITE, teardown, { onBeforeOpen: closeSheet }) : null;
+
+  // The X profile integration (x-profile-widget.ts): the address pill under a profile's handle and
+  // the pending-funds card in the sidebar. It asks the worker once per handle per 2-minute TTL;
+  // the worker's shared cache makes repeat views and tab switches free.
+  const widgetSendModal = onX ? createPayModal() : null;
+  const xProfileWidget = onX
+    ? createXProfileWidget({
+        sendRequest: async (handle) => {
+          const response = (await sendRuntimeMessage(xProfileFetchMessage(handle))) as XProfileFetchResult | null;
+          if (!response || typeof response !== "object") return null;
+          return {
+            ok: response.ok === true,
+            status: typeof response.status === "number" ? response.status : 0,
+            payload: asXProfilePayload(response.payload),
+            cached: response.cached === true,
+          };
+        },
+        openSend: (handle) => {
+          if (!extensionContextValid()) return;
+          closeSheet();
+          widgetSendModal?.open({ platform: "x", handle });
+        },
+      })
+    : null;
 
   // The wallet button: the Fazer orb, above X's own floating buttons at the bottom right (Grok, then Chat),
   // the size they are. It floats, blinks and watches the pointer; on hover it opens into a pill in X's own
@@ -1183,6 +1210,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
   function place(): void {
     if (!extensionContextValid()) return teardown();
     pay?.place();
+    xProfileWidget?.place();
     placeWallet();
   }
 
@@ -1382,6 +1410,8 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
     notifyStackDom.teardown();
     orbNotificationDom.hide();
     pay?.teardown();
+    xProfileWidget?.teardown();
+    widgetSendModal?.teardown();
     notifyHost.remove();
     walletHost.remove();
     sheetHost.remove();

@@ -1,0 +1,95 @@
+/**
+ * The protocol and pure rules behind the X profile widget: which pages count as profiles, what the
+ * public endpoint answers, and how the content script asks the service worker for it. Everything
+ * here is dependency-free so both sides (worker and content) and the tests share one source of truth.
+ */
+
+/** Client+server cache agreement: a handle's payload is fresh for two minutes. */
+export const X_PROFILE_CACHE_TTL_MS = 120_000;
+
+/** The content script -> worker message asking for one handle's public profile payload. */
+export const X_PROFILE_FETCH_MESSAGE = "fazer/x-profile/fetch" as const;
+
+export interface XProfilePendingItem {
+  symbol: string;
+  name: string;
+  amount: string;
+  isPasswordLocked: boolean;
+}
+
+/** Exactly what GET /api/public/x-profile answers - and all it may ever answer. */
+export interface XProfilePayload {
+  connected: boolean;
+  addresses: { baseMainnet: string | null; arcTestnet: string | null };
+  isPrivate: boolean;
+  pendingCount: number;
+  pendingItems: XProfilePendingItem[];
+}
+
+export interface XProfileFetchResult {
+  ok: boolean;
+  /** HTTP status from the site (200, 429, 400, 0 on network failure). */
+  status: number;
+  payload: XProfilePayload | null;
+  /** True when the answer came from the worker/session cache instead of the network. */
+  cached: boolean;
+}
+
+const RESERVED_PROFILE_TABS = new Set(["status"]);
+
+/**
+ * The handle a path is a profile page for, strictly: x.com/<handle> and its sub-tabs (Posts,
+ * Replies, Highlights, Media, Likes) count; posts (/<handle>/status/...), media lightboxes and every
+ * app page do not. App pages are already excluded by handle.ts-style rules repeated here so this
+ * module stands alone: /home, /explore, /notifications, /messages, /search, /compose, /settings,
+ * /i/* and friends never match.
+ */
+const X_HANDLE = /^[a-z0-9_]{1,15}$/i;
+const X_APP_PAGES = new Set([
+  "account", "bookmarks", "communities", "compose", "explore", "grok", "hashtag", "home", "i", "intent",
+  "jobs", "lists", "login", "logout", "messages", "notifications", "premium", "privacy", "search",
+  "settings", "share", "signup", "topics", "tos",
+]);
+
+export function xProfileHandleFromPath(pathname: string): string | null {
+  const segments = pathname.split("/").filter((segment) => segment.length > 0);
+  const first = segments[0] ?? "";
+  if (!X_HANDLE.test(first) || X_APP_PAGES.has(first.toLowerCase())) return null;
+  const second = (segments[1] ?? "").toLowerCase();
+  if (RESERVED_PROFILE_TABS.has(second)) return null;
+  return first.toLowerCase();
+}
+
+export function isXProfileFetchMessage(message: unknown): message is { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string } {
+  if (typeof message !== "object" || message === null) return false;
+  const candidate = message as { type?: unknown; handle?: unknown };
+  return candidate.type === X_PROFILE_FETCH_MESSAGE && typeof candidate.handle === "string" && X_HANDLE.test(candidate.handle);
+}
+
+/** Reads an unknown value as the endpoint's payload, or null when it doesn't have the exact shape. */
+export function asXProfilePayload(value: unknown): XProfilePayload | null {
+  if (typeof value !== "object" || value === null) return null;
+  const candidate = value as Record<string, unknown>;
+  if (typeof candidate.connected !== "boolean") return null;
+  if (typeof candidate.isPrivate !== "boolean") return null;
+  if (typeof candidate.pendingCount !== "number") return null;
+  if (!Array.isArray(candidate.pendingItems)) return null;
+  const addresses = candidate.addresses as Record<string, unknown> | undefined;
+  if (!addresses || typeof addresses !== "object") return null;
+  const addr = (v: unknown) => (typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) ? v : null);
+  const items: XProfilePendingItem[] = [];
+  for (const raw of candidate.pendingItems) {
+    if (typeof raw !== "object" || raw === null) return null;
+    const item = raw as Record<string, unknown>;
+    if (typeof item.symbol !== "string" || typeof item.name !== "string") return null;
+    if (typeof item.amount !== "string" || typeof item.isPasswordLocked !== "boolean") return null;
+    items.push({ symbol: item.symbol, name: item.name, amount: item.amount, isPasswordLocked: item.isPasswordLocked });
+  }
+  return {
+    connected: candidate.connected,
+    addresses: { baseMainnet: addr(addresses.baseMainnet), arcTestnet: addr(addresses.arcTestnet) },
+    isPrivate: candidate.isPrivate,
+    pendingCount: candidate.pendingCount,
+    pendingItems: items,
+  };
+}

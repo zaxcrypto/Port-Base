@@ -26,6 +26,7 @@ export interface SettingsDraft {
   telegramRequireWebApprovalAbove?: string;
   appLockEnabled?: boolean;
   appLockTimeoutMinutes?: 30 | 60 | 120 | 300;
+  showPublicPendingOnX?: boolean;
 }
 
 export type DraftCheck =
@@ -57,6 +58,7 @@ export function toDraft(s: Settings): SettingsDraft {
     telegramRequireWebApprovalAbove: s.telegramRequireWebApprovalAbove,
     appLockEnabled: s.appLockEnabled !== false,
     appLockTimeoutMinutes: s.appLockTimeoutMinutes ?? 30,
+    showPublicPendingOnX: s.showPublicPendingOnX !== false,
   };
 }
 
@@ -153,6 +155,7 @@ export function checkDraft(draft: SettingsDraft): DraftCheck {
       ...(telegramRequireWebApprovalAbove ? { telegramRequireWebApprovalAbove } : {}),
       appLockEnabled: draft.appLockEnabled !== false,
       appLockTimeoutMinutes: draft.appLockTimeoutMinutes ?? 30,
+      showPublicPendingOnX: draft.showPublicPendingOnX !== false,
     },
   };
 }
@@ -172,7 +175,8 @@ export function sameSettings(a: Settings, b: Settings): boolean {
     orNull(a.telegramDailyLimit) === orNull(b.telegramDailyLimit) &&
     orNull(a.telegramRequireWebApprovalAbove) === orNull(b.telegramRequireWebApprovalAbove) &&
     Boolean(a.appLockEnabled !== false) === Boolean(b.appLockEnabled !== false) &&
-    (a.appLockTimeoutMinutes ?? 30) === (b.appLockTimeoutMinutes ?? 30)
+    (a.appLockTimeoutMinutes ?? 30) === (b.appLockTimeoutMinutes ?? 30) &&
+    Boolean(a.showPublicPendingOnX !== false) === Boolean(b.showPublicPendingOnX !== false)
   );
 }
 

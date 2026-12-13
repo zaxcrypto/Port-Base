@@ -458,6 +458,8 @@ export const settingsSchema = z.object({
   appLockEnabled: z.boolean().optional(),
   /** Inactivity window before App Lock re-engages, in minutes: 30, 60, 120, or 300. */
   appLockTimeoutMinutes: z.union([z.literal(30), z.literal(60), z.literal(120), z.literal(300)]).optional(),
+  /** When false, pending X funds are reported as hidden on the public x-profile endpoint (extension widget). */
+  showPublicPendingOnX: z.boolean().optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 /** `xBot`: the Fazer bot's X username when pay from X replies is set up on this site, otherwise null. */

@@ -9,6 +9,7 @@ import { ApiError, apiRequest } from "@/lib/api/client";
 import { invalidateSharedFetch } from "@/lib/api/shared-fetch";
 import { ApprovalStopped, useApproval } from "@/lib/use-approval";
 import { useTwoFactorStatus } from "@/lib/use-two-factor-status";
+import { fetchWithMfaStepUp } from "@/lib/mfa-step-up-bus";
 import { ChoicePill } from "./choice-pill";
 import { ProfileWizardSheet } from "./profile-wizard-sheet";
 import { SettingRow } from "./setting-row";
@@ -39,6 +40,7 @@ export function PrivacyControls({
   const [accountPrivacy, setAccountPrivacy] = useState(isPrivate);
   const [walletPublicState, setWalletPublicState] = useState(walletPublic);
   const [chat, setChat] = useState<ChatPrivacySettings | null>(null);
+  const [xPendingPublic, setXPendingPublic] = useState<boolean | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [twoFactorOpen, setTwoFactorOpen] = useState(false);
   const { status: twoFactorStatus } = useTwoFactorStatus(true);
@@ -62,6 +64,49 @@ export function PrivacyControls({
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    void fetch("/api/settings", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const body = (await res.json()) as { settings?: { showPublicPendingOnX?: boolean } };
+        if (typeof body?.settings?.showPublicPendingOnX === "boolean") {
+          setXPendingPublic(body.settings.showPublicPendingOnX);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // The X pending-funds visibility flag lives in the security settings document, so the flip
+  // round-trips the server's own values with only this one field changed - never weakening protection.
+  const updateXPendingPublic = async (next: boolean) => {
+    const prev = xPendingPublic;
+    setXPendingPublic(next);
+    try {
+      const getRes = await fetch("/api/settings", { cache: "no-store" });
+      if (!getRes.ok) throw new Error("load failed");
+      const body = (await getRes.json()) as { settings?: Record<string, unknown> };
+      if (!body?.settings) throw new Error("load failed");
+      const rest = { ...body.settings };
+      delete rest.selectedNetworkMode;
+      const res = await fetchWithMfaStepUp(
+        "/api/settings",
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ ...rest, showPublicPendingOnX: next }),
+        },
+        "settings",
+      );
+      if (!res.ok) {
+        setXPendingPublic(prev);
+        toast.error("Couldn't update privacy setting");
+      }
+    } catch {
+      setXPendingPublic(prev);
+      toast.error("Couldn't update privacy setting");
+    }
+  };
 
   const patchChat = async (patch: Partial<ChatPrivacySettings>, rollback: ChatPrivacySettings) => {
     const res = await fetch("/api/chat/settings", {
@@ -236,6 +281,19 @@ export function PrivacyControls({
               checked={walletPublicState}
               onCheckedChange={(v) => updateWalletPublic(v)}
               aria-label="Show my wallet publicly"
+            />
+          }
+        />
+        <SettingRow
+          {...row("x-pending")}
+          title="Pending funds on X"
+          explanation="Shows your waiting X payments in the Fazer browser extension on your X profile."
+          control={
+            <Switch
+              checked={xPendingPublic ?? true}
+              onCheckedChange={(v) => void updateXPendingPublic(v)}
+              disabled={xPendingPublic === null}
+              aria-label="Pending funds on X"
             />
           }
         />

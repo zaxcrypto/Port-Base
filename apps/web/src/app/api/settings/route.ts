@@ -64,6 +64,7 @@ const toBody = (
       ? { telegramRequireWebApprovalAbove: formatUsdc(s.telegramRequireWebApprovalAbove) }
       : {}),
     appLockEnabled: s.appLockEnabled !== false,
+    showPublicPendingOnX: s.showPublicPendingOnX !== false,
     appLockTimeoutMinutes: (s.appLockTimeoutMinutes === 60 || s.appLockTimeoutMinutes === 120 || s.appLockTimeoutMinutes === 300
       ? s.appLockTimeoutMinutes
       : 30) as 30 | 60 | 120 | 300,
@@ -164,6 +165,7 @@ async function handlePut(request: Request) {
           : current.telegramRequireWebApprovalAbove,
       appLockEnabled: rest.appLockEnabled ?? Boolean(current.appLockEnabled ?? true),
       appLockTimeoutMinutes: rest.appLockTimeoutMinutes ?? current.appLockTimeoutMinutes ?? 30,
+      showPublicPendingOnX: rest.showPublicPendingOnX ?? Boolean(current.showPublicPendingOnX ?? true),
     },
     approval: { passkeyAssertion, password },
     rp: stepUpRp(authEnv().BETTER_AUTH_URL),

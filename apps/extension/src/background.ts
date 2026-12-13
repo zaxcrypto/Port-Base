@@ -32,6 +32,8 @@ import {
   type OrbNotificationItem,
 } from "./orb-notifications.ts";
 import { anyPollingRelevantTab } from "./orb-policy.ts";
+import { createXProfileService, xProfileEndpointUrl } from "./x-profile-service.ts";
+import { isXProfileFetchMessage } from "./x-profile-shared.ts";
 import {
   asCallIslandState,
   asCallRehydrationIslandState,
@@ -1857,8 +1859,40 @@ async function acceptCallSilently(
   return started;
 }
 
+/**
+ * The X profile widget's one fetch path: the shared cache (worker memory + storage.session + in-flight
+ * dedupe) in x-profile-service.ts, pointed at the public endpoint with no credentials.
+ */
+const xProfileService = createXProfileService({
+  fetcher: async (handle) => {
+    const response = await globalThis.fetch(xProfileEndpointUrl(WEB_ORIGIN, handle), {
+      method: "GET",
+      credentials: "omit",
+      cache: "default",
+      headers: { accept: "application/json" },
+    });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  },
+  readSession: async (key) => {
+    const stored = await chrome.storage.session.get(key).catch(() => null);
+    return stored ? stored[key] : undefined;
+  },
+  writeSession: async (key, value) => {
+    await chrome.storage.session.set({ [key]: value }).catch(() => {});
+  },
+  now: () => Date.now(),
+});
+
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return;
+  if (isXProfileFetchMessage(message)) {
+    // Public unauthenticated data only: any content script may ask; the service dedupes and caches.
+    void xProfileService
+      .get(message.handle)
+      .then((result) => sendResponse?.(result))
+      .catch(() => sendResponse?.({ ok: false, status: 0, payload: null, cached: false }));
+    return true;
+  }
   if (typeof message === "object" && message !== null) {
     const type = (message as { type?: unknown }).type;
     if (type === ORB_POLL_NOW_MESSAGE) {

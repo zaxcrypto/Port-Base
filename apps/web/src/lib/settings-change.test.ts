@@ -33,6 +33,7 @@ describe("checkDraft", () => {
         telegramPerTxLimit: null,
         appLockEnabled: true,
         appLockTimeoutMinutes: 30,
+        showPublicPendingOnX: true,
       },
     });
   });
