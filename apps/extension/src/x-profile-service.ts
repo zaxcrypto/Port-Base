@@ -1,6 +1,7 @@
 import {
   asXProfilePayload,
   X_PROFILE_CACHE_TTL_MS,
+  X_USER_ID,
   type XProfileFetchResult,
   type XProfilePayload,
 } from "./x-profile-shared.ts";
@@ -19,7 +20,7 @@ interface CacheEntry {
 }
 
 export interface XProfileServiceDeps {
-  fetcher: (handle: string) => Promise<{ status: number; body: unknown }>;
+  fetcher: (handle: string, xUserId?: string | null) => Promise<{ status: number; body: unknown }>;
   readSession: (key: string) => Promise<unknown>;
   writeSession: (key: string, value: unknown) => Promise<void>;
   now: () => number;
@@ -27,11 +28,14 @@ export interface XProfileServiceDeps {
 
 const sessionKey = (handle: string) => `xprofile:${handle}`;
 
+/** A handle+ID pair caches separately: a pre-ID answer must never satisfy a post-ID request. */
+const cacheKey = (handle: string, xUserId?: string | null) => `${handle.toLowerCase()}:${xUserId ?? ""}`;
+
 /** Short negative backoff after a failed fetch so a multi-tab burst never hammers the site during an outage or 429. */
 export const ERROR_COOLDOWN_MS = 15_000;
 
 export function createXProfileService(deps: XProfileServiceDeps): {
-  get(handle: string): Promise<XProfileFetchResult>;
+  get(handle: string, xUserId?: string | null): Promise<XProfileFetchResult>;
 } {
   const memory = new Map<string, CacheEntry>();
   const inFlight = new Map<string, Promise<XProfileFetchResult>>();
@@ -52,11 +56,11 @@ export function createXProfileService(deps: XProfileServiceDeps): {
     return { at: candidate.at, result: { status: result.status, payload } };
   };
 
-  async function fetchAndCache(handle: string): Promise<XProfileFetchResult> {
+  async function fetchAndCache(key: string, handle: string, xUserId?: string | null): Promise<XProfileFetchResult> {
     let status = 0;
     let payload: XProfilePayload | null = null;
     try {
-      const response = await deps.fetcher(handle);
+      const response = await deps.fetcher(handle, xUserId);
       status = response.status;
       payload = asXProfilePayload(response.body);
     } catch {
@@ -65,18 +69,18 @@ export function createXProfileService(deps: XProfileServiceDeps): {
     // Only clean 200 payloads are cached: rate limits and errors must retry on the next view, never stick.
     if (status === 200 && payload) {
       const entry: CacheEntry = { at: deps.now(), result: { status, payload } };
-      memory.set(handle, entry);
-      lastErrorAt.delete(handle);
-      await deps.writeSession(sessionKey(handle), entry).catch(() => {});
+      memory.set(key, entry);
+      lastErrorAt.delete(key);
+      await deps.writeSession(sessionKey(key), entry).catch(() => {});
       return { ok: true, status, payload, cached: false };
     }
-    lastErrorAt.set(handle, { at: deps.now(), status });
+    lastErrorAt.set(key, { at: deps.now(), status });
     return { ok: false, status, payload: null, cached: false };
   }
 
   return {
-    get(handle: string): Promise<XProfileFetchResult> {
-      const key = handle.toLowerCase();
+    get(handle: string, xUserId?: string | null): Promise<XProfileFetchResult> {
+      const key = cacheKey(handle, xUserId);
       const hit = fresh(memory.get(key) ?? null);
       if (hit) return Promise.resolve({ ok: true, status: hit.result.status, payload: hit.result.payload, cached: true });
 
@@ -97,7 +101,7 @@ export function createXProfileService(deps: XProfileServiceDeps): {
           memory.set(key, sessionHit);
           return { ok: true, status: sessionHit.result.status, payload: sessionHit.result.payload, cached: true };
         }
-        return fetchAndCache(key);
+        return fetchAndCache(key, handle, xUserId);
       })();
 
       inFlight.set(key, task);
@@ -111,8 +115,9 @@ export function createXProfileService(deps: XProfileServiceDeps): {
 }
 
 /** The exact payload the worker's fetch sends: no credentials, public cacheable read. */
-export function xProfileEndpointUrl(origin: string, handle: string): string {
+export function xProfileEndpointUrl(origin: string, handle: string, xUserId?: string | null): string {
   const url = new URL("/api/public/x-profile", origin);
   url.searchParams.set("handle", handle);
+  if (typeof xUserId === "string" && X_USER_ID.test(xUserId)) url.searchParams.set("xUserId", xUserId);
   return url.toString();
 }

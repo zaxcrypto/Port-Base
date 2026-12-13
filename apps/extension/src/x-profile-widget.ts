@@ -20,7 +20,7 @@ import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResu
 
 export interface XProfileWidgetDeps {
   /** Asks the worker for one handle's payload; null when the extension context is gone. */
-  sendRequest: (handle: string) => Promise<XProfileFetchResult | null>;
+  sendRequest: (handle: string, xUserId?: string | null) => Promise<XProfileFetchResult | null>;
   /** Site origin the "Claim on Fazer" link points at; injected at build time. */
   webOrigin?: string;
 }
@@ -46,18 +46,6 @@ export const FAZER_ICON_URI = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDo
 
 export const BASE_CHAIN_ICON_URI = "data:image/webp;base64,UklGRqYBAABXRUJQVlA4IJoBAABQDgCdASqAAIAAPikSiEKhoSEVBBgYAoSxt3AXGPIolfwD8gH0AfNjlAPsA3QD21ecA6wD0AP0A3hG5AFWAfoAUIg2ZmYk1ooGzr2sxnRgXIGLnamDvm8fTjxfw+DCm0t5ay3bNRs+/Hi51cjeRDYvEsnWipL0REREOwAA/v74aAF39e//iw/4sOr/pz7A7DOVEAYZzg53v/7+g5J9gJQM7/y1jARcMz2Gc4vU+hdzVHe5ln95R3KKEZ1oAwDSxshesvAqtHGAH347L3loJ2sKV/plCn8o/iOcy6Z9nmbdsNOX/k2+r8pzcCZqaekYcLOP5720xIzwuih7EPcUL84j3zSKmUXOCoT01oeSFlpY8tLiaFDuXj8v3WP8ij5kL+cA9rFyD7/plymHLyLjStyX/+bzTM7fes9e/o6/al1WAPk6H3QnLsitNmB6JE1EsPy26+KmZv6RuX5LfU+qxW1n7zGjUUA9jPR/qL7WFjgwa+hgv6Y7YXFmpwt7FO2mEsHb//3nz//ufP+jLFXgM0CzCG7BqRxtAAAAAA==";
 export const ARC_CHAIN_ICON_URI = "data:image/webp;base64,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";
-
-/** The X letterform, drawn as a simple geometric hint of the host platform, not its artwork. */
-function lockIcon(size: number): SVGSVGElement {
-  return svgEl(
-    "svg",
-    { viewBox: "0 0 24 24", width: String(size), height: String(size), fill: "none", "aria-hidden": "true" },
-    svgEl("path", {
-      d: "M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h6V8a3 3 0 1 0-6 0v2z",
-      fill: "currentColor",
-    }),
-  );
-}
 
 function copyIcon(size: number): SVGSVGElement {
   return svgEl(
@@ -285,6 +273,65 @@ export function findProfileNameBlock(doc: Document, handle: string): HTMLElement
       hops += 1;
     }
     if (block) return block;
+  }
+  return null;
+}
+
+const X_USER_ID_IN_ATTR = /^\d{1,19}$/;
+const FOLLOW_TESTID = /^(\d{1,19})-(follow|unfollow)$/;
+const USER_LINK = /\/i\/user\/(\d{1,19})(?:[/?#]|$)/;
+
+/**
+ * The profile's numeric X user ID, harvested only from sources tied to THIS handle so a stale
+ * SPA page can never hand us the previous profile's ID: a handle-verified ld+json block first,
+ * then the follow/unfollow button's data-testid and the /i/user/ link inside the verified
+ * profile header region (up to but not past the tablist or the first article). Null when no
+ * source has hydrated yet - callers may legitimately retry on the next mutation.
+ */
+export function extractXUserIdFromDom(doc: Document, handle: string): string | null {
+  const want = handle.toLowerCase();
+  for (const script of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {
+    let json: unknown;
+    try {
+      json = JSON.parse(script.textContent ?? "");
+    } catch {
+      continue;
+    }
+    const candidates = Array.isArray(json) ? json : [json];
+    for (const root of candidates) {
+      if (typeof root !== "object" || root === null) continue;
+      const nodes = [root, (root as Record<string, unknown>).mainEntity, (root as Record<string, unknown>).author];
+      for (const node of nodes) {
+        if (typeof node !== "object" || node === null) continue;
+        const rec = node as Record<string, unknown>;
+        const name = typeof rec.additionalName === "string" ? rec.additionalName : typeof rec.alternateName === "string" ? rec.alternateName : null;
+        // X emits the bare handle ("base") while some producers add the @: normalize both.
+        if (name?.trim().replace(/^@/, "").toLowerCase() !== want) continue;
+        const id = rec.identifier;
+        if (typeof id === "string" && X_USER_ID_IN_ATTR.test(id)) return id;
+        if (typeof id === "object" && id !== null) {
+          const value = (id as Record<string, unknown>).value;
+          if (typeof value === "string" && X_USER_ID_IN_ATTR.test(value)) return value;
+        }
+      }
+    }
+  }
+
+  const nameBlock = findProfileNameBlock(doc, handle);
+  if (!nameBlock) return null;
+  // The verified header region: climb while the parent still excludes the profile tablist and
+  // the first article, so buttons/links deeper in the timeline can never leak in.
+  let region: Element = nameBlock;
+  while (region.parentElement && !region.parentElement.querySelector('article, [role="tablist"]')) {
+    region = region.parentElement;
+  }
+  for (const el of Array.from(region.querySelectorAll("[data-testid]"))) {
+    const match = FOLLOW_TESTID.exec(el.getAttribute("data-testid") ?? "");
+    if (match) return match[1]!;
+  }
+  for (const link of Array.from(region.querySelectorAll('a[href*="/i/user/"]'))) {
+    const match = USER_LINK.exec(link.getAttribute("href") ?? "");
+    if (match) return match[1]!;
   }
   return null;
 }
@@ -547,7 +594,6 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .pay-line1 { display: flex; align-items: baseline; gap: 5px; }
 .amt { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: ${theme.ink}; }
 .sym { font-size: 11.5px; font-weight: 600; color: ${theme.muted}; }
-.plock { display: grid; place-items: center; width: 11px; height: 11px; flex: 0 0 auto; align-self: center; color: ${theme.muted}; }
 .pay-line2 { font-size: 12.5px; line-height: 16px; margin-top: 1.5px; color: ${theme.muted}; }
 .status-pill {
   display: inline-flex; align-items: center; flex: 0 0 auto;
@@ -557,7 +603,6 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
   background: ${theme.dark ? "rgba(255,255,255,0.05)" : "rgba(15,20,25,0.04)"};
   border: 1px solid ${theme.border};
 }
-.lockword { font-weight: 600; color: ${theme.dark ? "#d97706" : "#b45309"}; }
 .claim-link {
   display: flex; align-items: center; gap: 6px; padding: 10px 16px 12px; margin-top: 2px;
   font-size: 14px; font-weight: 400; color: ${theme.accent}; text-decoration: none; transition: background-color 150ms;
@@ -601,19 +646,34 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
   let renderSig = "";
   let zoneBPrecise = false;
   let zoneAExpanded = false;
+  // The verified numeric ID for the current handle, when the DOM has proven it.
+  let xUserId: string | null = null;
+  let fetchedWithId = false;
+  let refetchedWithId = false;
+  let idTimer: ReturnType<typeof setTimeout> | null = null;
   // Zone B expansion state is pure DOM state per profile view; resets on every navigation.
   const expandedSenders = new Set<string>();
   let avatarSeq = 0;
 
+  function clearIdTimer(): void {
+    if (idTimer !== null) {
+      clearTimeout(idTimer);
+      idTimer = null;
+    }
+  }
+
   async function ensureData(next: string): Promise<void> {
     if (asking || data || failed) return;
     asking = true;
+    const withId = xUserId !== null;
     try {
-      const result = await deps.sendRequest(next);
+      const result = await deps.sendRequest(next, xUserId);
       // A navigation while the answer was in flight must never paint the previous profile's data.
       if (handle !== next) return;
-      if (result?.ok && result.payload) data = result.payload;
-      else failed = true;
+      if (result?.ok && result.payload) {
+        data = result.payload;
+        fetchedWithId = withId;
+      } else failed = true;
     } catch {
       if (handle === next) failed = true;
     } finally {
@@ -683,7 +743,21 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     const rows: { chain: string; address: string; icon: string }[] = [];
     if (data.addresses.baseMainnet) rows.push({ chain: "Base Mainnet", address: data.addresses.baseMainnet, icon: BASE_CHAIN_ICON_URI });
     if (data.addresses.arcTestnet) rows.push({ chain: "Arc Testnet", address: data.addresses.arcTestnet, icon: ARC_CHAIN_ICON_URI });
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      // Linked but unpublished wallet: the same flat "Fazer Verified" row, not expandable.
+      const flat = document.createElement("div");
+      flat.className = "acc-head";
+      flat.style.cursor = "default";
+      const mark = document.createElement("span");
+      mark.className = "acc-mark";
+      mark.append(fazerMark(16));
+      const title = document.createElement("span");
+      title.className = "acc-title";
+      title.textContent = "Fazer Verified";
+      flat.append(mark, title);
+      zoneARoot.append(flat);
+      return;
+    }
     // X's affiliations pattern: a flat collapsed row in the profile flow that expands into
     // connector-railed detail rows, so the addresses stay one click away without visual noise.
     const acc = document.createElement("div");
@@ -858,13 +932,6 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       sym.className = "sym";
       sym.textContent = item.symbol;
       line1.append(amt, sym);
-      if (item.isPasswordLocked) {
-        const lock = document.createElement("span");
-        lock.className = "plock";
-        lock.title = "Password locked";
-        lock.append(lockIcon(11));
-        line1.append(lock);
-      }
       const line2 = document.createElement("span");
       line2.className = "pay-line2";
       const parts: (string | HTMLElement)[] = [];
@@ -872,12 +939,6 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       if (sent) parts.push(sent);
       const expiry = formatCompactExpiry(item.expiresAt, now);
       if (expiry) parts.push(expiry);
-      if (item.isPasswordLocked) {
-        const word = document.createElement("span");
-        word.className = "lockword";
-        word.textContent = "Locked";
-        parts.push(word);
-      }
       parts.forEach((part, index) => {
         if (index > 0) line2.append(" · ");
         line2.append(part);
@@ -1062,6 +1123,8 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
         renderSig = "";
         zoneBPrecise = false;
         expandedSenders.clear();
+        xUserId = null;
+        clearIdTimer();
       }
       zoneAHost.remove();
       zoneBHost.remove();
@@ -1077,18 +1140,56 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       expandedSenders.clear();
       zoneAHost.remove();
       zoneBHost.remove();
-      void ensureData(current);
+      clearIdTimer();
+      xUserId = extractXUserIdFromDom(document, current);
+      fetchedWithId = false;
+      refetchedWithId = false;
+      if (xUserId !== null) {
+        void ensureData(current);
+      } else {
+        // X lazy-hydrates the profile header and ld+json on SPA nav: give it a moment before
+        // firing a bare handle fetch, so we rarely have to answer without the numeric ID.
+        idTimer = setTimeout(() => {
+          idTimer = null;
+          if (handle !== current || data || failed || asking) return;
+          xUserId = extractXUserIdFromDom(document, current);
+          void ensureData(current);
+        }, 1500);
+      }
       return;
     }
     // Same profile across tab switches: no re-asking, only re-anchoring and theme follow.
     render();
     anchorZones();
-    if (!data && !failed && !asking) void ensureData(current);
+    // A late-resolved user ID upgrades a pending fetch; while the grace timer is still armed
+    // we hold the bare fetch so the first request can carry the ID.
+    if (!data && !failed && !asking) {
+      const found = extractXUserIdFromDom(document, current);
+      if (found !== null && xUserId === null) {
+        xUserId = found;
+        clearIdTimer();
+      }
+      if (found !== null || idTimer === null) void ensureData(current);
+    }
+    // The earlier answer was a no-ID miss on an unlinked-looking profile and the real ID just
+    // hydrated: re-ask once with it so connected/pending resolve correctly.
+    if (data && data.connected === false && !fetchedWithId && !refetchedWithId) {
+      const found = extractXUserIdFromDom(document, current);
+      if (found !== null) {
+        refetchedWithId = true;
+        xUserId = found;
+        data = null;
+        failed = false;
+        renderSig = "";
+        void ensureData(current);
+      }
+    }
   }
 
   return {
     place,
     teardown() {
+      clearIdTimer();
       zoneAHost.remove();
       zoneBHost.remove();
       handle = null;
@@ -1098,6 +1199,6 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
 }
 
 /** The worker message shape the content script sends for one handle. */
-export function xProfileFetchMessage(handle: string): { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string } {
-  return { type: X_PROFILE_FETCH_MESSAGE, handle };
+export function xProfileFetchMessage(handle: string, xUserId?: string | null): { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string; xUserId?: string } {
+  return xUserId ? { type: X_PROFILE_FETCH_MESSAGE, handle, xUserId } : { type: X_PROFILE_FETCH_MESSAGE, handle };
 }

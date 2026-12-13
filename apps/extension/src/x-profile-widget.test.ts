@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { asXProfilePayload, isXProfileFetchMessage, X_PROFILE_CACHE_TTL_MS, xProfileHandleFromPath } from "./x-profile-shared.ts";
 import { createXProfileService, ERROR_COOLDOWN_MS, xProfileEndpointUrl } from "./x-profile-service.ts";
 import {
+  extractXUserIdFromDom,
   formatCompactExpiry,
   formatCompactRelativeTime,
   groupPendingBySender,
@@ -29,7 +30,6 @@ function payload(overrides: Record<string, unknown> = {}) {
         symbol: "NVDAc",
         name: "NVIDIA Corporation",
         amount: "1.172",
-        isPasswordLocked: true,
         createdAt: "2026-12-12T10:00:00.000Z",
         expiresAt: "2026-12-18T10:00:00.000Z",
         sender: { name: "Vas", handle: "vas_dev", avatar: "/ai-avatars/nova-ai.svg" },
@@ -66,7 +66,8 @@ test("asXProfilePayload validates the exact response shape and drops malformed i
   assert.ok(valid);
   assert.equal(valid.connected, true);
   assert.equal(valid.pendingItems[0]?.symbol, "NVDAc");
-  assert.equal(valid.pendingItems[0]?.isPasswordLocked, true);
+  assert.equal(valid.pendingItems[0]?.createdAt, "2026-12-12T10:00:00.000Z");
+  assert.equal(valid.pendingItems[0]?.sender.handle, "vas_dev");
 
   assert.equal(asXProfilePayload(null), null);
   assert.equal(asXProfilePayload({}), null);
@@ -94,8 +95,13 @@ test("asXProfilePayload never carries sender, memo, deposit or secret fields eve
   }
 });
 
-test("isXProfileFetchMessage validates handle grammar", () => {
+test("isXProfileFetchMessage validates handle grammar and the optional numeric user ID", () => {
   assert.equal(isXProfileFetchMessage({ type: "fazer/x-profile/fetch", handle: "jesse" }), true);
+  assert.equal(isXProfileFetchMessage({ type: "fazer/x-profile/fetch", handle: "jesse", xUserId: "44196397" }), true);
+  assert.equal(isXProfileFetchMessage({ type: "fazer/x-profile/fetch", handle: "jesse", xUserId: null }), true);
+  assert.equal(isXProfileFetchMessage({ type: "fazer/x-profile/fetch", handle: "jesse", xUserId: "not-a-number" }), false);
+  assert.equal(isXProfileFetchMessage({ type: "fazer/x-profile/fetch", handle: "jesse", xUserId: "12345678901234567890" }), false);
+  assert.equal(isXProfileFetchMessage({ type: "fazer/x-profile/fetch", handle: "jesse", xUserId: 42 }), false);
   assert.equal(isXProfileFetchMessage({ type: "fazer/x-profile/fetch", handle: "bad handle!" }), false);
   assert.equal(isXProfileFetchMessage({ type: "fazer/x-profile/fetch" }), false);
   assert.equal(isXProfileFetchMessage({ type: "other", handle: "jesse" }), false);
@@ -195,7 +201,7 @@ test("worker service falls back to the session cache across worker restarts", as
       fetches += 1;
       return { status: 200, body: payload() };
     },
-    readSession: async (key) => (key === "xprofile:jesse" ? stored : undefined),
+    readSession: async (key) => (key === "xprofile:jesse:" ? stored : undefined),
     writeSession: async () => {},
     now: () => Date.now(),
   });
@@ -248,7 +254,6 @@ test("groupPendingBySender groups by handle or name, preserving first-seen order
     symbol: "USDC",
     name: "USDC",
     amount,
-    isPasswordLocked: false,
     createdAt: null,
     expiresAt: null,
     sender,
@@ -285,9 +290,21 @@ test("formatCompactRelativeTime and formatCompactExpiry render the compact label
   assert.equal(formatCompactExpiry(null, now), null);
 });
 
-test("xProfileEndpointUrl targets the public endpoint with the handle", () => {
+test("xProfileEndpointUrl targets the public endpoint with handle and optional user ID", () => {
   assert.equal(
     xProfileEndpointUrl("https://fazer.pro", "jesse"),
+    "https://fazer.pro/api/public/x-profile?handle=jesse",
+  );
+  assert.equal(
+    xProfileEndpointUrl("https://fazer.pro", "jesse", "44196397"),
+    "https://fazer.pro/api/public/x-profile?handle=jesse&xUserId=44196397",
+  );
+  assert.equal(
+    xProfileEndpointUrl("https://fazer.pro", "jesse", "not-numeric"),
+    "https://fazer.pro/api/public/x-profile?handle=jesse",
+  );
+  assert.equal(
+    xProfileEndpointUrl("https://fazer.pro", "jesse", null),
     "https://fazer.pro/api/public/x-profile?handle=jesse",
   );
 });
@@ -310,7 +327,7 @@ test("content script wiring: widget places on X only, fetches through the worker
   assert.ok(contentSrc.includes("createXProfileWidget"), "widget created");
   assert.ok(contentSrc.includes("xProfileWidget?.place()"), "placed in the shared mutation cycle");
   assert.ok(contentSrc.includes("xProfileWidget?.teardown()"), "torn down with everything else");
-  assert.ok(contentSrc.includes("sendRuntimeMessage(xProfileFetchMessage(handle))"), "fetches only via the worker");
+  assert.ok(contentSrc.includes("sendRuntimeMessage(xProfileFetchMessage(handle, xUserId))"), "fetches only via the worker");
   assert.equal(/console\.(log|info|debug)/.test(contentSrc), false, "no console spam in content script");
 });
 
@@ -396,6 +413,98 @@ test("Zone B pending list: sender groups, chips, 'and more' and the claim link",
 
 test("widget stays free of polling and retry loops", () => {
   assert.equal(widgetSrc.includes("setInterval"), false, "no polling interval");
-  // The only timer allowed is the copy button's 1.2s "Copied" reset - never a data retry.
-  assert.equal((widgetSrc.match(/setTimeout\(/g) ?? []).length, 1, "only the copy-button reset timer");
+  // The only timers allowed are the copy button's 1.2s "Copied" reset and the one-shot 1500ms
+  // user-ID grace wait after navigation - never a data retry or poll.
+  assert.equal((widgetSrc.match(/setTimeout\(/g) ?? []).length, 2, "only the copy reset and the ID grace timer");
+  assert.ok(widgetSrc.includes("}, 1500)"), "the ID grace wait is one fixed 1500ms shot");
+});
+
+/** Minimal Document stand-in: enough surface for the ld+json scan plus a null findProfileNameBlock. */
+function fakeDoc(scripts: { textContent: string | null }[]): Document {
+  return {
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => (selector.includes("ld+json") ? scripts : []),
+  } as unknown as Document;
+}
+
+test("extractXUserIdFromDom reads a handle-verified ld+json block", () => {
+  const ld = (value: unknown) => ({ textContent: JSON.stringify(value) });
+  // Top-level ProfilePage with the numeric identifier - the real X page emits the bare handle.
+  assert.equal(
+    extractXUserIdFromDom(fakeDoc([ld({ "@type": "ProfilePage", additionalName: "jesse", identifier: "44196397" })]), "jesse"),
+    "44196397",
+  );
+  // A leading @ is tolerated too.
+  assert.equal(
+    extractXUserIdFromDom(fakeDoc([ld({ "@type": "ProfilePage", additionalName: "@jesse", identifier: "44196397" })]), "jesse"),
+    "44196397",
+  );
+  // alternateName also proves the handle; identifier may nest under { value }.
+  assert.equal(
+    extractXUserIdFromDom(
+      fakeDoc([ld({ "@type": "ProfilePage", mainEntity: { alternateName: "@Jesse", identifier: { value: "295218901" } } })]),
+      "jesse",
+    ),
+    "295218901",
+  );
+  // Author-carried IDs count too.
+  assert.equal(
+    extractXUserIdFromDom(fakeDoc([ld({ author: { additionalName: "@jesse", identifier: "12" } })]), "jesse"),
+    "12",
+  );
+  // A stale SPA block for the PREVIOUS profile must never leak its ID.
+  assert.equal(
+    extractXUserIdFromDom(fakeDoc([ld({ "@type": "ProfilePage", additionalName: "@someoneelse", identifier: "999" })]), "jesse"),
+    null,
+  );
+  // Non-numeric or oversized identifiers are not user IDs.
+  assert.equal(
+    extractXUserIdFromDom(fakeDoc([ld({ additionalName: "@jesse", identifier: "not-a-number" })]), "jesse"),
+    null,
+  );
+  assert.equal(extractXUserIdFromDom(fakeDoc([{ textContent: "not json" }, { textContent: null }]), "jesse"), null);
+  assert.equal(extractXUserIdFromDom(fakeDoc([]), "jesse"), null);
+});
+
+test("extractXUserIdFromDom also probes the follow button and /i/user/ link inside the verified header", () => {
+  // The DOM fallbacks live behind findProfileNameBlock so stale regions can never match.
+  const body = widgetSrc.slice(widgetSrc.indexOf("export function extractXUserIdFromDom"), widgetSrc.indexOf("SIDEBAR_HEADINGS"));
+  assert.ok(body.includes("findProfileNameBlock(doc, handle)"), "fallbacks stay scoped to the verified header");
+  assert.ok(widgetSrc.includes("/^(\\d{1,19})-(follow|unfollow)$/"), "follow/unfollow testid carries the ID");
+  assert.ok(body.includes("FOLLOW_TESTID"), "the testid pattern is applied inside the region");
+  assert.ok(body.includes("USER_LINK"), "the /i/user/ link pattern is applied inside the region");
+  assert.ok(body.includes('article, [role="tablist"]'), "the header region stops before the timeline");
+});
+
+test("user ID flows end to end: DOM -> message -> worker -> URL", () => {
+  assert.ok(widgetSrc.includes("extractXUserIdFromDom(document, current)"), "the content side extracts the ID");
+  assert.ok(widgetSrc.includes("sendRequest(next, xUserId)"), "the widget passes the ID through");
+  assert.ok(contentSrc.includes("xProfileFetchMessage(handle, xUserId)"), "the message carries it");
+  assert.ok(backgroundSrc.includes("xProfileEndpointUrl(WEB_ORIGIN, handle, xUserId)"), "the worker puts it on the URL");
+  assert.ok(backgroundSrc.includes("message.xUserId ?? null"), "the worker forwards the message field");
+});
+
+test("the fetch waits for the ID before firing bare, and re-asks once when it hydrates late", () => {
+  assert.ok(widgetSrc.includes("idTimer"), "the 1500ms grace timer exists");
+  assert.ok(widgetSrc.includes("refetchedWithId"), "a late ID re-asks exactly once");
+  assert.ok(widgetSrc.includes("data.connected === false"), "only a no-ID miss earns the re-ask");
+  assert.ok(widgetSrc.includes("clearIdTimer"), "the timer is cleaned up on navigation and teardown");
+});
+
+test("Zone A renders a flat non-expandable Fazer Verified row when connected without addresses", () => {
+  const zoneA = widgetSrc.slice(widgetSrc.indexOf("function renderZoneA"), widgetSrc.indexOf("function renderZoneB"));
+  assert.ok(zoneA.includes("rows.length === 0"), "the no-address branch exists");
+  assert.ok(zoneA.includes("Fazer Verified"), "the flat verified row renders");
+  const flat = zoneA.slice(zoneA.indexOf("rows.length === 0"), zoneA.indexOf("const acc ="));
+  assert.equal(flat.includes("acc-chips"), false, "no chain chips on the flat row");
+  assert.equal(flat.includes("chevron"), false, "no chevron on the flat row");
+  assert.equal(flat.includes("addEventListener"), false, "the flat row is not clickable");
+});
+
+test("Zone B renders no password-lock hints anywhere", () => {
+  assert.equal(widgetSrc.includes("isPasswordLocked"), false, "no lock flag is consumed");
+  assert.equal(widgetSrc.includes("lockIcon"), false, "no lock glyph");
+  assert.equal(widgetSrc.includes("plock"), false, "no lock icon style");
+  assert.equal(widgetSrc.includes("lockword"), false, "no Locked label");
+  assert.ok(widgetSrc.includes("Unclaimed"), "the unclaimed status pill stays");
 });

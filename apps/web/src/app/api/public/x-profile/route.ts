@@ -3,7 +3,7 @@ import { db } from "@/db/client";
 import { apiError, guarded } from "@/lib/http";
 import { log } from "@/lib/log";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
-import { getXProfilePublic, normalizeXHandle } from "@/lib/x-profile-public";
+import { getXProfilePublic, normalizeXHandle, normalizeXUserId } from "@/lib/x-profile-public";
 
 export const maxDuration = 10;
 
@@ -31,14 +31,30 @@ export async function GET(request: Request) {
       }
       return limited;
     }
+    const globalLimited = await limitRequest("public-x-profile-global", 600, 60 * 1000);
+    if (globalLimited) return globalLimited;
 
-    const handle = normalizeXHandle(new URL(request.url).searchParams.get("handle"));
+    // Strict param allowlist: unknown or repeated keys are rejected so `?handle=x&rand=123`
+    // can never bypass the CDN cache for scraping.
+    const url = new URL(request.url);
+    const allowedParams = new Set(["handle", "xUserId"]);
+    const counts = new Map<string, number>();
+    for (const key of url.searchParams.keys()) counts.set(key, (counts.get(key) ?? 0) + 1);
+    for (const [key, count] of counts) {
+      if (!allowedParams.has(key) || count > 1) return apiError(400, "BAD_REQUEST", "Unexpected query parameter");
+    }
+
+    const handle = normalizeXHandle(url.searchParams.get("handle"));
     if (!handle) return apiError(400, "BAD_REQUEST", "Invalid X handle");
 
-    const payload = await getXProfilePublic(db(), handle);
+    const rawXUserId = url.searchParams.get("xUserId");
+    const xUserId = rawXUserId === null ? null : normalizeXUserId(rawXUserId);
+    if (rawXUserId !== null && !xUserId) return apiError(400, "BAD_REQUEST", "Invalid X user ID");
+
+    const payload = await getXProfilePublic(db(), handle, { xUserId });
     return Response.json(payload, {
       headers: {
-        "cache-control": "public, s-maxage=60, stale-while-revalidate=120",
+        "cache-control": "public, s-maxage=15, stale-while-revalidate=30",
       },
     });
   });

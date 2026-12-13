@@ -5,17 +5,21 @@ import { tokenizedStockSeed } from "./tokenized-stocks";
 
 /**
  * The public, unauthenticated X-profile payload behind the browser extension's profile widget.
- * Reads ONLY the database - never a live chain RPC - and never leaks sender identity, memos,
- * deposit IDs, internal user IDs, or password hints. Per-payment `isPrivate` rows are always
- * excluded, and a recipient who switched off `showPublicPendingOnX` collapses to `isPrivate`.
+ * Reads ONLY the database - never a live chain RPC. Waiting payments are public by default for
+ * normal (non-private) sends, each carrying a public-safe sender card unless the sender's profile
+ * is private. Per-payment Private Mode (`isPrivate = true`) rows are strictly excluded, a
+ * recipient who switched off `showPublicPendingOnX` collapses to `isPrivate`, and wallet
+ * addresses only appear when the profile opted in (`walletPublic = true`) and is not private.
+ * Pending escrows are matched by the numeric X account ID - never a recycled handle string -
+ * and the payload never leaks sender identity beyond the card, memos, deposit IDs, internal
+ * user IDs, or password-lock hints.
  */
 
 export interface XProfilePublicPendingItem {
   symbol: string;
   name: string;
-  /** Human decimal amount (never rounded, trailing zeros trimmed), e.g. "250" or "1.172". */
+  /** Net recipient-receive amount as a human decimal string (never rounded), e.g. "250" or "1.172". */
   amount: string;
-  isPasswordLocked: boolean;
   createdAt: string | null;
   expiresAt: string | null;
   sender: {
@@ -38,6 +42,13 @@ export function normalizeXHandle(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const clean = raw.trim().replace(/^@/, "").toLowerCase();
   return /^[a-z0-9_]{1,15}$/.test(clean) ? clean : null;
+}
+
+/** The numeric X user ID (same grammar as `ACCOUNT_ID` in platforms.ts); null when malformed. */
+export function normalizeXUserId(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const clean = raw.trim();
+  return /^\d{1,19}$/.test(clean) ? clean : null;
 }
 
 /** Base units to a human decimal string with zero rounding: 117200000n, 8 -> "1.172". */
@@ -81,23 +92,29 @@ export function publicSenderFromRow(row: SenderRow): XProfilePublicPendingItem["
   };
 }
 
-export async function getXProfilePublic(db: Database, handle: string): Promise<XProfilePublicResponse> {
-  // Connected: an active linked X identity whose handle matches (handles are case-insensitive).
+export async function getXProfilePublic(
+  db: Database,
+  handle: string,
+  opts?: { xUserId?: string | null },
+): Promise<XProfilePublicResponse> {
+  // Connected: an active linked X identity. When the caller proves a numeric X user ID we match on
+  // it - immune to handle renames and recycled handles - and only fall back to the handle string
+  // when no ID is known at all.
+  const xUserId = opts?.xUserId ?? null;
   const [identity] = await db
-    .select({ userId: identities.userId })
+    .select({ userId: identities.userId, accountId: identities.accountId })
     .from(identities)
     .where(
-      and(
-        eq(identities.platform, "x"),
-        isNull(identities.unlinkedAt),
-        sql`lower(${identities.username}) = ${handle}`,
-      ),
+      xUserId
+        ? and(eq(identities.platform, "x"), isNull(identities.unlinkedAt), eq(identities.accountId, xUserId))
+        : and(eq(identities.platform, "x"), isNull(identities.unlinkedAt), sql`lower(${identities.username}) = ${handle}`),
     )
     .limit(1);
 
   const connected = Boolean(identity);
+  const targetAccountId = identity?.accountId ?? xUserId;
 
-  const [walletRows, settingRows, pendingRows] = await Promise.all([
+  const [walletRows, settingRows, profileRows, pendingRows] = await Promise.all([
     connected
       ? db
           .select({ networkMode: wallets.networkMode, blockchain: wallets.blockchain, address: wallets.address })
@@ -111,34 +128,45 @@ export async function getXProfilePublic(db: Database, handle: string): Promise<X
           .where(eq(settings.userId, identity!.userId))
           .limit(1)
       : Promise.resolve([]),
-    db
-      .select({
-        tokenSymbol: payments.tokenSymbol,
-        tokenDecimals: payments.tokenDecimals,
-        amountUnits: payments.amountUnits,
-        claimPasswordHash: payments.claimPasswordHash,
-        createdAt: payments.createdAt,
-        expiresAt: payments.expiresAt,
-        senderDisplayName: profiles.displayName,
-        senderUsername: profiles.username,
-        senderAvatarUrl: profiles.avatarUrl,
-        senderIsPrivate: profiles.isPrivate,
-      })
-      .from(payments)
-      .leftJoin(profiles, eq(profiles.userId, payments.senderUserId))
-      .where(
-        and(
-          eq(payments.recipientPlatform, "x"),
-          sql`lower(${payments.recipientHandle}) = ${handle}`,
-          eq(payments.route, "escrow"),
-          sql`${payments.status} in ('pending', 'held')`,
-          eq(payments.isPrivate, false),
-          // Expired escrows are the sender's to refund, never the recipient's to claim (claims.ts agrees).
-          gt(payments.expiresAt, new Date()),
-        ),
-      )
-      .orderBy(desc(payments.createdAt))
-      .limit(50),
+    connected
+      ? db
+          .select({ walletPublic: profiles.walletPublic, isPrivate: profiles.isPrivate })
+          .from(profiles)
+          .where(eq(profiles.userId, identity!.userId))
+          .limit(1)
+      : Promise.resolve([]),
+    // Pending escrows match on the numeric recipient account ID only - a recycled handle string
+    // can never expose the previous owner's payments.
+    targetAccountId
+      ? db
+          .select({
+            tokenSymbol: payments.tokenSymbol,
+            tokenDecimals: payments.tokenDecimals,
+            amountUnits: payments.amountUnits,
+            feeUnits: payments.feeUnits,
+            createdAt: payments.createdAt,
+            expiresAt: payments.expiresAt,
+            senderDisplayName: profiles.displayName,
+            senderUsername: profiles.username,
+            senderAvatarUrl: profiles.avatarUrl,
+            senderIsPrivate: profiles.isPrivate,
+          })
+          .from(payments)
+          .leftJoin(profiles, eq(profiles.userId, payments.senderUserId))
+          .where(
+            and(
+              eq(payments.recipientPlatform, "x"),
+              eq(payments.recipientAccountId, targetAccountId),
+              eq(payments.route, "escrow"),
+              sql`${payments.status} in ('pending', 'held')`,
+              eq(payments.isPrivate, false),
+              // Expired escrows are the sender's to refund, never the recipient's to claim (claims.ts agrees).
+              gt(payments.expiresAt, new Date()),
+            ),
+          )
+          .orderBy(desc(payments.createdAt))
+          .limit(50)
+      : Promise.resolve([]),
   ]);
 
   const userHidesPending = connected ? settingRows[0]?.showPublicPendingOnX === false : false;
@@ -149,21 +177,26 @@ export async function getXProfilePublic(db: Database, handle: string): Promise<X
     null;
   const arcTestnet = walletRows.find((row) => row.networkMode === "testnet")?.address ?? null;
 
+  // Wallet addresses are opt-in: the profile must publish them (walletPublic) and not be private.
+  const addressesPublic = connected && profileRows[0]?.walletPublic === true && profileRows[0]?.isPrivate !== true;
+
   const pendingItems: XProfilePublicPendingItem[] = userHidesPending
     ? []
-    : pendingRows.map((row) => ({
-        symbol: tokenDisplaySymbol(row.tokenSymbol),
-        name: tokenDisplayName(row.tokenSymbol),
-        amount: unitsToDecimalString(row.amountUnits, row.tokenDecimals),
-        isPasswordLocked: typeof row.claimPasswordHash === "string" && row.claimPasswordHash.length > 0,
-        createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
-        expiresAt: row.expiresAt instanceof Date ? row.expiresAt.toISOString() : null,
-        sender: publicSenderFromRow(row),
-      }));
+    : pendingRows.map((row) => {
+        const receiveUnits = row.amountUnits > row.feeUnits ? row.amountUnits - row.feeUnits : 0n;
+        return {
+          symbol: tokenDisplaySymbol(row.tokenSymbol),
+          name: tokenDisplayName(row.tokenSymbol),
+          amount: unitsToDecimalString(receiveUnits, row.tokenDecimals),
+          createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
+          expiresAt: row.expiresAt instanceof Date ? row.expiresAt.toISOString() : null,
+          sender: publicSenderFromRow(row),
+        };
+      });
 
   return {
     connected,
-    addresses: connected ? { baseMainnet, arcTestnet } : { baseMainnet: null, arcTestnet: null },
+    addresses: addressesPublic ? { baseMainnet, arcTestnet } : { baseMainnet: null, arcTestnet: null },
     isPrivate: userHidesPending,
     pendingCount: userHidesPending ? 0 : pendingItems.length,
     pendingItems,

@@ -93,8 +93,8 @@ function initFloatingOrb(): void {
   // the worker's shared cache makes repeat views and tab switches free.
   const xProfileWidget = onX
     ? createXProfileWidget({
-        sendRequest: async (handle) => {
-          const response = (await sendRuntimeMessage(xProfileFetchMessage(handle))) as XProfileFetchResult | null;
+        sendRequest: async (handle, xUserId) => {
+          const response = (await sendRuntimeMessage(xProfileFetchMessage(handle, xUserId))) as XProfileFetchResult | null;
           if (!response || typeof response !== "object") return null;
           return {
             ok: response.ok === true,

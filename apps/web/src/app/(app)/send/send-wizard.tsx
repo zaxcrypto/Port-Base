@@ -3128,6 +3128,12 @@ export function SendWizard({
                     </button>
                   </div>
 
+                  {selectedPlatform === "x" && (
+                    <p className="text-[11px] text-muted-foreground mt-1.5 leading-snug">
+                      Visible on X profile unless Private Mode is on.
+                    </p>
+                  )}
+
                   <AnimatePresence>
                     {openProtectionSection === "private" && (
                       <motion.div
@@ -3136,7 +3142,7 @@ export function SendWizard({
                         exit={{ opacity: 0, height: 0 }}
                         className="pt-2 text-[11.5px] text-muted-foreground leading-relaxed border-t fazer-hairline mt-2"
                       >
-                        Hidden from public search.
+                        Hidden from public search and X profiles.
                       </motion.div>
                     )}
                   </AnimatePresence>
