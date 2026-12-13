@@ -492,7 +492,7 @@ function zoneAStyle(theme: WidgetTheme): string {
 }
 .copy:hover { background: ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.07)"}; color: ${theme.ink}; }
 .copy.copied { color: rgb(0, 186, 124); }
-.mark { display: grid; place-items: center; width: 18px; height: 18px; color: #4d4dff; flex: 0 0 auto; margin-left: 1px; }
+.mark { display: grid; place-items: center; width: 18px; height: 18px; color: #4d4dff; flex: 0 0 auto; margin-left: 5px; order: 1; }
 .mark svg { width: 12px; height: 12px; }
 .muted-pill {
   display: inline-flex; align-items: center; gap: 8px; max-width: 340px; border-radius: 9999px;
