@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { approvalErrorResponse } from "@/lib/approval-errors";
+import { isPinResetEnrollmentRestricted } from "@/lib/approval-password";
 import { verifyApproval } from "@/lib/approvals";
 import { authEnv } from "@/lib/auth";
 import { stepUpRp } from "@/lib/step-up";
@@ -56,6 +57,14 @@ export async function POST(request: Request) {
 
     if (await isTwoStepEnabled(db(), user.id)) {
       return apiError(400, "BAD_REQUEST", "Two-Step Verification is already enabled. Manage it instead.");
+    }
+
+    if (await isPinResetEnrollmentRestricted(db(), user.id)) {
+      return apiError(
+        403,
+        "FORBIDDEN",
+        "Two-Step Verification setup is paused for 24 hours after an email-code PIN reset. This protects your account if someone else requested the reset.",
+      );
     }
 
     // Enrollment is irreversible-by-design for the victim (no email recovery), so first-factor

@@ -63,12 +63,15 @@ export async function verifyApproval(
   // A completed step-up challenge is proof of possession, so it approves without asking twice.
   // Inside another site's frame it never counts (passkey assertion bound to this action only).
   // CRITICAL (3-Tier Policy): Google Authenticator (TOTP) is NEVER accepted to approve Tier 2
-  // outbound payments or transfers - only Passkey or 6-digit Payment PIN (or legacy password).
+  // outbound payments or transfers, nor the security-posture changes that would let a single
+  // synchronized-secret factor bootstrap stronger credentials - passkey changes and 2FA/2SV setup.
   const isTier2Outbound = p.action.type === "payment" || p.action.type === "transfer";
+  const isSecurityPosture =
+    p.action.type === "passkeys" || p.action.type === "two_factor_setup" || p.action.type === "two_step_setup";
   if (
     p.approval.verifiedMfaMethod &&
     !p.passkeyOnly &&
-    !(isTier2Outbound && p.approval.verifiedMfaMethod === "totp")
+    !((isTier2Outbound || isSecurityPosture) && p.approval.verifiedMfaMethod === "totp")
   ) {
     return { ok: true };
   }

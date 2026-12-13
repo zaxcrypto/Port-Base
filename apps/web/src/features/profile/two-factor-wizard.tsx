@@ -2,12 +2,14 @@
 
 import { Check, Copy, Fingerprint, KeyRound, Loader2, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { z } from "zod";
 import { ApprovalPrompt } from "@/components/approval-prompt";
 import { toast } from "@/components/dynamic-island-toast";
 import { Switch } from "@/components/ui/switch";
+import { ApiError, apiRequest } from "@/lib/api/client";
 import { fetchWithMfaStepUp } from "@/lib/mfa-step-up-bus";
 import { addPasskey, PasskeyError } from "@/lib/passkey";
-import { ApprovalStopped, useApproval } from "@/lib/use-approval";
+import { ApprovalStopped, useApproval, type Approval } from "@/lib/use-approval";
 import { grantPasskeyChange } from "@/app/(app)/settings/passkeys";
 import {
   notifyTwoFactorStatusChanged,
@@ -19,6 +21,27 @@ import { ProfileWizardSheet } from "./profile-wizard-sheet";
 type MfaStatusData = TwoFactorStatusData;
 
 type EnrollStep = "totp" | "second" | "recovery";
+
+const enrollCompleteResponse = z.object({ enabled: z.boolean(), recoveryCodes: z.array(z.string()) });
+
+/**
+ * Finishing 2FA enrollment, carrying the existing-credential approval the server demands: the PIN /
+ * approval password or a passkey assertion, never the authenticator being enrolled. Throws ApiError
+ * so useApproval can answer APPROVAL_REQUIRED / PASSWORD_INVALID and retry with the proof attached.
+ */
+function completeEnrollmentRequest(
+  approval: Approval | null,
+  payload: { securityPassword?: string; preferredMethod: "passkey" | "password" },
+) {
+  return apiRequest("/api/auth/2fa/enroll/complete", enrollCompleteResponse, {
+    method: "POST",
+    body: JSON.stringify({
+      ...payload,
+      ...(approval && "passkeyAssertion" in approval ? { passkeyAssertion: approval.passkeyAssertion } : {}),
+      ...(approval && "password" in approval ? { approvalPassword: approval.password } : {}),
+    }),
+  });
+}
 
 export function TwoFactorWizard({
   isOpen,
@@ -148,23 +171,16 @@ export function TwoFactorWizard({
           return;
         }
       }
-      const res = await fetch("/api/auth/2fa/enroll/complete", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ preferredMethod: "passkey" }),
-      });
-      const body = (await res.json().catch(() => null)) as {
-        recoveryCodes?: string[];
-        error?: { message?: string };
-      } | null;
-      if (!res.ok || !body?.recoveryCodes) {
-        setError(body?.error?.message ?? "Could not finish 2FA setup.");
-        return;
-      }
+      const body = await approver.run({ type: "two_factor_setup" }, (approval) =>
+        completeEnrollmentRequest(approval, { preferredMethod: "passkey" }),
+      );
       setRecoveryCodes(body.recoveryCodes);
       setStep("recovery");
       notifyTwoFactorStatusChanged({ enabled: true });
       toast.success("Two-Factor Authentication enabled");
+    } catch (err) {
+      if (err instanceof ApprovalStopped && err.reason === "cancelled") return;
+      setError(err instanceof ApprovalStopped || err instanceof ApiError ? err.message : "Could not finish 2FA setup.");
     } finally {
       setBusy(false);
     }
@@ -184,23 +200,16 @@ export function TwoFactorWizard({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/auth/2fa/enroll/complete", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ securityPassword: secPassword, preferredMethod: "password" }),
-      });
-      const body = (await res.json().catch(() => null)) as {
-        recoveryCodes?: string[];
-        error?: { message?: string };
-      } | null;
-      if (!res.ok || !body?.recoveryCodes) {
-        setError(body?.error?.message ?? "Could not finish 2FA setup.");
-        return;
-      }
+      const body = await approver.run({ type: "two_factor_setup" }, (approval) =>
+        completeEnrollmentRequest(approval, { securityPassword: secPassword, preferredMethod: "password" }),
+      );
       setRecoveryCodes(body.recoveryCodes);
       setStep("recovery");
       notifyTwoFactorStatusChanged({ enabled: true });
       toast.success("Two-Factor Authentication enabled");
+    } catch (err) {
+      if (err instanceof ApprovalStopped && err.reason === "cancelled") return;
+      setError(err instanceof ApprovalStopped || err instanceof ApiError ? err.message : "Could not finish 2FA setup.");
     } finally {
       setBusy(false);
     }

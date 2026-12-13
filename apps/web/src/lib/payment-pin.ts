@@ -5,6 +5,7 @@ import {
   approvalStatus,
   checkPassword,
   createPinResetOtp,
+  markPinResetEnrollmentRestriction,
   PIN_RESET_COOLDOWN_MS,
   storePin,
   verifyAndConsumePinResetOtp,
@@ -398,6 +399,7 @@ export async function completePinReset(
   }
 
   let verified = false;
+  let verifiedByEmailOtp = false;
   if (p.passkeyAssertion) {
     const check = await verifyStepUp(db, {
       userId: p.userId,
@@ -413,6 +415,7 @@ export async function completePinReset(
       code: p.otp,
       now,
     });
+    verifiedByEmailOtp = verified;
   }
 
   if (!verified) {
@@ -427,11 +430,19 @@ export async function completePinReset(
 
   const outboundCooldownUntil = new Date(now.getTime() + PIN_RESET_COOLDOWN_MS);
   await storePin(db, { userId: p.userId, pin: p.newPin, now, outboundCooldownUntil });
+  if (verifiedByEmailOtp) {
+    // An emailed code proves only inbox access, so for the same 24h window the reset PIN cannot
+    // enroll passkeys, 2FA or 2SV - the lockout chain an inbox intruder would otherwise complete.
+    // Passkey-verified resets already proved a stronger credential and stay exempt.
+    await markPinResetEnrollmentRestriction(db, p.userId, now);
+  }
   await notifySafe(db, {
     userId: p.userId,
     type: "security",
     title: "Payment PIN Reset - 24h Transfer Cooldown",
-    body: "Your 6-digit Payment PIN was reset. Outbound transfers and external bridges are paused for 24 hours; self-moves and incoming claims remain available.",
+    body: verifiedByEmailOtp
+      ? "Your 6-digit Payment PIN was reset by email code. Outbound transfers are paused for 24 hours, and passkey/2FA changes stay closed for the same window; self-moves and incoming claims remain available."
+      : "Your 6-digit Payment PIN was reset. Outbound transfers and external bridges are paused for 24 hours; self-moves and incoming claims remain available.",
     dedupeKey: `security:pin-reset:${p.userId}:${now.getTime()}`,
   });
   if (p.email) {

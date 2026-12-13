@@ -2,9 +2,10 @@ import { db } from "@/db/client";
 import { passkeyGrantRequest, type PasskeyGrantResponse } from "@/lib/api/contract";
 import { mockMode, mockPasskeyGrant } from "@/lib/api/mocks";
 import { approvalErrorResponse } from "@/lib/approval-errors";
+import { isPinResetEnrollmentRestricted } from "@/lib/approval-password";
 import { grantPasskeyChange } from "@/lib/approvals";
 import { authEnv } from "@/lib/auth";
-import { badRequest, guarded, mockResponse } from "@/lib/http";
+import { apiError, badRequest, guarded, mockResponse } from "@/lib/http";
 import { verifyTwoFactorStepUp } from "@/lib/mfa";
 import { refreshSessionFreshness, requireSessionAllowingSetup } from "@/lib/session";
 import { stepUpRp } from "@/lib/step-up";
@@ -29,6 +30,16 @@ async function handlePost(request: Request) {
   const parsed = passkeyGrantRequest.safeParse(raw);
   if (!parsed.success) return badRequest(parsed.error);
   if (mocked || !user) return mockResponse(mockPasskeyGrant(parsed.data));
+
+  // A passkey is the strongest credential there is: while an email-code PIN reset's 24h window is
+  // open, no new passkey may be enrolled or removed, or the reset becomes a permanent lockout.
+  if (await isPinResetEnrollmentRestricted(db(), user.id)) {
+    return apiError(
+      403,
+      "FORBIDDEN",
+      "Passkey changes are paused for 24 hours after an email-code PIN reset. This protects your account if someone else requested the reset.",
+    );
+  }
 
   const mfa = await verifyTwoFactorStepUp(request, {
     userId: user.id,

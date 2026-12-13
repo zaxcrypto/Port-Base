@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { approvalErrorResponse } from "@/lib/approval-errors";
-import { approvalStatus } from "@/lib/approval-password";
+import { approvalStatus, isPinResetEnrollmentRestricted } from "@/lib/approval-password";
 import { verifyApproval } from "@/lib/approvals";
 import { authEnv } from "@/lib/auth";
 import { stepUpRp } from "@/lib/step-up";
@@ -47,6 +47,14 @@ export async function POST(request: Request) {
 
     const status = await getTwoStepStatus(db(), user.id);
     if (!status.enabled) return apiError(400, "BAD_REQUEST", "Two-Step Verification is not enabled on this account.");
+
+    if (await isPinResetEnrollmentRestricted(db(), user.id)) {
+      return apiError(
+        403,
+        "FORBIDDEN",
+        "Two-Step Verification re-linking is paused for 24 hours after an email-code PIN reset. This protects your account if someone else requested the reset.",
+      );
+    }
 
     const check = await verifyTwoStepLoginPassword(db(), { userId: user.id, password: parsed.data.password });
     if (!check.ok) return twoStepVerifyErrorResponse(check);

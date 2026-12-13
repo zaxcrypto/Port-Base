@@ -234,7 +234,7 @@ describe("2FA Login Hard Gate & Outbound Guard Wiring", () => {
     expect(internalPolicySrc).toContain("requireTwoFactorStepUp");
   });
 
-  it("enforces strict 3-Tier policy: rejects Google Authenticator (TOTP) on Tier 2 outbound scopes while allowing Tier 3 account security", async () => {
+  it("enforces the strict TOTP step-up ban: rejected on Tier 2 outbound AND Tier 3 security-posture scopes alike", async () => {
     const { isStepUpMethodAllowedForScope, isTier2PaymentScope } = await import("./mfa");
     for (const scope of ["send", "bridge", "gateway"] as const) {
       expect(isTier2PaymentScope(scope)).toBe(true);
@@ -244,21 +244,24 @@ describe("2FA Login Hard Gate & Outbound Guard Wiring", () => {
     }
     for (const scope of ["settings", "security", "2fa_manage"] as const) {
       expect(isTier2PaymentScope(scope)).toBe(false);
-      expect(isStepUpMethodAllowedForScope(scope, "totp")).toBe(true);
+      // A synchronized-secret factor alone must never rewrite the account's own protections:
+      // passkey changes, security-password changes, or looser spend limits.
+      expect(isStepUpMethodAllowedForScope(scope, "totp")).toBe(false);
       expect(isStepUpMethodAllowedForScope(scope, "passkey")).toBe(true);
       expect(isStepUpMethodAllowedForScope(scope, "pin")).toBe(true);
+      expect(isStepUpMethodAllowedForScope(scope, "password")).toBe(true);
     }
 
-    // API route guard: /api/auth/2fa/verify/totp refuses minting step-up tokens for Tier 2 scopes
+    // API route guard: /api/auth/2fa/verify/totp refuses minting step-up tokens wherever the policy bans them
     const totpRoute = readFileSync(resolve(process.cwd(), "src/app/api/auth/2fa/verify/totp/route.ts"), "utf8");
-    expect(totpRoute).toContain("isTier2PaymentScope(parsed.data.actionScope)");
-    expect(totpRoute).toContain("Google Authenticator cannot be used to approve outbound transfers");
+    expect(totpRoute).toContain('isStepUpMethodAllowedForScope(parsed.data.actionScope, "totp")');
+    expect(totpRoute).toContain("Google Authenticator cannot approve this action on its own");
 
-    // Backend approval guard: verifyApproval rejects TOTP for payment/transfer actions
+    // Backend approval guard: verifyApproval rejects TOTP for payment/transfer and security-posture actions
     const approvalsSrc = readFileSync(resolve(process.cwd(), "src/lib/approvals.ts"), "utf8");
-    expect(approvalsSrc).toContain('!(isTier2Outbound && p.approval.verifiedMfaMethod === "totp")');
+    expect(approvalsSrc).toContain('!((isTier2Outbound || isSecurityPosture) && p.approval.verifiedMfaMethod === "totp")');
 
-    // Frontend modal uses scope-aware method resolver (hides GA from Tier 2 "Verify another way")
+    // Frontend modal uses scope-aware method resolver (hides GA from "Verify another way")
     const modalSrc = readFileSync(resolve(process.cwd(), "src/components/mfa-step-up-modal.tsx"), "utf8");
     expect(modalSrc).toContain("resolveStepUpMethodsForScope");
     expect(modalSrc).toContain("passkeyFallbackNote");

@@ -417,6 +417,8 @@ export const stepUpRequest = z.discriminatedUnion("type", [
   }).strict(),
   z.object({ type: z.literal("password") }),
   z.object({ type: z.literal("passkeys") }),
+  /** Turning on Two-Factor Authentication: the approval proves the existing payment credential, so a hijacked session alone can never bootstrap a 2FA security password into payment-approval power. */
+  z.object({ type: z.literal("two_factor_setup") }),
   /** Switching the account between public and private: bound to the exact direction asked for. */
   z.object({ type: z.literal("profile_privacy"), isPrivate: z.boolean() }),
   /** Opting the public wallet view on or off: bound to the exact direction asked for. */

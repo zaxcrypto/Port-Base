@@ -8,6 +8,7 @@ import { z } from "zod";
 import { db, type Database } from "@/db/client";
 import * as schema from "@/db/schema";
 import { consumeGrant, hasGrant } from "./approvals";
+import { isPinResetEnrollmentRestricted } from "./approval-password";
 import { createSendVerificationOTP, OTP_EXPIRES_IN_S, type DeliverOtp } from "./email-otp";
 import { sessionMfaVerificationFlags } from "./mfa";
 import { notifySafe } from "./notifications";
@@ -85,6 +86,14 @@ function requestGuards(database: Database, env: AuthEnv) {
     }
     if (!step) return;
     const userId = session.user.id;
+    // A grant minted just before an email-code PIN reset must not slip a passkey change through
+    // inside its 5-minute validity: the restriction is re-checked here, at the credential write.
+    if (await isPinResetEnrollmentRestricted(database, userId)) {
+      throw new APIError("FORBIDDEN", {
+        code: "PIN_RESET_COOLDOWN",
+        message: "Passkey changes are paused for 24 hours after an email-code PIN reset.",
+      });
+    }
     if (!(step === "check" ? await hasGrant(database, userId) : await consumeGrant(database, userId))) {
       throw new APIError("FORBIDDEN", { code: "APPROVAL_REQUIRED", message: "Approve this change with your password or a passkey first" });
     }

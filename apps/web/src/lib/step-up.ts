@@ -61,6 +61,7 @@ export type StepUpAction =
   | { type: "password" }
   | { type: "passkeys" }
   | { type: "two_step_setup" }
+  | { type: "two_factor_setup" }
   | { type: "profile_privacy"; isPrivate: boolean }
   | { type: "wallet_privacy"; walletPublic: boolean };
 
@@ -129,6 +130,7 @@ export function stepUpActionFromRequest(body: z.infer<typeof stepUpRequest>, mod
     case "password":
     case "passkeys":
     case "two_step_setup":
+    case "two_factor_setup":
       return { type: body.type };
     case "profile_privacy":
       return { type: "profile_privacy", isPrivate: body.isPrivate };
@@ -181,6 +183,7 @@ function canonical(action: StepUpAction): string {
     case "password":
     case "passkeys":
     case "two_step_setup":
+    case "two_factor_setup":
       return action.type.replace(/_/g, "-");
     case "profile_privacy":
       return `profile-privacy|${action.isPrivate ? "private" : "public"}`;
