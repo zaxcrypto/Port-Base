@@ -16,6 +16,9 @@ function baseInput(overrides: Record<string, unknown> = {}) {
     paymasterAvailable: true,
     paymasterEthBalance: 1,
     treasuryAddress: TREASURY as `0x${string}`,
+    // The router now takes the live estimate as an input; tests pin it to the legacy constants
+    // so the routing logic itself is what is under test. Swap is the default actionType here.
+    estimatedGasEth: 0.000025,
     ...overrides,
   };
 }
@@ -99,8 +102,8 @@ describe("resolveGasPreflight", () => {
     expect(standard.estimatedGasUsd).toBe("0.06");
   });
 
-  it("send action uses the smaller gas estimate", () => {
-    const send = resolveGasPreflight(baseInput({ actionType: "send", paymasterAvailable: false, userEthBalance: 0 }));
+  it("send action passes its own smaller live estimate through", () => {
+    const send = resolveGasPreflight(baseInput({ actionType: "send", paymasterAvailable: false, userEthBalance: 0, estimatedGasEth: 0.000008 }));
     expect(send.estimatedGasEth).toBe("0.000008");
     expect(send.estimatedGasUsd).toBe("0.02");
   });

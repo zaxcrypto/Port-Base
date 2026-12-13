@@ -1,4 +1,4 @@
-import { envelopeUnitPriceUsd } from "./spend-pricing";
+import { freshEthUsdPriceUsd, freshTokenizedStockMarketPriceUsd } from "./tokenized-stock-feed";
 import { formatUnits, parseUnits, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { getBaseMainnetClient } from "@/lib/cdp";
@@ -26,11 +26,130 @@ export interface GasPreflightResult {
 
 export type GasActionType = "swap" | "send" | "vault";
 
-const ESTIMATED_GAS_ETH: Record<GasActionType, number> = {
+/**
+ * Legacy gas-cost constants, now ONLY the bounded fallback for when live estimation is
+ * unreachable. They assume historical Base fee conditions and drift with the market, which is
+ * exactly the mis-pricing this module is built to eliminate: live estimation = bundler user-op
+ * gas units when the bundler answers, otherwise conservative per-action gas units, multiplied
+ * by the chain's live fee rate with a 25% safety margin. The fallback is bounded in both
+ * directions - live estimates are clamped to a sane envelope around these constants so a
+ * misbehaving estimator can never zero or explode the treasury reimbursement.
+ */
+const FALLBACK_GAS_ETH: Record<GasActionType, number> = {
   swap: 0.000025,
   vault: 0.000012,
   send: 0.000008,
 };
+
+/** Conservative per-action gas units for when the bundler estimation endpoint is unavailable.
+ *  A send is one ERC-20 transfer inside the account abstraction envelope, a swap is approve +
+ *  swap leg + treasury reimbursement, a vault action sits between the two. */
+const FALLBACK_GAS_UNITS: Record<GasActionType, number> = {
+  swap: 520_000,
+  vault: 280_000,
+  send: 190_000,
+};
+
+/** The envelope around the legacy constants a live estimate may never leave. */
+const ESTIMATE_MIN_FACTOR = 0.25;
+const ESTIMATE_MAX_FACTOR = 4;
+// 30-second cache: Base fee conditions move slowly, and the preflight runs on every review render.
+const GAS_ESTIMATE_TTL_MS = 30_000;
+const gasEstimateCache = new Map<GasActionType, { at: number; ethCost: number }>();
+
+/**
+ * Live gas-cost estimation for one action type, in ETH. Order of truth:
+ * 1. `eth_estimateUserOperationGas` on the bundler endpoint with a representative user operation
+ *    (real units for this exact action shape), times the chain's live max fee.
+ * 2. Conservative per-action units times the live fee, when the bundler never answers.
+ * 3. The bounded legacy constants when even the fee oracle is unreachable.
+ * Everything is clamped into [0.25x, 4x] the legacy constant and carries a 25% safety margin.
+ */
+export async function estimateActionGasCostEth(actionType: GasActionType): Promise<number> {
+  const cached = gasEstimateCache.get(actionType);
+  if (cached && Date.now() - cached.at < GAS_ESTIMATE_TTL_MS) return cached.ethCost;
+
+  const fallback = FALLBACK_GAS_ETH[actionType];
+  let estimated: number | null = null;
+  try {
+    const publicClient = getBaseMainnetClient();
+    const feePerGas = await publicClient.estimateFeesPerGas();
+    const maxFee = feePerGas.maxFeePerGas;
+    if (maxFee && maxFee > 0n) {
+      let gasUnits: bigint | null = null;
+      const bundlerUnits = await bundlerEstimateUserOpGasUnits(actionType).catch(() => null);
+      if (bundlerUnits !== null && bundlerUnits > 0n) gasUnits = bundlerUnits;
+      const units = gasUnits ?? BigInt(FALLBACK_GAS_UNITS[actionType]);
+      const costWei = (units * maxFee * 125n) / 100n; // live cost plus the 25% safety margin.
+      estimated = Number(costWei) / 1e18;
+    }
+  } catch {
+    estimated = null;
+  }
+
+  const bounded = estimated === null
+    ? fallback
+    : Math.min(Math.max(estimated, fallback * ESTIMATE_MIN_FACTOR), fallback * ESTIMATE_MAX_FACTOR);
+  gasEstimateCache.set(actionType, { at: Date.now(), ethCost: bounded });
+  return bounded;
+}
+
+/**
+ * Best-effort `eth_estimateUserOperationGas` against the bundler endpoint with a representative
+ * operation for the action shape. Null when the endpoint is unconfigured, unaware of the method,
+ * or answers nonsense - callers then fall back to conservative static units.
+ */
+async function bundlerEstimateUserOpGasUnits(actionType: GasActionType): Promise<bigint | null> {
+  const url = process.env.CDP_PAYMASTER_URL?.trim();
+  if (!url) return null;
+  // Representative shapes: what matters is the call count and rough calldata mass of the batch,
+  // not the exact amounts - transfer-sized calldata per leg inside the account execute encoding.
+  const callDataByAction: Record<GasActionType, string> = {
+    send: "0xa9059cbb" + "00".repeat(64),
+    swap: "0x18cbafe5" + "00".repeat(512),
+    vault: "0x6e553f65" + "00".repeat(128),
+  };
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "eth_estimateUserOperationGas",
+        params: [
+          {
+            sender: "0x0000000000000000000000000000000000000001",
+            nonce: "0x0",
+            callData: callDataByAction[actionType],
+            callGasLimit: "0x0",
+            verificationGasLimit: "0x10000",
+            preVerificationGas: "0x10000",
+            maxFeePerGas: "0x3b9aca00",
+            maxPriorityFeePerGas: "0x3b9aca00",
+          },
+          "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+        ],
+      }),
+      signal: AbortSignal.timeout(4_000),
+      cache: "no-store",
+    });
+    const body = (await res.json().catch(() => null)) as {
+      result?: { callGasLimit?: string; verificationGasLimit?: string; preVerificationGas?: string };
+    } | null;
+    const r = body?.result;
+    if (!r?.callGasLimit) return null;
+    const total = BigInt(r.callGasLimit) + BigInt(r.verificationGasLimit ?? "0x0") + BigInt(r.preVerificationGas ?? "0x0");
+    return total > 0n ? total : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Test hook: estimation caching is process-global. */
+export function resetGasEstimateCacheForTests(): void {
+  gasEstimateCache.clear();
+}
 
 function compactTokenAmount(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "0";
@@ -61,8 +180,10 @@ export function resolveGasPreflight(input: {
   paymasterAvailable: boolean;
   paymasterEthBalance: number;
   treasuryAddress: Address | null;
+  /** Live gas-cost estimate from estimateActionGasCostEth. Required - never silently the constant. */
+  estimatedGasEth: number;
 }): GasPreflightResult {
-  const estimatedGasEth = ESTIMATED_GAS_ETH[input.actionType];
+  const estimatedGasEth = input.estimatedGasEth;
   const usdNumber = Math.max(0.01, estimatedGasEth * input.ethPriceUsd);
   const usd = usdNumber.toFixed(2);
   const base = {
@@ -71,7 +192,10 @@ export function resolveGasPreflight(input: {
     treasuryAddress: input.treasuryAddress,
   };
 
-  if (input.paymasterAvailable && input.paymasterEthBalance >= estimatedGasEth * 2 && input.treasuryAddress) {
+  // A spend of native ETH itself is never eligible for sponsorship: the relayer top-up would land
+  // as sweepable ETH in the same account the action drains, so sponsoring it is a gift, not gas.
+  const ethSpentNatively = input.spentTokenSymbol === "ETH";
+  if (!ethSpentNatively && input.paymasterAvailable && input.paymasterEthBalance >= estimatedGasEth * 2 && input.treasuryAddress) {
     if (input.spentTokenPriceUsd > 0) {
       const gasFeeInToken = (usdNumber * 1.03) / input.spentTokenPriceUsd;
       if (input.spentTokenBalance >= input.actionAmount + gasFeeInToken) {
@@ -261,14 +385,25 @@ export async function computeLiveGasPreflight(input: {
   const isEth = symbol === "ETH";
   const decimals = isEth ? 18 : (meta?.decimals ?? 6);
 
-  const [portfolio, ethPriceUsd, managedPaymasterLive, relayerEthBalance] = await Promise.all([
+  // Stock reimbursement pricing comes from the live DEX market price or nothing: the static seed
+  // fallback in swapAssetMeta exists for offline dev rendering, and using it to size a real money
+  // transfer would drift with the market in whichever direction favors the spender. No fresh
+  // price means no sponsored deduction in that token - the user can still pay their own gas.
+  const stockContract = !isEth && symbol !== "USDC" ? (meta?.address ?? null) : null;
+
+  const [portfolio, ethPriceUsd, managedPaymasterLive, relayerEthBalance, estimatedGasEth, stockPriceUsd] = await Promise.all([
     readBasePortfolioBalances(input.walletAddress).catch((error) => {
       log.warn("gas preflight portfolio read failed", { error: error instanceof Error ? error.message.slice(0, 160) : String(error) });
       return null;
     }),
-    envelopeUnitPriceUsd("ETH"),
+    // Treasury reimbursement math may only ever use a price observed within the freshness bound -
+    // a stale or fallback ETH price mis-sizes real money movement in whichever direction favors
+    // the spender. Null here degrades Tier 1 to unavailable rather than pricing gas wrong.
+    freshEthUsdPriceUsd().catch(() => null),
     isPaymasterSponsorshipLive().catch(() => false),
     readBackendRelayerEthBalance().catch(() => 0),
+    estimateActionGasCostEth(input.actionType).catch(() => FALLBACK_GAS_ETH[input.actionType]),
+    stockContract ? freshTokenizedStockMarketPriceUsd(stockContract).catch(() => null) : Promise.resolve(null),
   ]);
 
   const spentTokenBalance = (() => {
@@ -277,8 +412,12 @@ export async function computeLiveGasPreflight(input: {
     if (isEth) return portfolio.ethNumber;
     return portfolio.stocks[symbol] ?? 0;
   })();
-  const spentTokenPriceUsd = isEth ? ethPriceUsd : (meta?.price ?? (symbol === "USDC" ? 1 : 0));
+  const freshEth = typeof ethPriceUsd === "number" ? ethPriceUsd : null;
+  const spentTokenPriceUsd = isEth ? (freshEth ?? 0) : (symbol === "USDC" ? 1 : (stockPriceUsd ?? 0));
   const actionAmount = Number(input.amount);
+  // Without a fresh ETH price the gas deduction cannot be denominated in any token at all, so
+  // sponsorship is unavailable regardless of what the paymaster or relayer could do.
+  const pricingLive = freshEth !== null && freshEth > 0 && (symbol === "USDC" || isEth || stockPriceUsd !== null);
 
   return resolveGasPreflight({
     actionType: input.actionType,
@@ -289,17 +428,60 @@ export async function computeLiveGasPreflight(input: {
     spentTokenBalance,
     userEthBalance: portfolio?.ethNumber ?? 0,
     usdcBalance: portfolio?.usdcNumber ?? 0,
-    ethPriceUsd,
+    ethPriceUsd: freshEth ?? 0,
     // Sponsorship is live when either the managed CDP paymaster answers cleanly or the backend
     // relayer EOA holds enough ETH to keep topping up smart accounts (the batch atomically
     // reimburses gas in the spent token, so the user experience is identical either way).
-    paymasterAvailable: managedPaymasterLive || relayerEthBalance >= 0.00005,
+    paymasterAvailable: pricingLive && (managedPaymasterLive || relayerEthBalance >= 0.00005),
     paymasterEthBalance: managedPaymasterLive ? 1 : relayerEthBalance,
     treasuryAddress: treasuryAddressFromEnv(),
+    estimatedGasEth,
   });
 }
 
 /** Human-readable formatter shared with the API layer for exact decimal-string balances. */
 export function formatTokenUnits(units: bigint, decimals: number): string {
   return formatUnits(units, decimals);
+}
+
+/** Actual-vs-estimated divergence beyond which the drift alert fires (either direction). */
+export const GAS_DRIFT_ALERT_THRESHOLD = 0.3;
+
+/**
+ * Post-execution gas drift check, fire-and-forget. The reimbursement was sized from the estimate;
+ * when the chain actually charges far more the treasury systematically under-collects, and far
+ * less means users overpay - both are operational drift worth paging on. Deduped per action type
+ * through the shared alert lease.
+ */
+export function reportGasEstimateDrift(input: {
+  actionType: GasActionType;
+  estimatedGasEth: number;
+  txHash: `0x${string}`;
+}): void {
+  void (async () => {
+    try {
+      const receipt = await getBaseMainnetClient().getTransactionReceipt({ hash: input.txHash });
+      if (!receipt) return;
+      const actualWei = receipt.gasUsed * receipt.effectiveGasPrice;
+      const actualEth = Number(actualWei) / 1e18;
+      const estimated = input.estimatedGasEth;
+      if (!Number.isFinite(estimated) || estimated <= 0 || actualEth <= 0) return;
+      const drift = Math.abs(actualEth - estimated) / estimated;
+      if (drift <= GAS_DRIFT_ALERT_THRESHOLD) return;
+      const { sendAlerts } = await import("./alerts");
+      const { db } = await import("@/db/client");
+      void sendAlerts(
+        db(),
+        [
+          {
+            key: `fazer-gas-drift:${input.actionType}`,
+            text: `Gas estimate drift on ${input.actionType}: estimated ${estimated.toFixed(8)} ETH, actual ${actualEth.toFixed(8)} ETH (${(drift * 100).toFixed(0)}% divergence, tx ${input.txHash})`,
+          },
+        ],
+        { webhookUrl: process.env.ALERT_WEBHOOK_URL },
+      ).catch((err) => log.error("gas drift alert failed", { error: String(err) }));
+    } catch (error) {
+      log.warn("gas drift check skipped", { error: error instanceof Error ? error.message.slice(0, 120) : String(error) });
+    }
+  })();
 }

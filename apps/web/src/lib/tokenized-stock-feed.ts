@@ -185,6 +185,36 @@ function sharedEthPriceRefresh(): Promise<number> {
  * refresh runs, and only a cold cache awaits the network. Falls back to 2500 when Coinbase is
  * unreachable and no price has ever been observed.
  */
+/** Pricing older than this must never size a gas reimbursement: markets move, and a stale
+ * price systematically mis-collects in whichever direction favors the spender. */
+export const PRICE_FRESHNESS_BOUND_MS = 5 * 60_000;
+
+/** The observed-at timestamp of the cached ETH-USD price, or 0 when nothing was ever observed. */
+export function ethUsdPriceObservedAt(): number {
+  return ethPriceCache.at;
+}
+
+/**
+ * Freshness-aware ETH-USD: the live price only when it was actually observed within the
+ * freshness bound. Treasury reimbursement math must use this instead of the staleness-tolerant
+ * display cache - a price that is really a hours-old memory or the hardcoded fallback would
+ * size real money movement.
+ */
+export async function freshEthUsdPriceUsd(): Promise<number | null> {
+  const price = await getCachedEthUsdPrice().catch(() => null);
+  if (price === null || !Number.isFinite(price) || price <= 0) return null;
+  if (ethPriceCache.at === 0 || Date.now() - ethPriceCache.at > PRICE_FRESHNESS_BOUND_MS) return null;
+  return price;
+}
+
+/** Freshness-aware variant of tokenizedStockMarketPriceUsd: null unless live-priced within the bound. */
+export async function freshTokenizedStockMarketPriceUsd(contractAddress: string): Promise<number | null> {
+  const price = await tokenizedStockMarketPriceUsd(contractAddress).catch(() => null);
+  const cached = lifiPriceCache.get(contractAddress);
+  if (price === null || !cached || Date.now() - cached.at > PRICE_FRESHNESS_BOUND_MS) return null;
+  return price;
+}
+
 export async function getCachedEthUsdPrice(): Promise<number> {
   const stale = ethPriceCache.price > 0 ? ethPriceCache.price : ETH_PRICE_FALLBACK;
   if (Date.now() - ethPriceCache.at < FEED_TTL_MS) return stale;

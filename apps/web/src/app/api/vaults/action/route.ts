@@ -4,7 +4,7 @@ import { z } from "zod";
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, erc20Abi, keccak256, parseUnits, type Address, type Hex } from "viem";
 import { encodeErc20Approve, encodeErc20Transfer, getBaseMainnetClient, getOrCreateCdpSmartAccount, isCdpConfigured, sendCdpSponsoredCalls, sponsorSmartAccountGasFromRelayer } from "@/lib/cdp";
 import { decimalString } from "@/lib/decimal-string";
-import { computeLiveGasPreflight, isPaymasterSponsorshipLive } from "@/lib/gas-preflight";
+import { computeLiveGasPreflight, isPaymasterSponsorshipLive, reportGasEstimateDrift } from "@/lib/gas-preflight";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { BASE_USDC_ADDRESS } from "@/lib/swap";
 import { db } from "@/db/client";
@@ -419,10 +419,21 @@ type SponsoredGasRoute = "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH";
 type LiveGasPreflight = Awaited<ReturnType<typeof computeLiveGasPreflight>>;
 type VaultCall = { to: Address; data?: Hex; value?: bigint; overrideGasLimit?: bigint };
 
-async function preTopUpGasIfNeeded(smartAccountAddress: Address, route: SponsoredGasRoute): Promise<void> {
-  if (route !== "PAYMASTER_TOKEN_DEDUCT") return;
+async function preTopUpGasIfNeeded(params: {
+  userId: string;
+  smartAccountAddress: Address;
+  route: SponsoredGasRoute;
+  preflight: LiveGasPreflight;
+}): Promise<void> {
+  if (params.route !== "PAYMASTER_TOKEN_DEDUCT") return;
   if (await isPaymasterSponsorshipLive().catch(() => false)) return;
-  await sponsorSmartAccountGasFromRelayer(smartAccountAddress);
+  // The top-up is only ever signed against the batch's own treasury reimbursement leg.
+  const reimbursementUnits = params.preflight.gasFeeTokenUnits ? BigInt(params.preflight.gasFeeTokenUnits) : 0n;
+  await sponsorSmartAccountGasFromRelayer({
+    userId: params.userId,
+    smartAccountAddress: params.smartAccountAddress,
+    reimbursementUnits,
+  });
 }
 
 function gasFeeTransferCalls(preflight: LiveGasPreflight, fallbackToken: Address, maxSameTokenUnits?: bigint): VaultCall[] {
@@ -712,7 +723,7 @@ async function liveVaultAction(
       : [];
 
   try {
-    await preTopUpGasIfNeeded(smartAccountAddress, preflight.route);
+    await preTopUpGasIfNeeded({ userId, smartAccountAddress, route: preflight.route, preflight });
   } catch (err) {
     return releaseSpend(vaultActionError(err, "gas pre-funding"));
   }
@@ -813,7 +824,12 @@ async function liveVaultAction(
   });
 
   try {
-    const executed = await sendCdpSponsoredCalls({ userId, calls: [...calls, ...cappedGasFeeCalls], gasRoute: preflight.route });
+    const vaultReimbursementUnits = preflight.gasFeeTokenUnits ? BigInt(preflight.gasFeeTokenUnits) : 0n;
+    const executed = await sendCdpSponsoredCalls({ userId, calls: [...calls, ...cappedGasFeeCalls], gasRoute: preflight.route, reimbursementUnits: vaultReimbursementUnits });
+    const vaultDriftEstimate = Number(preflight.estimatedGasEth);
+    if (Number.isFinite(vaultDriftEstimate) && vaultDriftEstimate > 0) {
+      reportGasEstimateDrift({ actionType: "vault", estimatedGasEth: vaultDriftEstimate, txHash: executed.txHash });
+    }
     const withdrawnLabel = data.amount !== undefined ? `${decimalString(data.amount, 6)} USDC` : "Vault balance";
     invalidateVaultStateCache(userId);
     emitWalletBalanceEvent(userId);
@@ -958,6 +974,16 @@ async function executeSequentialVaultDeposit(
         ...cappedFeeCalls.map((call) => ({ ...call, overrideGasLimit: ERC20_TRANSFER_OVERRIDE_GAS_LIMIT })),
       ],
       ...(gasCtx ? { gasRoute: gasCtx.gasRoute } : {}),
+      reimbursementUnits: cappedFeeCalls.reduce((sum, call) => {
+        if (!call.data) return sum;
+        try {
+          const decoded = decodeFunctionData({ abi: erc20Abi, data: call.data });
+          if (decoded.functionName !== "transfer") return sum;
+          return sum + (decoded.args as [Address, bigint])[1];
+        } catch {
+          return sum;
+        }
+      }, 0n),
     });
     invalidateVaultStateCache(userId);
     emitWalletBalanceEvent(userId);
@@ -1030,7 +1056,7 @@ async function executeLiveMorphoBorrow(
   const sameTokenGasHeadroom = collateralBalance > collateralUnits ? collateralBalance - collateralUnits : 0n;
   const gasFeeCalls = gasFeeTransferCalls(preflight, collateralToken, sameTokenGasHeadroom);
   try {
-    await preTopUpGasIfNeeded(smartAccountAddress, preflight.route);
+    await preTopUpGasIfNeeded({ userId, smartAccountAddress, route: preflight.route, preflight });
     const allowance = await client.readContract({
       address: collateralToken,
       abi: erc20Abi,
@@ -1134,7 +1160,7 @@ async function executeLiveMorphoRepay(
     const repayShares = data.isFull || data.repayUsdc === undefined ? borrowShares : 0n;
     if (repayUnits <= 0n && repayShares <= 0n) return apiError(400, "BAD_REQUEST", "Enter an amount above zero");
 
-    await preTopUpGasIfNeeded(smartAccountAddress, preflight.route);
+    await preTopUpGasIfNeeded({ userId, smartAccountAddress, route: preflight.route, preflight });
     const [allowance, walletUsdcUnits] = await Promise.all([
       client.readContract({
         address: BASE_USDC_ADDRESS as Address,
