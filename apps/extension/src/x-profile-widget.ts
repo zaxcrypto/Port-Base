@@ -522,14 +522,14 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .list { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: ${theme.dark ? "rgba(255,255,255,0.2)" : "rgba(15,20,25,0.2)"} transparent; padding: 2px 0 6px; }
 .sender { cursor: pointer; user-select: none; transition: background-color 150ms; }
 .sender:hover { background: ${theme.dark ? "rgba(255,255,255,0.03)" : "rgba(15,20,25,0.025)"}; }
-.sender-row { display: flex; align-items: center; gap: 11px; padding: 10px 16px; }
-.pfp { width: 46px; height: 46px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.08)"}; }
+.sender-row { display: flex; align-items: center; gap: 10px; padding: 8px 16px; }
+.pfp { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.08)"}; }
 .pfp svg { width: 100%; height: 100%; display: block; }
 .sender-text { min-width: 0; flex: 1; }
-.sender-line1 { display: flex; align-items: baseline; gap: 6px; min-width: 0; line-height: 20px; }
-.sender-name { font-size: 15px; font-weight: 400; color: ${theme.ink}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sender-handle { font-size: 15px; font-weight: 400; color: ${theme.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.sender-meta { font-size: 15px; font-weight: 700; color: ${theme.ink}; line-height: 20px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+.sender-line1 { display: flex; align-items: baseline; gap: 5px; min-width: 0; line-height: 18px; }
+.sender-name { font-size: 14px; font-weight: 500; color: ${theme.ink}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sender-handle { font-size: 14px; font-weight: 400; color: ${theme.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.sender-meta { font-size: 14px; font-weight: 600; color: ${theme.ink}; line-height: 19px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
 .chips { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 .chip { width: 24px; height: 24px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; flex: 0 0 auto; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.08)"}; }
 .chip svg, .chip img { width: 100%; height: 100%; display: block; object-fit: cover; }
@@ -538,22 +538,22 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .sender.open .chev-wrap { transform: rotate(180deg); }
 .payments { overflow: hidden; }
 .payments[hidden] { display: none; }
-.tree { margin: 0 16px 8px 38px; padding-left: 15px; border-left: 2px dotted ${theme.dark ? "rgba(255,255,255,0.15)" : "rgba(15,20,25,0.15)"}; }
+.tree { margin: 0 16px 8px 35px; padding-left: 15px; border-left: 2px dotted ${theme.dark ? "rgba(255,255,255,0.15)" : "rgba(15,20,25,0.15)"}; }
 .pay { display: flex; align-items: center; gap: 10px; padding: 8px 8px; border-radius: 10px; transition: background-color 150ms; }
 .pay:hover { background: ${theme.dark ? "rgba(255,255,255,0.04)" : "rgba(15,20,25,0.03)"}; }
-.token { width: 32px; height: 32px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; display: grid; place-items: center; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.08)" : "rgba(15,20,25,0.06)"}; }
+.token { width: 28px; height: 28px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; display: grid; place-items: center; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.08)" : "rgba(15,20,25,0.06)"}; }
 .token svg, .token img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .ibadge { width: 100%; height: 100%; display: grid; place-items: center; font-weight: 700; color: #fff; background: ${theme.muted}; }
 .pay-text { min-width: 0; flex: 1; }
 .pay-line1 { display: flex; align-items: baseline; gap: 5px; }
-.amt { font-size: 14.5px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: ${theme.ink}; }
+.amt { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: ${theme.ink}; }
 .sym { font-size: 11.5px; font-weight: 600; color: ${theme.muted}; }
 .plock { display: grid; place-items: center; width: 11px; height: 11px; flex: 0 0 auto; align-self: center; color: ${theme.muted}; }
-.pay-line2 { font-size: 13px; line-height: 16px; margin-top: 1.5px; color: ${theme.muted}; }
+.pay-line2 { font-size: 12.5px; line-height: 16px; margin-top: 1.5px; color: ${theme.muted}; }
 .lockword { font-weight: 600; color: ${theme.dark ? "#d97706" : "#b45309"}; }
 .claim-link {
-  display: flex; align-items: center; gap: 6px; padding: 12px 16px; margin-top: 2px;
-  font-size: 15px; font-weight: 400; color: ${theme.accent}; text-decoration: none; transition: background-color 150ms;
+  display: flex; align-items: center; gap: 6px; padding: 10px 16px 12px; margin-top: 2px;
+  font-size: 14px; font-weight: 400; color: ${theme.accent}; text-decoration: none; transition: background-color 150ms;
 }
 .claim-link:hover { background: ${theme.dark ? "rgba(255,255,255,0.03)" : "rgba(15,20,25,0.025)"}; }
 .claim-link svg { width: 14px; height: 14px; }
@@ -839,7 +839,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     for (const item of group.payments) {
       const row = document.createElement("div");
       row.className = "pay";
-      row.append(tokenIconEl(item, 32, "token"));
+      row.append(tokenIconEl(item, 28, "token"));
       const text = document.createElement("span");
       text.className = "pay-text";
       const line1 = document.createElement("span");
