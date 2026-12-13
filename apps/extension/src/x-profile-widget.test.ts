@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { asXProfilePayload, isXProfileFetchMessage, X_PROFILE_CACHE_TTL_MS, xProfileHandleFromPath } from "./x-profile-shared.ts";
-import { createXProfileService, xProfileEndpointUrl } from "./x-profile-service.ts";
-import { tokenIconDataUri, truncateAddress, zoneBPlacementAction } from "./x-profile-widget.ts";
+import { createXProfileService, ERROR_COOLDOWN_MS, xProfileEndpointUrl } from "./x-profile-service.ts";
+import {
+  formatCompactExpiry,
+  formatCompactRelativeTime,
+  groupPendingBySender,
+  tokenIconDataUri,
+  truncateAddress,
+  zoneBPlacementAction,
+} from "./x-profile-widget.ts";
 
 const contentSrc = readFileSync(new URL("./content.ts", import.meta.url), "utf8");
 const widgetSrc = readFileSync(new URL("./x-profile-widget.ts", import.meta.url), "utf8");
@@ -17,7 +24,17 @@ function payload(overrides: Record<string, unknown> = {}) {
     addresses: { baseMainnet: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4", arcTestnet: null },
     isPrivate: false,
     pendingCount: 1,
-    pendingItems: [{ symbol: "NVDAc", name: "NVIDIA Corporation", amount: "1.172", isPasswordLocked: true }],
+    pendingItems: [
+      {
+        symbol: "NVDAc",
+        name: "NVIDIA Corporation",
+        amount: "1.172",
+        isPasswordLocked: true,
+        createdAt: "2026-12-12T10:00:00.000Z",
+        expiresAt: "2026-12-18T10:00:00.000Z",
+        sender: { name: "Vas", handle: "vas_dev", avatar: "/ai-avatars/nova-ai.svg" },
+      },
+    ],
     ...overrides,
   };
 }
@@ -138,22 +155,32 @@ test("worker service dedupes concurrent in-flight requests into one fetch", asyn
   assert.ok(results.every((result) => result.ok));
 });
 
-test("worker service never caches errors or rate limits", async () => {
+test("worker service backs off briefly on errors, then recovers on its own", async () => {
   let fetches = 0;
+  let now = 1_000_000;
   const service = createXProfileService({
     fetcher: async () => {
       fetches += 1;
-      return { status: 429, body: null };
+      return { status: fetches === 1 ? 429 : 200, body: fetches === 1 ? null : payload() };
     },
     readSession: async () => undefined,
     writeSession: async () => {},
-    now: () => Date.now(),
+    now: () => now,
   });
   const limited = await service.get("jesse");
   assert.equal(limited.ok, false);
   assert.equal(limited.status, 429);
-  // A retry after a 429 goes back to the network rather than serving the failure forever.
-  await service.get("jesse");
+  // Inside the cooldown the failure is replayed without another request - a tab burst can never hammer.
+  for (let i = 0; i < 3; i += 1) {
+    const again = await service.get("jesse");
+    assert.equal(again.ok, false);
+    assert.equal(again.status, 429);
+  }
+  assert.equal(fetches, 1);
+  // The cooldown expires on its own: the next navigation retries and can recover cleanly.
+  now += ERROR_COOLDOWN_MS + 1;
+  const recovered = await service.get("jesse");
+  assert.equal(recovered.ok, true);
   assert.equal(fetches, 2);
 });
 
@@ -161,8 +188,7 @@ test("worker service falls back to the session cache across worker restarts", as
   let fetches = 0;
   const stored = {
     at: Date.now(),
-    status: 200,
-    payload: payload(),
+    result: { status: 200, payload: payload() },
   };
   const service = createXProfileService({
     fetcher: async () => {
@@ -178,6 +204,85 @@ test("worker service falls back to the session cache across worker restarts", as
   assert.equal(result.ok, true);
   assert.equal(result.cached, true);
   assert.equal(fetches, 0);
+});
+
+test("worker service roundtrips its own session write through the session read", async () => {
+  // The regression guard for the { at, result: { status, payload } } envelope: whatever writeSession
+  // persists must be exactly what asEntry can read back on the next cold start.
+  const session = new Map<string, unknown>();
+  let fetches = 0;
+  const service = createXProfileService({
+    fetcher: async () => {
+      fetches += 1;
+      return { status: 200, body: payload() };
+    },
+    readSession: async (key) => session.get(key),
+    writeSession: async (key, value) => {
+      session.set(key, value);
+    },
+    now: () => Date.now(),
+  });
+  await service.get("jesse");
+  assert.equal(fetches, 1);
+
+  const cold = createXProfileService({
+    fetcher: async () => {
+      fetches += 1;
+      return { status: 200, body: payload() };
+    },
+    readSession: async (key) => session.get(key),
+    writeSession: async (key, value) => {
+      session.set(key, value);
+    },
+    now: () => Date.now(),
+  });
+  const warm = await cold.get("jesse");
+  assert.equal(warm.ok, true);
+  assert.equal(warm.cached, true);
+  assert.equal(warm.payload?.pendingItems[0]?.sender.handle, "vas_dev");
+  assert.equal(fetches, 1, "session entry must satisfy the cold start with zero network");
+});
+
+test("groupPendingBySender groups by handle or name, preserving first-seen order", () => {
+  const item = (amount: string, sender: { name: string; handle: string | null; avatar: string | null }) => ({
+    symbol: "USDC",
+    name: "USDC",
+    amount,
+    isPasswordLocked: false,
+    createdAt: null,
+    expiresAt: null,
+    sender,
+  });
+  const vas = { name: "Vas", handle: "vas_dev", avatar: null };
+  const vas2 = { name: "Vas", handle: "VAS_dev", avatar: null };
+  const anon = { name: "Fazer user", handle: null, avatar: null };
+  const groups = groupPendingBySender([
+    item("1", vas),
+    item("2", anon),
+    item("3", vas2),
+    item("4", { name: "Fazer User", handle: null, avatar: null }),
+  ]);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0]?.key, "h:vas_dev");
+  assert.deepEqual(groups[0]?.payments.map((p) => p.amount), ["1", "3"]);
+  assert.equal(groups[1]?.key, "n:fazer user");
+  assert.deepEqual(groups[1]?.payments.map((p) => p.amount), ["2", "4"]);
+});
+
+test("formatCompactRelativeTime and formatCompactExpiry render the compact labels", () => {
+  const now = Date.parse("2026-12-12T12:00:00.000Z");
+  assert.equal(formatCompactRelativeTime("2026-12-12T11:59:40.000Z", now), "just now");
+  assert.equal(formatCompactRelativeTime("2026-12-12T11:30:00.000Z", now), "30m ago");
+  assert.equal(formatCompactRelativeTime("2026-12-12T10:00:00.000Z", now), "2h ago");
+  assert.equal(formatCompactRelativeTime("2026-12-09T12:00:00.000Z", now), "3d ago");
+  assert.equal(formatCompactRelativeTime(null, now), null);
+  assert.equal(formatCompactRelativeTime("not-a-date", now), null);
+
+  assert.equal(formatCompactExpiry("2026-12-18T12:00:00.000Z", now), "Exp 6d");
+  assert.equal(formatCompactExpiry("2026-12-13T00:00:00.000Z", now), "Exp 12h");
+  assert.equal(formatCompactExpiry("2026-12-12T12:30:00.000Z", now), "Exp <1h");
+  assert.equal(formatCompactExpiry("2026-12-12T11:00:00.000Z", now), null);
+  assert.equal(formatCompactExpiry(null, now), null);
 });
 
 test("xProfileEndpointUrl targets the public endpoint with the handle", () => {
@@ -271,5 +376,26 @@ test("Zone B always renders on profiles for all three data states", () => {
   // pending > 0 list, zero pending pill, and private pill are all produced in renderZoneB.
   assert.ok(widgetSrc.includes("No payments waiting"));
   assert.ok(widgetSrc.includes("Pending funds hidden by user"));
-  assert.ok(widgetSrc.includes("badge.textContent = String(data.pendingCount)"));
+  // The count badge was removed per the approved design: nothing may count payments in the header.
+  assert.equal(widgetSrc.includes('className = "badge"'), false, "no count badge in the Zone B header");
+  assert.equal(widgetSrc.includes("String(data.pendingCount)"), false, "the header never prints the count");
+});
+
+test("Zone B pending list: sender groups, chips, 'and more' and the claim link", () => {
+  assert.ok(widgetSrc.includes("groupPendingBySender"), "items are grouped by sender");
+  assert.ok(widgetSrc.includes("and more"), "multi-payment senders say 'and more'");
+  assert.ok(widgetSrc.includes("slice(0, 2)"), "at most two token chips per sender row");
+  assert.ok(widgetSrc.includes('className = "plus"'), "the + marker exists for >2 payments");
+  assert.ok(widgetSrc.includes("Claim on Fazer"), "the claim deep link is rendered");
+  assert.ok(widgetSrc.includes('new URL("/claim", webOrigin)'), "the link points at the site origin");
+  assert.ok(widgetSrc.includes("expandedSenders"), "expansion is tracked per sender");
+  // The send flow stays DOM-local: expanding a sender can never produce a request.
+  const listBody = widgetSrc.slice(widgetSrc.indexOf("function renderPendingList"), widgetSrc.indexOf("function claimFooter"));
+  assert.equal(listBody.includes("sendRequest"), false);
+});
+
+test("widget stays free of polling and retry loops", () => {
+  assert.equal(widgetSrc.includes("setInterval"), false, "no polling interval");
+  // The only timer allowed is the copy button's 1.2s "Copied" reset - never a data retry.
+  assert.equal((widgetSrc.match(/setTimeout\(/g) ?? []).length, 1, "only the copy-button reset timer");
 });

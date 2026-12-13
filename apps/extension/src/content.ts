@@ -103,6 +103,7 @@ function initFloatingOrb(): void {
             cached: response.cached === true,
           };
         },
+        webOrigin: WEB_ORIGIN,
       })
     : null;
 
