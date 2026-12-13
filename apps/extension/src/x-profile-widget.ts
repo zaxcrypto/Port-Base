@@ -550,6 +550,15 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .sym { font-size: 11.5px; font-weight: 600; color: ${theme.muted}; }
 .plock { display: grid; place-items: center; width: 11px; height: 11px; flex: 0 0 auto; align-self: center; color: ${theme.muted}; }
 .pay-line2 { font-size: 12.5px; line-height: 16px; margin-top: 1.5px; color: ${theme.muted}; }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto;
+  padding: 3px 8px; border-radius: 9999px; white-space: nowrap;
+  font-size: 11px; font-weight: 600; line-height: 14px;
+  color: ${theme.muted};
+  background: ${theme.dark ? "rgba(255,255,255,0.05)" : "rgba(15,20,25,0.04)"};
+  border: 1px solid ${theme.border};
+}
+.status-dot { width: 5px; height: 5px; border-radius: 50%; background: #f59e0b; flex: 0 0 auto; }
 .lockword { font-weight: 600; color: ${theme.dark ? "#d97706" : "#b45309"}; }
 .claim-link {
   display: flex; align-items: center; gap: 6px; padding: 10px 16px 12px; margin-top: 2px;
@@ -877,6 +886,12 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       });
       text.append(line1, line2);
       row.append(text);
+      const status = document.createElement("span");
+      status.className = "status-pill";
+      const dot = document.createElement("span");
+      dot.className = "status-dot";
+      status.append(dot, "Unclaimed");
+      row.append(status);
       tree.append(row);
     }
     return tree;
