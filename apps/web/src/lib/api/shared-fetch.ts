@@ -1,7 +1,7 @@
 "use client";
 
 import { AUTH_PROBE_HEADER, resetAuthLatch } from "@/lib/auth-latch";
-import { extensionFetch } from "@/lib/extension-bridge";
+import { extensionFetch, resetExtensionBridgeForTests } from "@/lib/extension-bridge";
 import { networkModeHeaders, readNetworkMode } from "@/lib/network-mode-client";
 
 /**
@@ -135,4 +135,7 @@ export function resetSharedFetchCache(): void {
 export function resetSharedFetchForTest(): void {
   resetSharedFetchCache();
   resetAuthLatch();
+  // The bridge's coalesced-read registry carries settled answers for a short reuse window now:
+  // without clearing it here, one test's 401 would answer the next test's first read.
+  resetExtensionBridgeForTests();
 }

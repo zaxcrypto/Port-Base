@@ -1012,6 +1012,48 @@
   }
 }
 
+/* Flatter etched-glass circle for the compact panel hero's small quick actions. At 42-48px the
+   full liquid-glass specular reads as milky plastic on saturated purple/green/red gradients, so
+   the compact variant drops the diagonal sheen for one low-opacity translucent fill, a quieter
+   hairline and a softer blur - same family as the website hero, scaled down in loudness. */
+@utility hero-liquid-glass-compact {
+  background: rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 2px 10px rgba(0, 0, 30, 0.1);
+  transition:
+    background 160ms ease,
+    transform 100ms ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  &:active {
+    background: rgba(255, 255, 255, 0.17);
+  }
+}
+
+/* The compact hero is short, so saturated non-blue themes wash out the white action labels near
+   the bottom edge sooner than the full-size website hero does. Deepening only the compact card's
+   bottom falloff restores the website's contrast without touching the shared theme gradients. */
+[data-palette="purple"] [data-compact-hero] .bg-theme-hero-overlay,
+[data-palette="red"] [data-compact-hero] .bg-theme-hero-overlay,
+[data-palette="green"] [data-compact-hero] .bg-theme-hero-overlay,
+[data-palette="brown"] [data-compact-hero] .bg-theme-hero-overlay,
+[data-palette="mono"] [data-compact-hero] .bg-theme-hero-overlay {
+  background: linear-gradient(
+    180deg,
+    var(--hero-overlay-from) 0%,
+    color-mix(in srgb, var(--hero-overlay-from) 45%, var(--hero-overlay-to)) 46%,
+    color-mix(in srgb, var(--hero-overlay-to) 78%, rgba(0, 0, 8, 0.34)) 82%,
+    color-mix(in srgb, var(--hero-overlay-to) 55%, rgba(0, 0, 8, 0.42)) 100%
+  );
+}
+
 @utility dot-sphere {
   display: inline-block;
   flex-shrink: 0;

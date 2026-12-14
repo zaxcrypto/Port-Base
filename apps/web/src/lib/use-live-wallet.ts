@@ -490,6 +490,29 @@ export function getSharedUnreadNotifications(): number | null {
   return lastUnreadNotificationsSnapshot;
 }
 
+/**
+ * Trailing-edge coalescing for `fazer:notification-event`. Unread bumps, balance increases and live
+ * SSE notification rows often arrive inside the same second (one payment produces all three); each
+ * used to dispatch its own event, and every listener downstream (the extension's forced poll relay
+ * above all) fired once per dispatch. A short trailing window emits exactly one event carrying the
+ * freshest payload no matter how many signals clustered into it.
+ */
+const NOTIFICATION_EVENT_COALESCE_MS = 500;
+let notificationEventTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingNotificationPayload: NotificationStreamPayload | null = null;
+
+function dispatchNotificationEventCoalesced(payload: NotificationStreamPayload): void {
+  if (typeof window === "undefined") return;
+  pendingNotificationPayload = payload;
+  if (notificationEventTimer) return;
+  notificationEventTimer = setTimeout(() => {
+    notificationEventTimer = null;
+    const detail = pendingNotificationPayload;
+    pendingNotificationPayload = null;
+    if (detail) window.dispatchEvent(new CustomEvent("fazer:notification-event", { detail }));
+  }, NOTIFICATION_EVENT_COALESCE_MS);
+}
+
 export function setSharedUnreadNotifications(unreadCount: number, opts?: { broadcast?: boolean }): void {
   const prev = lastUnreadNotificationsSnapshot;
   const clamped = Math.max(0, unreadCount);
@@ -504,8 +527,8 @@ export function setSharedUnreadNotifications(unreadCount: number, opts?: { broad
   if (opts?.broadcast !== false) {
     broadcastWalletUpdate({ kind: "notification", payload });
   }
-  if (prev !== null && clamped > prev && typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("fazer:notification-event", { detail: payload }));
+  if (prev !== null && clamped > prev) {
+    dispatchNotificationEventCoalesced(payload);
   }
 }
 
@@ -580,12 +603,8 @@ function openSharedStream() {
         lastSseBalanceUsdc !== null &&
         Number(nextBalance) > Number(lastSseBalanceUsdc);
       lastSseBalanceUsdc = nextBalance ?? lastSseBalanceUsdc;
-      if (balanceIncreased && typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent("fazer:notification-event", {
-            detail: { unreadCount: lastUnreadNotificationsSnapshot ?? 0 },
-          }),
-        );
+      if (balanceIncreased) {
+        dispatchNotificationEventCoalesced({ unreadCount: lastUnreadNotificationsSnapshot ?? 0 });
       }
     } catch {
       // ignore malformed SSE payload
@@ -645,7 +664,7 @@ function openSharedStream() {
           category: payload.category,
         });
         if (shouldEmitLive) {
-          window.dispatchEvent(new CustomEvent("fazer:notification-event", { detail: payload }));
+          dispatchNotificationEventCoalesced(payload);
         }
       }
     } catch {

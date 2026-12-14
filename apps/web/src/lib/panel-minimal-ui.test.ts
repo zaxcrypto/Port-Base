@@ -70,7 +70,7 @@ describe("extension surface split: compact popup/float vs full side panel", () =
     expect(home).toContain("rounded-b-[36px]");
     expect(home).toContain("world-map-dots.jpg");
     expect(home).toContain("data-action-circle");
-    expect(home).toContain("size-10.5");
+    expect(home).toContain("size-12");
     expect(home).not.toContain("text-[34px]");
     // The balance aggregates every chain.
     expect(home).toContain("totalPortfolio");

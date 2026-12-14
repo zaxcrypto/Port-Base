@@ -169,11 +169,13 @@ describe("unlock fan-out guards", () => {
     const source = read("lib/use-live-wallet.ts");
     expect(source).toContain("lastSseBalanceUsdc");
     expect(source).toContain("balanceIncreased");
-    // The dispatch must be conditional on an increase, not on every SSE beat.
+    // The dispatch must be conditional on an increase, not on every SSE beat, and it must funnel
+    // through the trailing-edge coalescer so clustered signals emit one event instead of a burst.
     const balanceBlock = source.slice(source.indexOf('addEventListener("balance"'));
-    const dispatchIdx = balanceBlock.indexOf('new CustomEvent("fazer:notification-event"');
+    const dispatchIdx = balanceBlock.indexOf("dispatchNotificationEventCoalesced(");
     expect(dispatchIdx).toBeGreaterThan(-1);
     expect(balanceBlock.lastIndexOf("if (balanceIncreased", dispatchIdx)).toBeGreaterThan(-1);
+    expect(source).toContain("NOTIFICATION_EVENT_COALESCE_MS");
   });
 
   it("isAppLockUnlockEdge fires only on a real locked -> unlocked transition", async () => {

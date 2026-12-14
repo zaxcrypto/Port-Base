@@ -737,6 +737,7 @@ describe("extensionFetch cookie-blocked frame detection", () => {
     ).length;
 
   it("after a direct 401 answered by the proxy, later allowlisted reads skip the certain-401 direct fetch", async () => {
+    vi.useFakeTimers();
     const { posted, listeners, parent } = installSignedOutFrame();
     const fetchSpy = stubUnauthorizedFetch();
 
@@ -749,7 +750,9 @@ describe("extensionFetch cookie-blocked frame detection", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(proxyRequestCount(posted)).toBe(1);
 
-    // Second read goes proxy-first: no direct request is sent at all.
+    // Second read goes proxy-first: no direct request is sent at all. The burst-reuse window is
+    // stepped past first so this read reaches the transport instead of joining the settled one.
+    vi.advanceTimersByTime(2_500);
     fetchSpy.mockClear();
     const second = extensionFetch("/api/me");
     await answerProxyRequest(posted, listeners, parent, "/api/me", { status: 200, data: { user: { id: "u1" } } });
@@ -790,7 +793,10 @@ describe("extensionFetch cookie-blocked frame detection", () => {
     expect(proxyRequestCount(first.posted)).toBe(1);
     expect((await stillDirect).status).toBe(401);
 
-    // A proxied 503/504 (worker unreachable) must not set the flag either: the direct answer stands.
+    // A proxied 503/504 (worker unreachable) must not set the flag either, but the undecidable 401
+    // still fails closed: the latch trips so a dead-session frame stops hammering every reader
+    // instead of looping 401s forever. The exempt session probe keeps re-verifying and releases
+    // the latch the moment a real answer - direct or proxied - proves a sign-in.
     resetExtensionBridgeForTests();
     const second = installSignedOutFrame(2);
     fetchSpy = stubUnauthorizedFetch();
@@ -800,9 +806,9 @@ describe("extensionFetch cookie-blocked frame detection", () => {
     fetchSpy.mockClear();
     const again = extensionFetch("/api/me");
     await Promise.resolve();
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    await answerProxyRequest(second.posted, second.listeners, second.parent, "/api/me", { status: 503, data: null });
-    await again;
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect((await again).status).toBe(401);
+    expect(proxyRequestCount(second.posted)).toBe(1);
   });
 });
 
@@ -860,9 +866,25 @@ describe("extensionFetch coalesced in-flight reads", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("does not cache settled reads: sequential calls fetch twice", async () => {
+  it("settled reads join inside the 2s burst window and refetch after it", async () => {
+    vi.useFakeTimers();
     const fetchSpy = stubFetch();
     await extensionFetch("/api/wallet");
+    // A cascading effect reading within the burst window joins the settled answer: one fetch total.
+    vi.advanceTimersByTime(800);
+    await extensionFetch("/api/wallet");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    // Past the window the next read is a real revalidation again.
+    vi.advanceTimersByTime(2_500);
+    await extensionFetch("/api/wallet");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("a settled 5xx is never reused: the very next read retries the network", async () => {
+    vi.useFakeTimers();
+    const fetchSpy = stubFetch(async () => new Response("err", { status: 500 }));
+    await extensionFetch("/api/wallet");
+    vi.advanceTimersByTime(400);
     await extensionFetch("/api/wallet");
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });

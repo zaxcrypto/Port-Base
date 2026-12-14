@@ -26,6 +26,12 @@ export interface ActiveCallPollerDeps {
   webOrigin: string;
   fetchFn: typeof fetch;
   getIdleState?: () => Promise<"active" | "idle" | "locked">;
+  /**
+   * The stored sign-in hint. Once a 401 marks the browser signed out, polling stops entirely instead
+   * of backing off and retrying forever: there is no live call to discover for a dead session, and
+   * the hint flipping back on the next sign-in re-enables the poller without any restart.
+   */
+  isSignedIn?: () => Promise<boolean> | boolean;
   getCurrentCall: () => ActiveCallPollerSnapshot;
   isCallEnded: (callId: string) => boolean;
   /** Publishes through the exact background ownership/ranking pipeline. Return false when occupied. */
@@ -58,6 +64,7 @@ export function createActiveCallPoller(deps: ActiveCallPollerDeps) {
   async function pollInner(): Promise<ActiveCallPollResult> {
     const idleState = deps.getIdleState ? await deps.getIdleState().catch(() => "active" as const) : "active";
     if (idleState === "locked") return { polled: false, reason: "inactive" };
+    if (deps.isSignedIn && !(await deps.isSignedIn())) return { polled: false, reason: "inactive" };
     if (now() < authBackoffUntil) return { polled: false, reason: "auth_backoff" };
 
     const url = new URL("/api/chat/calls/active", deps.webOrigin).toString();
