@@ -78,7 +78,7 @@ describe("useApi enabled option - unauthenticated mounts never fire", () => {
   it("a disabled caller returns before any fetch or cache work", () => {
     expect(useApi).toContain("enabled?: boolean");
     expect(useApi).toContain("if (!enabled) return;");
-    expect(useApi).toContain("timeoutMs, enabled, mode, modeIsolated]");
+    expect(useApi).toContain("timeoutMs, enabled, mode, modeIsolated, staleWhileRevalidate]");
   });
 
   it("default stays enabled so existing callers are unaffected", () => {

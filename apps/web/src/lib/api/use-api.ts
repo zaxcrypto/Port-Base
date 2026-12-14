@@ -135,12 +135,44 @@ function fetchApi<S extends z.ZodType>(
  * (`Infinity` = once per tab session); reloads always hit the network. `timeoutMs` aborts the
  * request after that long so a hung endpoint can never leave `remote` stuck in `loading`.
  */
+export type MountCacheDisposition = "fresh" | "stale-serve" | "miss";
+
+/**
+ * Mount-time decision for a cached read: `fresh` inside the TTL (serve, no fetch), `stale-serve`
+ * past it when the caller opted into stale-while-revalidate (serve instantly AND revalidate in
+ * the background, so navigation remounts never flash the empty loading state), `miss` otherwise.
+ */
+export function mountCacheDisposition(
+  hitAt: number | undefined,
+  ttlMs: number,
+  staleWhileRevalidate: boolean,
+  now: number,
+): MountCacheDisposition {
+  if (hitAt === undefined || ttlMs <= 0) return "miss";
+  if (now - hitAt < ttlMs) return "fresh";
+  return staleWhileRevalidate ? "stale-serve" : "miss";
+}
+
 export function useApi<S extends z.ZodType>(
   path: string,
   schema: S,
-  options?: { ttlMs?: number; timeoutMs?: number; enabled?: boolean; freshnessOf?: FreshnessOf<z.infer<S>>; modeIsolated?: boolean },
+  options?: {
+    ttlMs?: number;
+    timeoutMs?: number;
+    enabled?: boolean;
+    freshnessOf?: FreshnessOf<z.infer<S>>;
+    modeIsolated?: boolean;
+    /**
+     * Serve a cached response instantly even when it is older than `ttlMs`, revalidating in the
+     * background: the mount never drops to `loading` when any cached data exists, so remounts on
+     * navigation render the last good read immediately instead of flashing a skeleton or a sync
+     * indicator. Freshness ordering and account-scoped cache resets still apply unchanged.
+     */
+    staleWhileRevalidate?: boolean;
+  },
 ) {
   const ttlMs = options?.ttlMs ?? 0;
+  const staleWhileRevalidate = options?.staleWhileRevalidate === true;
   const timeoutMs = options?.timeoutMs;
   const enabled = options?.enabled ?? true;
   // Kept in a ref so callers can pass an inline arrow without retriggering the fetch effect
@@ -165,15 +197,32 @@ export function useApi<S extends z.ZodType>(
     const key = apiCacheKey(path, mode);
     const hit = ttlMs > 0 ? apiCache.get(key) : undefined;
     let cancelled = false;
-    if (version === 0 && hit && Date.now() - hit.at < ttlMs) {
+    if (version === 0 && hit) {
       // Serve the shared cache on mount, deferred so the effect body stays side-effect-only.
       const data = hit.data as z.infer<S>;
-      queueMicrotask(() => {
-        if (!cancelled) setState({ version, mode, remote: { status: "ready", data, refreshing: false } });
-      });
-      return () => {
-        cancelled = true;
-      };
+      const disposition = mountCacheDisposition(hit.at, ttlMs, staleWhileRevalidate, Date.now());
+      if (disposition === "fresh") {
+        queueMicrotask(() => {
+          if (!cancelled) setState({ version, mode, remote: { status: "ready", data, refreshing: false } });
+        });
+        return () => {
+          cancelled = true;
+        };
+      }
+      if (disposition === "stale-serve") {
+        // Past-TTL cached data still renders instantly as a refreshing read; the fetch below
+        // revalidates in the background, and only its resolution (or the stream) updates the
+        // screen. Navigation remounts therefore never flash the empty loading state.
+        queueMicrotask(() => {
+          if (!cancelled) {
+            setState((s) =>
+              s.remote.status === "ready" && (!modeIsolated || s.mode === mode)
+                ? s
+                : { version, mode, remote: { status: "ready", data, refreshing: true } },
+            );
+          }
+        });
+      }
     }
     fetchApi(path, schema, timeoutMs, mode, freshnessOfRef.current).then(
       (data) => {
@@ -205,7 +254,7 @@ export function useApi<S extends z.ZodType>(
     return () => {
       cancelled = true;
     };
-  }, [path, schema, version, ttlMs, timeoutMs, enabled, mode, modeIsolated]);
+  }, [path, schema, version, ttlMs, timeoutMs, enabled, mode, modeIsolated, staleWhileRevalidate]);
 
   useEffect(() => {
     // A same-value notification (another tab re-writing the stored mode, a storage echo) must
