@@ -159,8 +159,12 @@ describe("public x-profile payload safety", () => {
     expect(hiddenBranch).toContain("pendingCount: userHidesPending ? 0 : pendingItems.length");
   });
 
-  it("gates addresses behind walletPublic and a non-private profile", () => {
-    expect(libSrc).toContain("profileRows[0]?.walletPublic === true && profileRows[0]?.isPrivate !== true");
+  it("gates addresses behind a non-private profile only - not walletPublic", () => {
+    // Intentional product behavior: X-linked profiles expose Base/Arc addresses for sender
+    // verification unless the owner enables Private Mode. walletPublic must NOT gate this
+    // surface - it governs send receipts and the on-Fazer wallet view instead.
+    expect(libSrc).toContain("connected && profileRows[0]?.isPrivate !== true");
+    expect(libSrc).not.toContain("addressesPublic = connected && profileRows[0]?.walletPublic");
     expect(libSrc).toContain("addresses: addressesPublic ? { baseMainnet, arcTestnet } : { baseMainnet: null, arcTestnet: null }");
   });
 });
@@ -232,7 +236,7 @@ describe("getXProfilePublic behavior", () => {
     expect(Object.keys(item ?? {}).sort()).toEqual(["amount", "createdAt", "expiresAt", "name", "sender", "symbol"]);
   });
 
-  it("connected user with walletPublic false returns connected but null addresses", async () => {
+  it("connected non-private user returns addresses even with walletPublic false", async () => {
     const { db } = fakeDb([
       [{ userId: "u1", accountId: "44196397" }],
       [{ networkMode: "mainnet", blockchain: "BASE", address: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
@@ -242,7 +246,7 @@ describe("getXProfilePublic behavior", () => {
     ]);
     const res = await getXProfilePublic(db, "jesse", { xUserId: "44196397" });
     expect(res.connected).toBe(true);
-    expect(res.addresses).toEqual({ baseMainnet: null, arcTestnet: null });
+    expect(res.addresses.baseMainnet).toBe("0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4");
   });
 
   it("connected user with a private profile returns no addresses", async () => {
@@ -258,7 +262,7 @@ describe("getXProfilePublic behavior", () => {
     expect(res.addresses).toEqual({ baseMainnet: null, arcTestnet: null });
   });
 
-  it("connected user with walletPublic true and a public profile returns addresses", async () => {
+  it("connected user with a public profile returns addresses", async () => {
     const { db } = fakeDb([
       [{ userId: "u1", accountId: "44196397" }],
       [{ networkMode: "mainnet", blockchain: "BASE", address: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],

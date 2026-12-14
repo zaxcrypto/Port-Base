@@ -10,6 +10,10 @@ How Fazer keeps money safe on Arc testnet, what must change before mainnet, and 
 - **The escrow owner** can pause payments, deposits and claims (never refunds), rotate the claim signer and the treasury, and change the token allowlist. It cannot move funds.
 - **Fees are capped on-chain** at 1% (`MAX_FEE_BPS`), whatever the backend asks.
 
+## X-linked wallet addresses on profiles
+
+`/api/public/x-profile` intentionally returns a linked profile's Base/Arc wallet addresses - public sender verification is the point of the X integration - hidden only when the owner enables Private Mode; `walletPublic` does not gate this surface (it governs send receipts and the on-Fazer wallet view).
+
 ## Farcaster recipients
 
 A payment can go to a Farcaster username as well as an X handle (#84).
