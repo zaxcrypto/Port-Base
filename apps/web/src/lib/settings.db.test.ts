@@ -88,6 +88,7 @@ describeDb("settings", () => {
     selectedNetworkMode: "mainnet",
     appLockEnabled: true,
     appLockTimeoutMinutes: 30,
+    showPublicPendingOnX: true,
   };
 
   async function linkX(userId: string) {
