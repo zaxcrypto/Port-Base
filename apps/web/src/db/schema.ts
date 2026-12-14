@@ -1377,6 +1377,8 @@ export const chatKeyBackups = pgTable("chat_key_backups", {
   iv: text("iv").notNull(),
   salt: text("salt").notNull(),
   iterations: integer("iterations").notNull().default(600000),
+  // 1 = bare PIN PBKDF2 (legacy, offline-crackable); 2 = PIN + server-peppered input.
+  kdfVersion: integer("kdf_version").notNull().default(1),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

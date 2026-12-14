@@ -30,6 +30,8 @@ const resetSchema = z.object({
     iv: z.string().min(8).max(64),
     salt: z.string().min(8).max(64),
     iterations: z.number().int().min(100_000).max(2_000_000),
+    // Same versioning as the primary keys route: absent means legacy v1.
+    kdfVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   }),
 });
 

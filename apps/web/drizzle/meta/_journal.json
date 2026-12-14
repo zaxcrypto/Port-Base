@@ -512,6 +512,13 @@
       "when": 1797194063792,
       "tag": "0072_bridge_relayer_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797216494086,
+      "tag": "0073_chat_backup_kdf_version",
+      "breakpoints": true
     }
   ]
 }

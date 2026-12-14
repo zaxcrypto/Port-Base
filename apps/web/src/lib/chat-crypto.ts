@@ -22,6 +22,12 @@ export interface EncryptedKeyBackup {
   iv: string;
   salt: string;
   iterations: number;
+  /**
+   * 1 = legacy bare-PIN PBKDF2 wrapping (offline-crackable in hours for short PINs).
+   * 2 = the KDF input is `v2 | pin | server pepper`, so no PIN guess can be tested without the
+   * online, rate-limited pepper endpoint. Absent means 1, exactly as older backups were written.
+   */
+  kdfVersion?: 1 | 2;
 }
 
 export interface DecryptedChatPayload {
@@ -152,9 +158,18 @@ export async function computeSafetyNumber(fpA: string, fpB: string): Promise<str
   return groups.join(" ");
 }
 
-async function derivePinWrappingKey(pin: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
+/**
+ * v2 backups mix the server-issued per-user pepper into the KDF input. The pepper is HMAC(server
+ * secret, userId) fetched through a session-required endpoint hard-limited to a few requests per
+ * hour, which turns PIN guessing from an offline GPU job into an online trickle the server sees.
+ */
+function kdfInput(pin: string, pepper?: string): string {
+  return pepper ? `fazer-backup-v2|${pin}|${pepper}` : pin;
+}
+
+async function derivePinWrappingKey(pin: string, salt: Uint8Array<ArrayBuffer>, iterations: number, pepper?: string): Promise<CryptoKey> {
   const subtle = getSubtle();
-  const baseKey = await subtle.importKey("raw", utf8(pin), "PBKDF2", false, ["deriveKey"]);
+  const baseKey = await subtle.importKey("raw", utf8(kdfInput(pin, pepper)), "PBKDF2", false, ["deriveKey"]);
   return subtle.deriveKey(
     { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
     baseKey,
@@ -164,18 +179,23 @@ async function derivePinWrappingKey(pin: string, salt: Uint8Array<ArrayBuffer>, 
   );
 }
 
-/** Encrypts the user's private JWK client-side using their Chat PIN (PBKDF2-SHA-256 + AES-256-GCM). */
+/**
+ * Encrypts the user's private JWK client-side using their Chat PIN (PBKDF2-SHA-256 + AES-256-GCM).
+ * With `pepper` the backup is v2 - the server-assisted KDF input - which every new backup should be;
+ * without it the output is a legacy v1 backup, kept only so old restore paths never break.
+ */
 export async function wrapPrivateKeyWithPin(
   privateKeyJwk: JsonWebKey,
   pin: string,
   iterations: number = DEFAULT_BACKUP_PBKDF2_ITERATIONS,
+  pepper?: string,
 ): Promise<EncryptedKeyBackup> {
   const salt = new Uint8Array(new ArrayBuffer(16));
   const iv = new Uint8Array(new ArrayBuffer(12));
   globalThis.crypto.getRandomValues(salt);
   globalThis.crypto.getRandomValues(iv);
 
-  const wrappingKey = await derivePinWrappingKey(pin, salt, iterations);
+  const wrappingKey = await derivePinWrappingKey(pin, salt, iterations, pepper);
   const plaintext = utf8(JSON.stringify(privateKeyJwk));
   const encrypted = await getSubtle().encrypt({ name: "AES-GCM", iv }, wrappingKey, plaintext);
 
@@ -184,15 +204,19 @@ export async function wrapPrivateKeyWithPin(
     iv: toBase64(iv),
     salt: toBase64(salt),
     iterations,
+    kdfVersion: pepper ? 2 : 1,
   };
 }
 
-/** Decrypts a PIN-wrapped private key backup. Throws `Error("INVALID_PIN")` if the PIN is wrong. */
-export async function unwrapPrivateKeyWithPin(backup: EncryptedKeyBackup, pin: string): Promise<JsonWebKey> {
+/**
+ * Decrypts a PIN-wrapped private key backup. Throws `Error("INVALID_PIN")` if the PIN is wrong.
+ * v2 backups only unwrap with the same server pepper that wrapped them; v1 backups ignore it.
+ */
+export async function unwrapPrivateKeyWithPin(backup: EncryptedKeyBackup, pin: string, pepper?: string): Promise<JsonWebKey> {
   const salt = fromBase64(backup.salt);
   const iv = fromBase64(backup.iv);
   const ciphertext = fromBase64(backup.encryptedPrivateKey);
-  const wrappingKey = await derivePinWrappingKey(pin, salt, backup.iterations);
+  const wrappingKey = await derivePinWrappingKey(pin, salt, backup.iterations, backup.kdfVersion === 2 ? pepper : undefined);
 
   try {
     const decrypted = await getSubtle().decrypt({ name: "AES-GCM", iv }, wrappingKey, ciphertext);

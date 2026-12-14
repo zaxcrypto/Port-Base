@@ -93,6 +93,15 @@ The extension's floating button opens the wallet right on x.com: a card in X's p
 
 Limits: with third-party cookies blocked, the wallet on X is signed out (the toolbar popup still works). Claims and settings changes there aren't held to plain view: a claim only pays the claimer, and raising a limit already needs a passkey there.
 
+## Framed wallet surfaces and anti-clickjacking
+
+The extension frames Fazer's `/panel` and `/verify/[intentId]` on other sites, so the framing story is layered, and each layer covers what the others cannot:
+
+- **`frame-ancestors 'self' chrome-extension: https:`** in the CSP is a host allowlist, not a blocklist: Fazer pages frame only inside Fazer itself, inside a browser extension, or on another https site where the money surfaces (send, verify) deliberately run with extra defenses. The CSP cannot pin specific extension IDs - scheme-only matching for `chrome-extension:` is a documented platform limitation - so extension trust is enforced in code instead: the bootstrap/`postMessage` bridge, the framing detection and the server edge all pin the exact configured Fazer extension IDs (`FAZER_EXTENSION_IDS`, failing closed when unset in production), and any other extension origin is treated as a hostile outer frame.
+- **IntersectionObserver v2 (`useInPlainView`)** gates every execution control on framed money surfaces: the review/verify buttons only arm while the browser itself reports the element fully visible and unoccluded, so an outer page cannot overlay, shrink or opacity-trick the click. Framed direct sends additionally require a passkey at any amount, passkey-only step-up (no PIN/password fallback inside the frame), and non-passkey users are hard-blocked toward the top-level Continue on Fazer escape.
+- **Intent-bound verification**: every execution needs a fresh server-side check bound to the exact intent - a single-use WebAuthn assertion or the 6-digit Payment PIN verified against the immutable recipient/amount/asset/chain/fee snapshot - never the session cookie alone. `/verify/[intentId]` keeps its intent-bound PIN fallback inside the same isolated iframe; direct framed sends do not.
+- **Floating orb**: the extension's orb is host-page DOM by design, so its controls reject untrusted (`isTrusted === false`) events, call acceptance needs a genuine pointer gesture within bounds, a tamper watch tears the orb down when the host page manipulates it into an invisible-but-clickable state, and activity probes exist only in non-production builds.
+
 ## Secrets
 
 | Secret | Where it lives on testnet | Who can do what with it |

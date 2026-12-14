@@ -143,6 +143,34 @@ type ChatKeysApiResponse = {
   backup?: (EncryptedKeyBackup & { keyVersion: number }) | null;
 };
 
+/**
+ * The per-user server pepper for v2 key backups, cached in memory for the session: the endpoint is
+ * hard rate-limited (it is the only online oracle for PIN guesses), so repeat unlocks in one
+ * session must not burn the budget. Never persisted - a fresh browser fetches it again, which is
+ * exactly the online trip an offline attacker with the database can never make.
+ */
+let backupPepperCache: string | null = null;
+let backupPepperInflight: Promise<string | null> | null = null;
+
+async function fetchBackupPepper(): Promise<string | null> {
+  if (backupPepperCache) return backupPepperCache;
+  backupPepperInflight ??= (async () => {
+    try {
+      const res = await fetch("/api/chat/keys/backup-pepper", { method: "POST" }).catch(() => null);
+      if (!res?.ok) return null;
+      const body = (await res.json().catch(() => null)) as { pepper?: string } | null;
+      if (typeof body?.pepper === "string" && /^[0-9a-f]{64}$/.test(body.pepper)) {
+        backupPepperCache = body.pepper;
+        return body.pepper;
+      }
+      return null;
+    } finally {
+      backupPepperInflight = null;
+    }
+  })();
+  return backupPepperInflight;
+}
+
 const DEFAULT_SETTINGS: ChatSettingsState = {
   chatNotifications: true,
   callNotifications: true,
@@ -2416,7 +2444,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             ) {
               return { kind: "mismatch" as const };
             }
-            const backup = await wrapPrivateKeyWithPin(reusableLocal.privateKeyJwk, pin);
+            const pepper = await fetchBackupPepper();
+            if (!pepper) return { kind: "pepper_unavailable" as const };
+            const backup = await wrapPrivateKeyWithPin(reusableLocal.privateKeyJwk, pin, undefined, pepper);
             const res = await fetch("/api/chat/keys", {
               method: "POST",
               headers: { "content-type": "application/json" },
@@ -2441,7 +2471,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           }
 
           const pair = await generateIdentityKeyPair();
-          const backup = await wrapPrivateKeyWithPin(pair.privateKeyJwk, pin);
+          const pepper = await fetchBackupPepper();
+          if (!pepper) return { kind: "pepper_unavailable" as const };
+          const backup = await wrapPrivateKeyWithPin(pair.privateKeyJwk, pin, undefined, pepper);
           const endpoint = serverActiveVersion ? "/api/chat/keys/reset" : "/api/chat/keys";
           const res = await fetch(endpoint, {
             method: "POST",
@@ -2464,6 +2496,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
         if (write.kind === "fetch_failed") {
           return { ok: false, error: "Could not verify encryption keys. Try again." };
+        }
+        if (write.kind === "pepper_unavailable") {
+          return { ok: false, error: "Chat backup hardening is unavailable right now. Try again later." };
         }
         if (write.kind === "already_backed_up") {
           hasServerKeyRef.current = true;
@@ -2545,7 +2580,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         }
         if (!backup) return { ok: false, error: "No key backup found" };
 
-        const privateKeyJwk = await unwrapPrivateKeyWithPin(backup, pin);
+        // v2 backups only unwrap with the server pepper that wrapped them; v1 unwraps bare.
+        const pepper = backup.kdfVersion === 2 ? await fetchBackupPepper() : null;
+        if (backup.kdfVersion === 2 && !pepper) {
+          return { ok: false, error: "Chat backup hardening is unavailable right now. Try again later." };
+        }
+        const privateKeyJwk = await unwrapPrivateKeyWithPin(backup, pin, pepper ?? undefined);
         const knownPublicKeys = keyData?.publicKeys ?? serverPublicKeys;
         const knownPublicKeysRecord = knownPublicKeys as Record<string, JsonWebKey>;
         const pub =
@@ -2581,6 +2621,25 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         derivedKeyCacheRef.current.clear();
         selfOutboxKeyCacheRef.current = null;
         setE2eeStatus("ready");
+
+        // A v1 backup that just opened is re-wrapped as v2 and replaces the server copy, so the
+        // offline-crackable form ages out of the database on its own. Best-effort: the unlock
+        // already succeeded, and the next PIN change or setup retries the migration.
+        if (backup.kdfVersion !== 2) {
+          void (async () => {
+            const rewrapPepper = await fetchBackupPepper();
+            if (!rewrapPepper) return;
+            const v2 = await wrapPrivateKeyWithPin(privateKeyJwk, pin, undefined, rewrapPepper).catch(() => null);
+            if (!v2) return;
+            const res = await fetch("/api/chat/keys", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ backup: v2 }),
+            }).catch(() => null);
+            if (res?.ok) setServerBackup({ ...v2, keyVersion: backup.keyVersion });
+          })();
+        }
+
         await revalidateUnlockedMessages();
         return { ok: true };
       } catch {
@@ -2594,7 +2653,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     const active = myKeyRef.current;
     if (!active) return { ok: false, error: "Unlock chat first" };
     try {
-      const backup = await wrapPrivateKeyWithPin(active.privateKeyJwk, newPin);
+      const pepper = await fetchBackupPepper();
+      if (!pepper) return { ok: false, error: "Chat backup hardening is unavailable right now. Try again later." };
+      const backup = await wrapPrivateKeyWithPin(active.privateKeyJwk, newPin, undefined, pepper);
       const res = await fetch("/api/chat/keys", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -2615,7 +2676,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       try {
         const resetWrite = await withChatKeyMutationLock(uid, async () => {
           const pair = await generateIdentityKeyPair();
-          const backup = await wrapPrivateKeyWithPin(pair.privateKeyJwk, newPin);
+          const pepper = await fetchBackupPepper();
+          if (!pepper) return { pair, backup: null, res: null };
+          const backup = await wrapPrivateKeyWithPin(pair.privateKeyJwk, newPin, undefined, pepper);
           const res = await fetch("/api/chat/keys/reset", {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -2627,7 +2690,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           });
           return { pair, backup, res };
         });
-        if (!resetWrite.res.ok) return { ok: false, error: "Could not reset encryption keys" };
+        if (!resetWrite.backup) {
+          return { ok: false, error: "Chat backup hardening is unavailable right now. Try again later." };
+        }
+        if (!resetWrite.res || !resetWrite.res.ok) return { ok: false, error: "Could not reset encryption keys" };
         const data = (await resetWrite.res.json()) as { keyVersion: number; fingerprint: string };
         // Keep historical ${uid}:v* entries in IndexedDB while updating latest -> data.keyVersion.
         derivedKeyCacheRef.current.clear();
