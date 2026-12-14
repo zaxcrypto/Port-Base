@@ -41,9 +41,9 @@ function HeroAction({
     >
       <span
         data-action-circle=""
-        className="grid size-10.5 place-items-center rounded-full hero-liquid-glass text-white active:scale-95"
+        className="grid size-12 place-items-center rounded-full hero-liquid-glass-compact text-white active:scale-95"
       >
-        <Icon className="size-[18px] drop-shadow-[0_1px_1.5px_rgba(0,0,20,0.2)]" aria-hidden="true" />
+        <Icon className="size-5 stroke-[1.75] text-white drop-shadow-[0_1px_1.5px_rgba(0,0,20,0.2)]" aria-hidden="true" />
       </span>
       <span className="text-[11px] font-medium text-white/90 group-hover:text-white">
         {label}

@@ -7,6 +7,8 @@ import { isExactAppLockExemptPath } from "@/lib/app-lock-state";
 import { callSignalAad, decryptCallSignal, encryptCallSignal, type CallSignalPayload } from "@/lib/chat-crypto";
 import { useOnAnotherSite } from "@/lib/on-another-site";
 import { appLockBlocksLiveReads } from "@/lib/use-live-wallet";
+import { isAuthLatched } from "@/lib/auth-latch";
+import { extensionFetch } from "@/lib/extension-bridge";
 import { startVisibilityGatedInterval } from "@/lib/visibility-poll";
 import { useChat } from "../chat-context";
 import {
@@ -995,7 +997,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         deriveKey: async () => {
           let activePeer = peerRef.current ?? currentPeer;
           if (!activePeer.publicKeys?.[live.callerKeyVersion]) {
-            const activeRes = await fetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
+            const activeRes = await extensionFetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
             if (activeRes?.ok) {
               const json = (await activeRes.json()) as { call: LiveCall | null; peer: ActiveCallPeer | null };
               if (!json.call || json.call.id !== live.id) {
@@ -1338,7 +1340,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           await acceptCall();
           return;
         }
-        const res = await fetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
+        const res = await extensionFetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
         if (!res?.ok) return;
         const json = (await res.json()) as { call: LiveCall | null; peer: ActiveCallPeer | null };
         const live = json.call;
@@ -1519,6 +1521,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const IDLE_WAKE_COOLDOWN_MS = 15_000;
     const syncActiveCall = async (force = false) => {
       if (cancelled || startingRef.current) return;
+      // A latched (signed-out) context has nothing to ring for: halt the ledger poll entirely
+      // instead of short-circuiting individual fetches every few seconds forever.
+      if (isAuthLatched()) return;
       if (
         typeof window !== "undefined" &&
         appLockBlocksLiveReads() &&
@@ -1530,7 +1535,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       lastIdleSyncAt = Date.now();
-      const res = await fetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
+      const res = await extensionFetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
       if (!res?.ok || cancelled || startingRef.current) {
         if (!cancelled && !startingRef.current && (!res || res.status === 429 || res.status >= 500 || res.status === 0)) {
           consecutivePollFailures += 1;
@@ -1921,7 +1926,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         }
         // Fallback: hydrate call + peer from the ledger, then ring.
         void (async () => {
-          const res = await fetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
+          const res = await extensionFetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
           if (!res?.ok || callRef.current) return;
           const json = (await res.json()) as { call: LiveCall | null; peer: ActiveCallPeer | null };
           if (!json.call || !json.peer) return;

@@ -2696,6 +2696,10 @@ const activeCallPoller = createActiveCallPoller({
   async getIdleState() {
     return chrome.idle.queryState(60);
   },
+  async isSignedIn() {
+    const stored = await chrome.storage.local.get(SYNC_KEY).catch(() => null);
+    return asSyncHint(stored?.[SYNC_KEY]).signedIn;
+  },
   getCurrentCall: () => ({ state: activeCallState, ownerTabId: callOwnerTabId }),
   isCallEnded: (callId) => isCallIdEnded(callId),
   async publishRinging(state) {

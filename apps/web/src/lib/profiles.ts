@@ -385,8 +385,13 @@ export async function listRecentContacts(
   const lastTouched = new Map<string, Date>();
   const touch = (id: string | null | undefined, at: Date | null | undefined) => {
     if (!id || id === params.userId || !at) return;
+    // Raw sql`coalesce`/`max()` fragments bypass drizzle's column mapping, so a timestamp can arrive
+    // here as a string or number despite the `Date` annotation: coerce and drop anything unparseable
+    // instead of crashing the picker sort on `.getTime is not a function`.
+    const atMs = at instanceof Date ? at.getTime() : new Date(at as unknown as string | number).getTime();
+    if (Number.isNaN(atMs)) return;
     const prev = lastTouched.get(id);
-    if (!prev || at > prev) lastTouched.set(id, at);
+    if (!prev || atMs > prev.getTime()) lastTouched.set(id, new Date(atMs));
   };
 
   const [myChats, sentTo, receivedFrom] = await Promise.all([
@@ -428,7 +433,7 @@ export async function listRecentContacts(
   }
 
   const ordered = [...lastTouched.keys()]
-    .sort((a, b) => lastTouched.get(b)!.getTime() - lastTouched.get(a)!.getTime())
+    .sort((a, b) => (lastTouched.get(b)?.getTime() ?? 0) - (lastTouched.get(a)?.getTime() ?? 0))
     .slice(0, limit);
   if (ordered.length === 0) return [];
 

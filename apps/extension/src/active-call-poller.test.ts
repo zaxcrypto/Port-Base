@@ -249,6 +249,35 @@ test("active-call poller backs off unauthorized responses for 30s and invokes th
   assert.equal(fetches, 3);
 });
 
+test("active-call poller halts entirely while the sign-in hint is false and resumes when it flips", async () => {
+  let fetches = 0;
+  let signedIn = false;
+  const poller = createActiveCallPoller({
+    webOrigin: "https://fazer.pro",
+    fetchFn: (async () => {
+      fetches += 1;
+      return new Response(JSON.stringify(activePayload()), { status: 200 });
+    }) as typeof fetch,
+    isSignedIn: () => signedIn,
+    getCurrentCall: () => ({ state: null, ownerTabId: null }),
+    isCallEnded: () => false,
+    publishRinging: async () => true,
+    clearWorkerRinging: async () => undefined,
+    now: () => 20_000,
+  });
+
+  // Signed out: polls short-circuit locally with zero network, no matter how often the loop ticks.
+  assert.deepEqual(await poller.poll(), { polled: false, reason: "inactive" });
+  assert.deepEqual(await poller.poll(), { polled: false, reason: "inactive" });
+  assert.equal(fetches, 0);
+
+  // The hint flipping back on sign-in re-enables polling with no restart or manual reset.
+  signedIn = true;
+  const resumed = await poller.poll();
+  assert.equal(resumed.polled, true);
+  assert.equal(fetches, 1);
+});
+
 test("active-call poller caches ETag and short-circuits on 304 Not Modified", async () => {
   const seenHeaders: Array<Record<string, string> | undefined> = [];
   let calls = 0;

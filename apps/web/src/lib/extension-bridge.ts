@@ -264,6 +264,9 @@ function isProxyableApiPath(path: string, method = "GET"): boolean {
       pathname === "/api/settings/network-mode" ||
       pathname === "/api/tokenized-stocks" ||
       pathname === "/api/send/quote" ||
+      // The call ledger powers the panel's ring/active island; without a proxy entry a cookie-blocked
+      // frame can only 401 it directly forever.
+      pathname === "/api/chat/calls/active" ||
       pathname.startsWith("/api/resolve/") ||
       pathname.startsWith("/api/verify/intents") ||
       pathname.startsWith("/api/payments/")
@@ -298,11 +301,23 @@ function isAppLockAuthPath(path: string): boolean {
 const COALESCED_READ_PATHS = new Set(["/api/me", "/api/wallet", "/api/notifications", "/api/security/app-lock/status", "/api/tokenized-stocks"]);
 /** A coalesced read that never settles must not capture later callers forever. */
 const COALESCED_READ_MAX_AGE_MS = 20_000;
+/**
+ * Settled answers stay joinable this long. Mount, visibility and SSE-reconnect bursts cascade over
+ * one to two seconds, so the second effect's read always missed the in-flight window and re-hit the
+ * network: the same endpoint answered two or three times inside a second on every panel remount.
+ * Two seconds of reuse collapses each burst into one request per endpoint; any mutation still drops
+ * the registry instantly and `/api/wallet?force=` never shares, so nothing money-critical can serve
+ * stale.
+ */
+const COALESCED_READ_REUSE_MS = 2_000;
 
 interface CoalescedRead {
   promise: Promise<Response>;
   controller: AbortController;
   joiners: number;
+  settled: boolean;
+  settledAt: number;
+  reusable: boolean;
 }
 
 const coalescedReads = new Map<string, CoalescedRead>();
@@ -387,6 +402,10 @@ export async function extensionFetch(path: string, init: RequestInit = {}): Prom
   const key = coalescedReadKey(path, method, init);
   if (!key) return extensionFetchDirect(path, init);
   let entry = coalescedReads.get(key);
+  if (entry?.settled && (!entry.reusable || Date.now() - entry.settledAt > COALESCED_READ_REUSE_MS)) {
+    coalescedReads.delete(key);
+    entry = undefined;
+  }
   if (!entry) {
     // The shared request is bounded by its callers: it runs without any one caller's signal so one
     // caller timing out never fails the others, and it is aborted once its last caller detaches so
@@ -395,12 +414,25 @@ export async function extensionFetch(path: string, init: RequestInit = {}): Prom
     void _signal;
     const controller = new AbortController();
     const created = extensionFetchDirect(path, { ...rest, signal: controller.signal });
-    entry = { promise: created, controller, joiners: 0 };
-    coalescedReads.set(key, entry);
+    const fresh: CoalescedRead = { promise: created, controller, joiners: 0, settled: false, settledAt: 0, reusable: false };
+    entry = fresh;
+    coalescedReads.set(key, fresh);
     const release = () => {
-      if (coalescedReads.get(key) === entry) coalescedReads.delete(key);
+      if (coalescedReads.get(key) === fresh) coalescedReads.delete(key);
     };
-    created.then(release, release);
+    created.then(
+      (res) => {
+        fresh.settled = true;
+        fresh.settledAt = Date.now();
+        // 5xx and status-0 (timeout/abort/network drop) are transient: drop those immediately so
+        // the next read retries instead of joining a phantom failure. Real HTTP answers, even 401
+        // and 429, are stable across the reuse window.
+        fresh.reusable = res.status !== 0 && res.status < 500;
+        if (fresh.reusable) setTimeout(release, COALESCED_READ_REUSE_MS);
+        else release();
+      },
+      () => release(),
+    );
     const expiry = setTimeout(release, COALESCED_READ_MAX_AGE_MS);
     created.then(() => clearTimeout(expiry), () => clearTimeout(expiry));
   }
@@ -443,9 +475,13 @@ async function extensionFetchDirect(path: string, init: RequestInit = {}): Promi
       return toResponse(proxied);
     }
   }
-  // A direct 401 inside an extension frame can be spurious (third-party cookies blocked), so it only
-  // latches when no worker-proxy answer was possible; outside a frame the 401 is authoritative.
-  if (res.status === 401 && protectedRead && !isExtensionFrameContext()) {
+  // A direct 401 inside an extension frame can be spurious (third-party cookies blocked), which the
+  // worker-proxy retry above overturns when it answers 2xx. Every 401 that reaches this line was
+  // either confirmed by the proxy, impossible to disprove because the proxy is unreachable, or on a
+  // path with no proxy entry at all: fail closed in all three so a dead-session frame stops hammering
+  // every reader instead of looping 401s forever. The exempt session probe keeps re-verifying and
+  // releases the latch the moment a real sign-in answers, so this self-heals.
+  if (res.status === 401 && protectedRead) {
     tripAuthLatch();
   }
   return res;
