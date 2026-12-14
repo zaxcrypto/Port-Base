@@ -68,13 +68,79 @@ export function setNetworkModeWriteReporter(reporter: NetworkModeWriteReporter |
   writeReporter = reporter;
 }
 
+/**
+ * In-flight mutation lock. While a user toggle's server persist is in flight - plus a short
+ * settle window after it lands - remote-applied writes are dropped wholesale: any opposing mode
+ * arriving inside that window is a stale echo of the pre-toggle state by construction (server
+ * preference read before the PUT, worker state pushed before the intent commit), and letting it
+ * land reverts the optimistic write, which re-fires every sync effect downstream - the seed of
+ * the mainnet/testnet ping-pong. Genuine newer remote intents re-arrive after the window because
+ * worker state pushes repeat on every commit, so nothing legitimate is lost.
+ */
+let mutationLockUntil = 0;
+
+/** Begins the mutation lock for a user-initiated mode persist; pairs with endNetworkModeMutation. */
+export function beginNetworkModeMutation(): void {
+  mutationLockUntil = Number.POSITIVE_INFINITY;
+}
+
+/** Releases the mutation lock after a settle window during which in-flight stale echoes drain. */
+export function endNetworkModeMutation(settleMs = 1_500): void {
+  mutationLockUntil = Date.now() + Math.max(0, settleMs);
+}
+
+/** Test hook: remaining mutation-lock deadline, for regression assertions. */
+export function networkModeMutationLockUntil(): number {
+  return mutationLockUntil;
+}
+
+/**
+ * Oscillation circuit breaker. A legitimate mode change sequence - a user toggle plus its
+ * cross-surface convergence, or two rapid account-switch hydrations - never needs more than two
+ * value flips inside one second. An echo loop, by contrast, only sustains itself through constant
+ * back-and-forth flipping. Remote writes that would flip the value while two or more flips have
+ * already landed inside the rolling window are therefore dropped: convergence traffic passes
+ * freely, starvation is guaranteed for any ping-pong no matter which plane feeds it, and the
+ * window draining always re-admits the first legitimate push afterwards.
+ */
+const FLIP_WINDOW_MS = 1_000;
+const FLIP_BREAKER_THRESHOLD = 2;
+const flipTimes: number[] = [];
+
+function noteFlip(now: number): void {
+  flipTimes.push(now);
+  while (flipTimes.length > 0 && now - (flipTimes[0] ?? 0) >= FLIP_WINDOW_MS) flipTimes.shift();
+}
+
+function remoteFlipBlocked(now: number): boolean {
+  while (flipTimes.length > 0 && now - (flipTimes[0] ?? 0) >= FLIP_WINDOW_MS) flipTimes.shift();
+  return flipTimes.length >= FLIP_BREAKER_THRESHOLD;
+}
+
+/** Monotonic count of actual mode value changes in this page load; oscillation telemetry for tests. */
+let modeFlipCount = 0;
+export function networkModeFlipCount(): number {
+  return modeFlipCount;
+}
+
 export function writeNetworkMode(input: unknown, opts?: { remote?: boolean }): NetworkMode {
   const mode = parseNetworkMode(input);
   if (typeof window === "undefined") return mode;
-  // Only genuine local writes move the clock: remote-applied values are the worker's own state
-  // echoing back and must never count as fresher local intent.
-  if (!opts?.remote) lastLocalWriteAt = Date.now();
-  if (mode !== readNetworkMode()) {
+  const changed = mode !== readNetworkMode();
+  if (opts?.remote && changed) {
+    const now = Date.now();
+    // The mutation lock and the flip breaker apply only to value-CHANGING remote writes; a
+    // same-value application is already a no-op below and needs no arbitration.
+    if (now < mutationLockUntil) return readNetworkMode();
+    if (remoteFlipBlocked(now)) return readNetworkMode();
+  }
+  if (changed) {
+    // Only genuine local writes move the clock: remote-applied values are the worker's own state
+    // echoing back and must never count as fresher local intent. Redundant same-value writes move
+    // nothing either: re-stamping on them would defeat every freshness comparison downstream.
+    if (!opts?.remote) lastLocalWriteAt = Date.now();
+    noteFlip(Date.now());
+    modeFlipCount += 1;
     try {
       window.localStorage.setItem(NETWORK_MODE_STORAGE_KEY, mode);
     } catch {
@@ -85,7 +151,9 @@ export function writeNetworkMode(input: unknown, opts?: { remote?: boolean }): N
     if (!opts?.remote) broadcast(mode);
     emitLocal(!opts?.remote, Date.now());
   }
-  if (!opts?.remote) writeReporter?.(mode, Date.now());
+  // The reporter fires only on real value changes: a redundant same-value write carries no new
+  // intent, and re-posting one would re-stamp the worker's arbitration clock for nothing.
+  if (!opts?.remote && changed) writeReporter?.(mode, Date.now());
   return mode;
 }
 
@@ -130,6 +198,10 @@ export function hydrateNetworkModeFromServer(userId: string, mode: unknown, fetc
 export function resetNetworkModeHydration(): void {
   hydratedForUserId = null;
   lastLocalWriteAt = 0;
+  // The mode key itself is wiped on sign-out, so the sync guards reset with it: a lingering
+  // mutation lock or a half-full flip window must never carry into the next sign-in's hydration.
+  mutationLockUntil = 0;
+  flipTimes.length = 0;
 }
 
 export function subscribeNetworkMode(listener: Listener): () => void {
@@ -145,14 +217,10 @@ export function subscribeNetworkMode(listener: Listener): () => void {
       channel ??= new BroadcastChannel(NETWORK_MODE_CHANNEL);
       channel.onmessage = (event) => {
         const mode = (event.data as { networkMode?: unknown } | null)?.networkMode;
-        if ((mode === "mainnet" || mode === "testnet") && mode !== readNetworkMode()) {
-          try {
-            window.localStorage.setItem(NETWORK_MODE_STORAGE_KEY, mode);
-          } catch {
-            // Ignore storage failures and still notify listeners.
-          }
-          emitLocal(false, 0);
-        }
+        // Cross-tab echoes are remote-originated sync, not local intent: they funnel through the
+        // same chokepoint as worker pushes so the mutation lock and flip embargo cover every
+        // non-user write path, and they never rebroadcast or report back.
+        if (mode === "mainnet" || mode === "testnet") writeNetworkMode(mode, { remote: true });
       };
     }
   }

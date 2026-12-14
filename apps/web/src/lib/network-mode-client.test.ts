@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  beginNetworkModeMutation,
+  endNetworkModeMutation,
   hydrateNetworkModeFromServer,
   lastNetworkModeLocalWriteAt,
   NETWORK_MODE_STORAGE_KEY,
+  networkModeFlipCount,
   readNetworkMode,
   resetNetworkModeHydration,
   setNetworkModeWriteReporter,
@@ -162,7 +165,7 @@ describe("writeNetworkMode dedupe and intent reporting", () => {
     vi.unstubAllGlobals();
   });
 
-  it("a same-value write records the time but never emits, broadcasts, or rewrites storage", () => {
+  it("a same-value write is fully inert: no emit, no broadcast, no storage write, no clock", () => {
     ls.setItem(NETWORK_MODE_STORAGE_KEY, "testnet");
     let notified = 0;
     const unsubscribe = subscribeNetworkMode(() => {
@@ -172,7 +175,9 @@ describe("writeNetworkMode dedupe and intent reporting", () => {
     writeNetworkMode("testnet");
     expect(setSpy).not.toHaveBeenCalled();
     expect(notified).toBe(0);
-    expect(lastNetworkModeLocalWriteAt()).toBeGreaterThan(0);
+    // A redundant write carries no new intent, so it must not inflate the freshness clock either:
+    // otherwise stale same-value writes would block legitimate remote convergence forever.
+    expect(lastNetworkModeLocalWriteAt()).toBe(0);
     unsubscribe();
   });
 
@@ -205,5 +210,110 @@ describe("writeNetworkMode dedupe and intent reporting", () => {
     writeNetworkMode("mainnet", { remote: true });
     expect(details[0]?.intent).toBe(true);
     expect(details[1]?.intent).toBe(false);
+  });
+});
+
+describe("mode ping-pong regression (production 16:41:21Z oscillation)", () => {
+  let ls: Storage;
+
+  beforeEach(() => {
+    ls = makeMemoryStorage();
+    vi.useFakeTimers();
+    vi.stubGlobal("window", {
+      localStorage: ls,
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal("BroadcastChannel", undefined);
+    resetNetworkModeHydration();
+    setNetworkModeWriteReporter(null);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("a rapid toggle plus a storm of alternating stale echoes converges with no oscillation", () => {
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "mainnet");
+    const flipsBefore = networkModeFlipCount();
+    // The user clicks testnet; the mutation lock is what the real toggle flow takes out.
+    beginNetworkModeMutation();
+    writeNetworkMode("testnet");
+    expect(readNetworkMode()).toBe("testnet");
+
+    // The echo storm: worker pushes and storage echoes carrying the stale pre-toggle mode rain in
+    // every ~30ms exactly like production. Every single one must be dropped while locked.
+    for (let i = 0; i < 20; i += 1) {
+      writeNetworkMode("mainnet", { remote: true });
+      vi.advanceTimersByTime(30);
+      writeNetworkMode("testnet", { remote: true });
+    }
+    expect(readNetworkMode()).toBe("testnet");
+    // Exactly one flip ever happened: the user's own write. Zero oscillation.
+    expect(networkModeFlipCount() - flipsBefore).toBe(1);
+
+    // The persist lands; the settle window drains the echoes still in flight.
+    endNetworkModeMutation();
+    vi.advanceTimersByTime(1_600);
+    // A genuinely newer convergence push afterwards still applies: nothing legitimate is lost.
+    writeNetworkMode("mainnet", { remote: true });
+    expect(readNetworkMode()).toBe("mainnet");
+  });
+
+  it("the flip breaker starves an unlocked alternating echo storm after two flips per window", () => {
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "mainnet");
+    const flipsBefore = networkModeFlipCount();
+    // No mutation lock this time (echoes attacking outside any user gesture): the breaker alone
+    // must cap sustained alternating remote writes instead of amplifying them.
+    for (let i = 0; i < 12; i += 1) {
+      writeNetworkMode(i % 2 === 0 ? "testnet" : "mainnet", { remote: true });
+      vi.advanceTimersByTime(80);
+    }
+    // 12 alternating writes inside ~1s: at most two flips land inside the window, the rest starve.
+    expect(networkModeFlipCount() - flipsBefore).toBeLessThanOrEqual(2);
+    // Once the storm stops and the window drains, convergence resumes immediately.
+    vi.advanceTimersByTime(1_100);
+    writeNetworkMode("testnet", { remote: true });
+    writeNetworkMode("mainnet", { remote: true });
+    expect(readNetworkMode()).toBe("mainnet");
+  });
+
+  it("legitimate rapid convergence - a user flip then one remote follow-up - is never blocked", () => {
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "mainnet");
+    writeNetworkMode("testnet");
+    expect(readNetworkMode()).toBe("testnet");
+    // The cross-surface follow-up inside the same second must pass: it is what real convergence
+    // looks like, and blocking it would strand surfaces on the old mode.
+    writeNetworkMode("mainnet", { remote: true });
+    expect(readNetworkMode()).toBe("mainnet");
+  });
+
+  it("a redundant same-value write reports no intent and moves no clock", () => {
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "testnet");
+    const reported: string[] = [];
+    setNetworkModeWriteReporter((mode) => {
+      reported.push(mode);
+    });
+    const writeAtBefore = lastNetworkModeLocalWriteAt();
+    writeNetworkMode("testnet");
+    writeNetworkMode("testnet");
+    expect(reported).toEqual([]);
+    expect(lastNetworkModeLocalWriteAt()).toBe(writeAtBefore);
+    // A real change still reports exactly once.
+    writeNetworkMode("mainnet");
+    expect(reported).toEqual(["mainnet"]);
+  });
+
+  it("remote applications never report back to the bridge - the echo channel stays one-way", () => {
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "mainnet");
+    const reported: string[] = [];
+    setNetworkModeWriteReporter((mode) => {
+      reported.push(mode);
+    });
+    writeNetworkMode("testnet", { remote: true });
+    writeNetworkMode("mainnet", { remote: true });
+    expect(reported).toEqual([]);
   });
 });

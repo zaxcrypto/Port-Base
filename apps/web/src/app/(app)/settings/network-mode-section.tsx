@@ -8,6 +8,8 @@ import { ApiError, apiRequest } from "@/lib/api/client";
 import { networkModeRequest, networkModeResponse } from "@/lib/api/contract";
 import type { NetworkMode } from "@/lib/network-mode";
 import {
+  beginNetworkModeMutation,
+  endNetworkModeMutation,
   extensionWorkerBridgesMode,
   lastNetworkModeLocalWriteAt,
   useNetworkMode,
@@ -56,6 +58,12 @@ export function NetworkModeSection() {
       id: "network-mode-switch",
       duration: 15_000,
     });
+    // Lock out every remote mode application while the persist is in flight: worker pushes and
+    // hydration reads carrying the pre-toggle preference are in flight right now by construction,
+    // and any one of them landing would revert the optimistic write and re-fire the sync effects
+    // downstream - exactly the ping-pong seed. The settle window lets those echoes drain before
+    // remote convergence resumes.
+    beginNetworkModeMutation();
     writeNetworkMode(next);
     try {
       await apiRequest("/api/settings/network-mode", networkModeResponse, {
@@ -64,11 +72,14 @@ export function NetworkModeSection() {
       });
       toast.success(next === "mainnet" ? "Mainnet on" : "Testnet on", { id: "network-mode-switch" });
     } catch (error) {
+      // The revert is a genuine local write, so it moves the intent clock and reports like one:
+      // every other surface must follow the rollback instead of fighting it with the stale echo.
       writeNetworkMode(previous);
       toast.error(error instanceof ApiError ? error.message : "Network mode was not saved", {
         id: "network-mode-switch",
       });
     } finally {
+      endNetworkModeMutation();
       setSaving(false);
     }
   }
