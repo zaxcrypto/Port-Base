@@ -54,6 +54,31 @@ export function canInjectContentScript(url: unknown): boolean {
   return true;
 }
 
+/**
+ * False where the floating orb can never mount, so a toolbar click there has no sheet to
+ * toggle: everything canInjectContentScript rejects, plus Fazer's own origin where the orb
+ * is suppressed by policy. An empty or unreadable URL counts as unsupported too: inside
+ * chrome.action.onClicked the click itself is the activeTab invocation grant, so normal
+ * pages always arrive with a visible URL and only pages closed to the extension stay blank.
+ * The classifier is pure and synchronous so the click listener can branch before any await,
+ * while Chromium's transient user gesture is unquestionably alive.
+ */
+export function isFloatingOrbSupportedUrl(url: unknown, webOrigin?: string): boolean {
+  if (!canInjectContentScript(url)) return false;
+  // canInjectContentScript already validated the parse, so this cannot throw.
+  const parsed = new URL(url as string);
+  const host = parsed.hostname.toLowerCase();
+  if (host === "fazer.pro" || host.endsWith(".fazer.pro")) return false;
+  if (webOrigin) {
+    try {
+      if (parsed.origin === new URL(webOrigin).origin) return false;
+    } catch {
+      // Invalid build-time origin; the fazer.pro check above still applies.
+    }
+  }
+  return true;
+}
+
 /** From the website inside an extension frame: open the side panel, and close the surface it was asked from. */
 export const OPEN_SIDE_PANEL_MESSAGE = "fazer/open-side-panel";
 

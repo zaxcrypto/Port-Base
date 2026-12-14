@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   asExtensionMode,
   canInjectContentScript,
+  isFloatingOrbSupportedUrl,
   DEFAULT_EXTENSION_MODE,
   EXT_MODE_KEY,
   FLOATING_CLOSE_MESSAGE,
@@ -55,6 +56,42 @@ test("canInjectContentScript excludes browser-internal pages, the Web Store, and
   assert.equal(canInjectContentScript(undefined), false);
   assert.equal(canInjectContentScript(""), false);
   assert.equal(canInjectContentScript("not-a-url"), false);
+});
+
+test("isFloatingOrbSupportedUrl rejects every page the orb cannot mount on", () => {
+  // Normal web pages host the orb: the classifier must stay true for them.
+  assert.equal(isFloatingOrbSupportedUrl("https://x.com/home"), true);
+  assert.equal(isFloatingOrbSupportedUrl("https://github.com/torvalds"), true);
+  assert.equal(isFloatingOrbSupportedUrl("https://farcaster.xyz"), true);
+  assert.equal(isFloatingOrbSupportedUrl("http://example.com"), true);
+
+  // Browser-internal pages and non-web schemes can never host a content script.
+  assert.equal(isFloatingOrbSupportedUrl("chrome://newtab/"), false);
+  assert.equal(isFloatingOrbSupportedUrl("chrome://settings"), false);
+  assert.equal(isFloatingOrbSupportedUrl("about:blank"), false);
+  assert.equal(isFloatingOrbSupportedUrl("edge://settings"), false);
+  assert.equal(isFloatingOrbSupportedUrl("chrome-extension://abc/panel.html"), false);
+  assert.equal(isFloatingOrbSupportedUrl("devtools://anything"), false);
+  assert.equal(isFloatingOrbSupportedUrl("file:///etc/passwd"), false);
+
+  // The Chrome Web Store is script-blocked despite being plain https.
+  assert.equal(isFloatingOrbSupportedUrl("https://chrome.google.com/webstore/detail/abc"), false);
+  assert.equal(isFloatingOrbSupportedUrl("https://chromewebstore.google.com/detail/abc"), false);
+
+  // Fazer's own origin suppresses the orb by policy, in production and dev alike.
+  assert.equal(isFloatingOrbSupportedUrl("https://fazer.pro/wallet"), false);
+  assert.equal(isFloatingOrbSupportedUrl("https://www.fazer.pro/wallet"), false);
+  assert.equal(isFloatingOrbSupportedUrl("http://localhost:3000/wallet", "http://localhost:3000"), false);
+  // A dev origin must not swallow unrelated pages on the same scheme.
+  assert.equal(isFloatingOrbSupportedUrl("https://x.com/home", "http://localhost:3000"), true);
+
+  // Inside chrome.action.onClicked an empty or unreadable URL positively means a restricted
+  // page, because the click itself is the activeTab grant on every normal page.
+  assert.equal(isFloatingOrbSupportedUrl(undefined), false);
+  assert.equal(isFloatingOrbSupportedUrl(""), false);
+  assert.equal(isFloatingOrbSupportedUrl(null), false);
+  assert.equal(isFloatingOrbSupportedUrl("not a url"), false);
+  assert.equal(isFloatingOrbSupportedUrl(42), false);
 });
 
 test("message validators accept only exact single-key shapes", () => {
@@ -113,6 +150,29 @@ test("the toolbar click in floating mode toggles the sheet through the content s
   assert.ok(handler.includes("FLOATING_TOGGLE_MESSAGE"), "the tab is asked to toggle its sheet");
   assert.ok(handler.includes("openSidePanelForWindow(tab.windowId"), "failure falls back to the side panel");
   assert.ok(background.includes("chrome.action.onClicked.addListener"), "the worker listens for the cleared-popup click");
+});
+
+test("the click listener classifies synchronously before any await so the gesture survives", () => {
+  const background = readFileSync(new URL("./background.ts", import.meta.url), "utf8");
+  const listenerStart = background.indexOf("chrome.action.onClicked.addListener");
+  assert.ok(listenerStart > -1, "the click listener exists");
+  const listener = background.slice(listenerStart, background.indexOf("\n});", listenerStart));
+  const classifierAt = listener.indexOf("isFloatingOrbSupportedUrl(tab.url");
+  assert.ok(classifierAt > -1, "the synchronous classifier gates the click");
+  const beforeClassifier = listener
+    .slice(0, classifierAt)
+    .split("\n")
+    .map((line) => line.replace(/\/\/.*$/, ""))
+    .join("\n");
+  assert.ok(!/\bawait\b/.test(beforeClassifier), "no await may precede the classifier: the gesture dies across extension-API hops");
+  assert.ok(listener.indexOf("openSidePanelForWindow(tab.windowId") > classifierAt, "unsupported pages open the side panel in the click task");
+  assert.ok(listener.indexOf("void handleToolbarActionClick(tab)") > classifierAt, "supported pages keep the probe-driven toggle");
+});
+
+test("the activeTab permission is declared so tab.url is contractually visible in the click event", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../public/manifest.json", import.meta.url), "utf8"));
+  assert.ok(manifest.permissions.includes("activeTab"), "activeTab is declared");
+  assert.equal(manifest.permissions.includes("tabs"), false, "the broad tabs permission stays out");
 });
 
 test("the orb press in popup mode opens the toolbar popup through the worker, never the sheet", () => {

@@ -20,7 +20,7 @@
   "side_panel": {
     "default_path": "panel.html"
   },
-  "permissions": ["sidePanel", "storage", "idle", "offscreen", "notifications"],
+  "permissions": ["sidePanel", "storage", "idle", "offscreen", "notifications", "activeTab"],
   "background": {
     "service_worker": "background.js"
   },
