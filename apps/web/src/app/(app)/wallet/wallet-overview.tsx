@@ -18,7 +18,7 @@ import { useApi } from "@/lib/api/use-api";
 import { useSelfProfileData } from "@/features/profile/use-self-profile";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
-import { resolveWalletDisplay, resolveWalletLiveTotal } from "@/lib/wallet-display-state";
+import { portfolioHeroTotal, resolveWalletDisplay, resolveWalletLiveTotal } from "@/lib/wallet-display-state";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { usePullToRefresh } from "@/lib/use-pull-to-refresh";
@@ -121,7 +121,14 @@ export function WalletOverview({
   // The mainnet hero total adds the Base Stocks (B20) portfolio and the gas ETH position on
   // top of live on-chain USDC; testnet stays pure USDC across Arc + CCTP chains.
   const liveTotal =
-    usdcTotal === null ? null : usdcTotal + (networkMode === "mainnet" ? tokenizedStockTotal + ethUsdValue : 0);
+    usdcTotal === null
+      ? null
+      : portfolioHeroTotal({
+          stablecoinTotal: usdcTotal,
+          tokenizedStockTotal,
+          ethUsdValue,
+          mainnet: networkMode === "mainnet",
+        });
   // Total live on-chain USDC across Arc Testnet + all supported CCTP chains
   const totalPortfolio = liveTotal ?? 0;
 
