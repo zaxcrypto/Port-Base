@@ -82,6 +82,7 @@ import {
 import {
   asExtensionMode,
   canInjectContentScript,
+  isFloatingOrbSupportedUrl,
   EXT_MODE_KEY,
   FLOATING_CLOSE_MESSAGE,
   FLOATING_TOGGLE_MESSAGE,
@@ -330,6 +331,18 @@ void chrome.tabs.query({}).then((tabs) => {
 }).catch(() => { });
 
 chrome.action.onClicked.addListener((tab) => {
+  // No await may precede this branch: transient user activation dies across extension-API
+  // hops in the worker, so pages where the floating orb can never mount open the side panel
+  // inside the click task itself. The click is the activeTab invocation grant, so a blank
+  // tab.url here positively means a restricted page. openSidePanelForWindow is async, but
+  // its first statement is the sidePanel.open() call, so the API invocation still lands in
+  // this same task, ahead of every storage read it performs afterwards.
+  if (!isFloatingOrbSupportedUrl(tab.url, WEB_ORIGIN)) {
+    if (typeof tab.windowId === "number") {
+      void openSidePanelForWindow(tab.windowId, "toolbar-click-unsupported-page");
+    }
+    return;
+  }
   void handleToolbarActionClick(tab);
 });
 
