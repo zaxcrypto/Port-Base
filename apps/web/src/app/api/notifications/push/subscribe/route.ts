@@ -1,8 +1,9 @@
 import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { badRequest, guarded } from "@/lib/http";
+import { apiError, badRequest, guarded } from "@/lib/http";
 import { savePushSubscription } from "@/lib/push-notifications";
+import { isAllowedPushEndpoint } from "@/lib/ssrf-guard";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
 
@@ -25,6 +26,12 @@ export async function POST(request: Request) {
 
     const parsed = subscribeSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest(parsed.error);
+
+    // The endpoint is POSTed to server-side with every push, so it must be a real browser-vendor
+    // push service - anything else is a blind SSRF into whatever URL the caller supplies.
+    if (!isAllowedPushEndpoint(parsed.data.endpoint)) {
+      return apiError(400, "BAD_REQUEST", "Endpoint is not a recognized browser push service");
+    }
 
     const subscription = await savePushSubscription(db(), {
       userId: user.id,

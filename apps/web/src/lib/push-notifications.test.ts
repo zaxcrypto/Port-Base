@@ -28,7 +28,7 @@ import { formatNotificationSummary, notify } from "./notifications";
 import { normalizePushTopic, sendPushToUser } from "./push-notifications";
 
 function fakePushDb(subscriptions = [
-  { endpoint: "https://push.example/sub-1", p256dh: "p256dh-1", auth: "auth-1" },
+  { endpoint: "https://fcm.googleapis.com/fcm/send/sub-1", p256dh: "p256dh-1", auth: "auth-1" },
 ]) {
   const select = vi.fn(() => ({
     from: () => ({
@@ -51,7 +51,7 @@ function fakeNotifyDb(insertedRow = { id: "11111111-1111-4111-8111-111111111111"
     if (keys.includes("endpoint")) {
       return {
         from: () => ({
-          where: async () => [{ endpoint: "https://push.example/sub-1", p256dh: "p256dh-1", auth: "auth-1" }],
+          where: async () => [{ endpoint: "https://fcm.googleapis.com/fcm/send/sub-1", p256dh: "p256dh-1", auth: "auth-1" }],
         }),
       };
     }
@@ -92,8 +92,8 @@ describe("Web Push topic normalization and multi-type dispatch", () => {
 
   it("sendPushToUser normalizes topics and prunes 410 subscriptions without throwing", async () => {
     const db = fakePushDb([
-      { endpoint: "https://push.example/alive", p256dh: "k1", auth: "a1" },
-      { endpoint: "https://push.example/dead", p256dh: "k2", auth: "a2" },
+      { endpoint: "https://fcm.googleapis.com/fcm/send/alive", p256dh: "k1", auth: "a1" },
+      { endpoint: "https://fcm.googleapis.com/fcm/send/dead", p256dh: "k2", auth: "a2" },
     ]);
     sendNotificationMock
       .mockResolvedValueOnce({ statusCode: 201 })
@@ -120,8 +120,8 @@ describe("Web Push topic normalization and multi-type dispatch", () => {
 
   it("prunes 403 subscriptions whose VAPID sender identity can never succeed again", async () => {
     const db = fakePushDb([
-      { endpoint: "https://push.example/stale-vapid", p256dh: "k1", auth: "a1" },
-      { endpoint: "https://push.example/alive", p256dh: "k2", auth: "a2" },
+      { endpoint: "https://fcm.googleapis.com/fcm/send/stale-vapid", p256dh: "k1", auth: "a1" },
+      { endpoint: "https://fcm.googleapis.com/fcm/send/alive", p256dh: "k2", auth: "a2" },
     ]);
     sendNotificationMock
       .mockRejectedValueOnce({ statusCode: 403, message: "Forbidden" })
@@ -136,6 +136,29 @@ describe("Web Push topic normalization and multi-type dispatch", () => {
 
     expect(res).toEqual({ sent: 1, pruned: 1 });
     expect(db.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it("prunes non-vendor endpoints instead of POSTing to them (SSRF defense in depth)", async () => {
+    const db = fakePushDb([
+      { endpoint: "https://evil.example.com/ssrf", p256dh: "k1", auth: "a1" },
+      { endpoint: "https://169.254.169.254/latest/meta-data", p256dh: "k2", auth: "a2" },
+      { endpoint: "https://fcm.googleapis.com/fcm/send/legit", p256dh: "k3", auth: "a3" },
+    ]);
+    sendNotificationMock.mockResolvedValueOnce({ statusCode: 201 });
+
+    const res = await sendPushToUser(
+      db as never,
+      "user-1",
+      { kind: "notification", title: "USDC Received", body: "Received 1.00 USDC" },
+      {},
+    );
+
+    expect(res).toEqual({ sent: 1, pruned: 2 });
+    expect(sendNotificationMock).toHaveBeenCalledTimes(1);
+    expect((sendNotificationMock.mock.calls[0]?.[0] as { endpoint: string }).endpoint).toBe(
+      "https://fcm.googleapis.com/fcm/send/legit",
+    );
+    expect(db.delete).toHaveBeenCalledTimes(2);
   });
 
   it("notify dispatches high-urgency push for USDC received, chat messages, refunds, and calls without blocking on push failure", async () => {
