@@ -848,7 +848,7 @@ export function ChatSettingsWizard({
                     >
                       <div className="min-w-0 pr-3">
                         <span className="font-semibold text-foreground block truncate">
-                          {item.name}
+                          {item.name ?? item.handle}
                         </span>
                         <span className="text-[12px] text-muted-foreground truncate block">
                           {item.handle}

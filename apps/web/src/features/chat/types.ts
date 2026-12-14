@@ -106,9 +106,10 @@ export interface ChatSettingsState {
 
 export interface BlockedAccountItem {
   id: string;
-  name: string;
+  /** Null for private accounts: only the handle is exposed, exactly what unblocking needs. */
+  name: string | null;
   handle: string;
-  avatar?: string;
+  avatar?: string | null;
   blockedAt?: string;
 }
 

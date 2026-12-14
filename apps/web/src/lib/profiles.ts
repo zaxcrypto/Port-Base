@@ -271,6 +271,15 @@ export async function updateOwnProfile(
   };
 }
 
+/**
+ * A user's wallet address leaves Fazer's APIs only when they explicitly publish it: the wallet
+ * toggle must be on AND the profile itself must be public. Anything else strips the address from
+ * send receipts and idempotent replays (the on-chain explorer link remains, as the chain is public).
+ */
+export function canExposeWalletAddress(profile: { isPrivate: boolean; walletPublic?: boolean } | null | undefined): boolean {
+  return Boolean(profile && profile.walletPublic === true && !profile.isPrivate);
+}
+
 export interface PublicFazerProfile {
   username: string;
   handle: string;
