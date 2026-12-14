@@ -89,7 +89,7 @@ export function ChatContactProfileDrawer({
   onClearChat,
   onBlockUser,
 }: ChatContactProfileDrawerProps) {
-  const { updateConversationState, getSafetyNumber } = useChat();
+  const { updateConversationState, getSafetyNumber, refreshConversations } = useChat();
   const [networkMode] = useNetworkMode();
   // Navigation view: "profile" | "payments" | "auto-delete"
   const [currentView, setCurrentView] = useState<"profile" | "payments" | "auto-delete">("profile");
@@ -101,6 +101,11 @@ export function ChatContactProfileDrawer({
   const autoDeleteTime: ChatAutoDeleteOption = secondsToAutoDelete(autoDeleteSeconds);
   const [isSafetyOpen, setIsSafetyOpen] = useState(false);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
+  // Unlocking proves the Chat Lock PIN server-side now, so switching the lock off collects it inline.
+  const [unlockPinOpen, setUnlockPinOpen] = useState(false);
+  const [unlockPin, setUnlockPin] = useState("");
+  const [unlockPinError, setUnlockPinError] = useState<string | null>(null);
+  const [unlockPinBusy, setUnlockPinBusy] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !isSafetyOpen) return;
@@ -369,11 +374,86 @@ export function ChatContactProfileDrawer({
                       <Switch
                         checked={chatLocked}
                         onCheckedChange={(checked) => {
-                          if (conversationId) void updateConversationState(conversationId, { isLocked: checked });
+                          if (!conversationId) return;
+                          if (checked) {
+                            setUnlockPinOpen(false);
+                            setUnlockPin("");
+                            setUnlockPinError(null);
+                            void updateConversationState(conversationId, { isLocked: true });
+                          } else {
+                            setUnlockPin("");
+                            setUnlockPinError(null);
+                            setUnlockPinOpen(true);
+                          }
                         }}
                         aria-label="Toggle chat lock"
                       />
                     </div>
+
+                    {unlockPinOpen ? (
+                      <form
+                        className="mt-1 space-y-2.5"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!conversationId || unlockPin.length < 4 || unlockPinBusy) return;
+                          setUnlockPinBusy(true);
+                          setUnlockPinError(null);
+                          try {
+                            const res = await updateConversationState(conversationId, { isLocked: false, lockPin: unlockPin });
+                            if (res && !res.ok) {
+                              setUnlockPinError(res.status === 403 ? "Incorrect Chat Lock PIN." : "Couldn't unlock. Try again.");
+                              void refreshConversations();
+                              return;
+                            }
+                            setUnlockPinOpen(false);
+                            setUnlockPin("");
+                          } finally {
+                            setUnlockPinBusy(false);
+                          }
+                        }}
+                      >
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={8}
+                          placeholder="Chat Lock PIN"
+                          value={unlockPin}
+                          onChange={(e) => {
+                            setUnlockPin(e.target.value.replace(/\D/g, "").slice(0, 8));
+                            setUnlockPinError(null);
+                          }}
+                          autoFocus
+                          aria-label="Chat Lock PIN"
+                          className="w-full h-11 px-4 rounded-2xl bg-muted/40 border border-border text-center text-[16px] fazer-mono tracking-[0.3em] text-foreground outline-none focus:border-foreground/40"
+                        />
+                        {unlockPinError ? (
+                          <p role="alert" className="text-[12.5px] font-medium text-destructive text-center">
+                            {unlockPinError}
+                          </p>
+                        ) : null}
+                        <div className="flex gap-2">
+                          <button
+                            type="submit"
+                            disabled={unlockPinBusy || unlockPin.length < 4}
+                            className="flex-1 h-10 rounded-full bg-theme-btn text-white text-[13.5px] font-semibold hover:opacity-95 disabled:opacity-40 cursor-pointer"
+                          >
+                            {unlockPinBusy ? "Unlocking…" : "Unlock chat"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUnlockPinOpen(false);
+                              setUnlockPin("");
+                              setUnlockPinError(null);
+                            }}
+                            disabled={unlockPinBusy}
+                            className="h-10 px-4 rounded-full bg-muted text-[13.5px] font-semibold text-foreground hover:bg-muted/80 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : null}
 
                     <div className="h-px bg-border/40" />
 

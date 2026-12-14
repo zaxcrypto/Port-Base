@@ -233,9 +233,11 @@ interface ChatContextType {
       isMuted?: boolean;
       isArchived?: boolean;
       isLocked?: boolean;
+      /** Required server-side when unlocking or deleting a locked conversation. */
+      lockPin?: string;
       autoDeleteTime?: ChatAutoDeleteOption;
     },
-  ) => Promise<void>;
+  ) => Promise<Response | void>;
   sendTyping: (conversationId: string, isTyping: boolean) => void;
   updateSettings: (patch: Partial<Omit<ChatSettingsState, "hasLockPin">>) => Promise<void>;
   setChatLockPin: (pin: string, currentPin?: string) => Promise<{ ok: boolean; error?: string }>;
@@ -2240,6 +2242,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         isMuted?: boolean;
         isArchived?: boolean;
         isLocked?: boolean;
+        /** Required server-side when unlocking or deleting a locked conversation. */
+        lockPin?: string;
         autoDeleteTime?: ChatAutoDeleteOption;
       },
     ) => {
@@ -2282,7 +2286,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
-      await fetch(`/api/chat/conversations/${conversationId}/state`, {
+      return await fetch(`/api/chat/conversations/${conversationId}/state`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(patch),

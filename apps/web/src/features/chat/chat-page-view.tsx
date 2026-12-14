@@ -248,6 +248,10 @@ export function ChatPageView({
 
   // Bulk Delete Conversations Confirmation Modal state (when deleting selected chats from contacts list)
   const [isDeleteChatsModalOpen, setIsDeleteChatsModalOpen] = useState(false);
+  // Deleting a locked conversation proves the Chat Lock PIN server-side, like unlocking it does.
+  const [deleteLockPin, setDeleteLockPin] = useState("");
+  const [deleteLockError, setDeleteLockError] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Clear Chat Confirmation Modal state
   const [isClearChatModalOpen, setIsClearChatModalOpen] = useState(false);
@@ -545,15 +549,35 @@ export function ChatPageView({
   // Action: Delete selected chats
   const handleDeleteSelected = () => {
     if (selectedChatIds.length === 0) return;
+    setDeleteLockPin("");
+    setDeleteLockError(null);
     setIsDeleteChatsModalOpen(true);
   };
 
-  const confirmDeleteChats = () => {
-    for (const id of selectedChatIds) {
-      void updateConversationState(id, { action: "delete" });
+  const confirmDeleteChats = async () => {
+    const lockedIds = selectedChatIds.filter((id) => conversations.find((c) => c.id === id)?.isLocked);
+    if (lockedIds.length > 0 && deleteLockPin.length < 4) {
+      setDeleteLockError("Enter your Chat Lock PIN to delete locked chats.");
+      return;
     }
-    setIsDeleteChatsModalOpen(false);
-    handleExitSelection();
+    setDeleteBusy(true);
+    setDeleteLockError(null);
+    try {
+      for (const id of selectedChatIds) {
+        const locked = lockedIds.includes(id);
+        const res = await updateConversationState(id, locked ? { action: "delete", lockPin: deleteLockPin } : { action: "delete" });
+        if (locked && res && !res.ok) {
+          setDeleteLockError(res.status === 403 ? "Incorrect Chat Lock PIN." : "Couldn't delete. Try again.");
+          void refreshConversations();
+          return;
+        }
+      }
+      setIsDeleteChatsModalOpen(false);
+      setDeleteLockPin("");
+      handleExitSelection();
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   const confirmClearChat = () => {
@@ -2826,13 +2850,37 @@ export function ChatPageView({
                 Are you sure you want to delete the selected {selectedChatIds.length === 1 ? "chat" : "chats"} and all message history?
               </p>
 
+              {selectedChatIds.some((id) => conversations.find((c) => c.id === id)?.isLocked) ? (
+                <div className="space-y-2 text-left">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={8}
+                    placeholder="Chat Lock PIN"
+                    value={deleteLockPin}
+                    onChange={(e) => {
+                      setDeleteLockPin(e.target.value.replace(/\D/g, "").slice(0, 8));
+                      setDeleteLockError(null);
+                    }}
+                    aria-label="Chat Lock PIN"
+                    className="w-full h-11 px-4 rounded-2xl bg-muted/40 border border-border text-center text-[16px] fazer-mono tracking-[0.3em] text-foreground outline-none focus:border-foreground/40"
+                  />
+                  {deleteLockError ? (
+                    <p role="alert" className="text-[12.5px] font-medium text-destructive text-center">
+                      {deleteLockError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
               <div className="space-y-2 pt-1">
                 <button
                   type="button"
-                  onClick={confirmDeleteChats}
-                  className="w-full h-11 rounded-[18px] bg-destructive text-white hover:bg-destructive-hover text-[13.5px] font-semibold transition-all cursor-pointer active:scale-98"
+                  onClick={() => void confirmDeleteChats()}
+                  disabled={deleteBusy}
+                  className="w-full h-11 rounded-[18px] bg-destructive text-white hover:bg-destructive-hover text-[13.5px] font-semibold transition-all cursor-pointer active:scale-98 disabled:opacity-40"
                 >
-                  Delete
+                  {deleteBusy ? "Deleting…" : "Delete"}
                 </button>
 
                 <button
