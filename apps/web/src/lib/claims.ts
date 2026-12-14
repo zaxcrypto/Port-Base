@@ -1,5 +1,5 @@
 import { verifyPassword } from "better-auth/crypto";
-import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { formatUnits, isAddress, type Address, type Hex, type LocalAccount } from "viem";
 import type { Database } from "@/db/client";
@@ -489,6 +489,11 @@ export async function requestClaim(
   }
 
   return db.transaction(async (tx): Promise<ClaimResult> => {
+    // Serialize this account's claims on one transaction-scoped advisory lock: the daily-count
+    // check below snapshots rows it cannot lock (they belong to other payments), so without it
+    // parallel claims for different payment ids of the same account each count the pre-burst
+    // state and slip past maxClaimsPerDay together.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`claim-cap:${p.platform}:${p.accountId}`}))`);
     const [row] = await tx
       .select()
       .from(payments)
