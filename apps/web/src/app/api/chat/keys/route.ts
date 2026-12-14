@@ -21,6 +21,9 @@ const backupSchema = z.object({
   iv: z.string().min(8).max(64),
   salt: z.string().min(8).max(64),
   iterations: z.number().int().min(100_000).max(2_000_000),
+  // 1 = legacy bare-PIN PBKDF2, 2 = PIN + server-peppered KDF input. Absent means 1, so backups
+  // written by older clients keep unwrapping exactly as before.
+  kdfVersion: z.union([z.literal(1), z.literal(2)]).optional(),
 });
 
 const registerSchema = z
@@ -81,6 +84,7 @@ export async function GET(request: Request) {
         iv: chatKeyBackups.iv,
         salt: chatKeyBackups.salt,
         iterations: chatKeyBackups.iterations,
+        kdfVersion: chatKeyBackups.kdfVersion,
       })
       .from(chatKeyBackups)
       .where(eq(chatKeyBackups.userId, user.id))
