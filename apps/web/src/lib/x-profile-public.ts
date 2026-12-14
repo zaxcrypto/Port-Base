@@ -8,8 +8,11 @@ import { tokenizedStockSeed } from "./tokenized-stocks";
  * Reads ONLY the database - never a live chain RPC. Waiting payments are public by default for
  * normal (non-private) sends, each carrying a public-safe sender card unless the sender's profile
  * is private. Per-payment Private Mode (`isPrivate = true`) rows are strictly excluded, a
- * recipient who switched off `showPublicPendingOnX` collapses to `isPrivate`, and wallet
- * addresses only appear when the profile opted in (`walletPublic = true`) and is not private.
+ * recipient who switched off `showPublicPendingOnX` collapses to `isPrivate`. Linked wallet
+ * addresses are public-by-design on X - sender verification is the point of the integration -
+ * and disappear only when the profile itself is private (`isPrivate`). The `walletPublic`
+ * opt-in keeps governing the surfaces where publishing is not inherent: send receipts and the
+ * on-Fazer wallet view.
  * Pending escrows are matched by the numeric X account ID - never a recycled handle string -
  * and the payload never leaks sender identity beyond the card, memos, deposit IDs, internal
  * user IDs, or password-lock hints.
@@ -130,7 +133,7 @@ export async function getXProfilePublic(
       : Promise.resolve([]),
     connected
       ? db
-          .select({ walletPublic: profiles.walletPublic, isPrivate: profiles.isPrivate })
+          .select({ isPrivate: profiles.isPrivate })
           .from(profiles)
           .where(eq(profiles.userId, identity!.userId))
           .limit(1)
@@ -177,8 +180,10 @@ export async function getXProfilePublic(
     null;
   const arcTestnet = walletRows.find((row) => row.networkMode === "testnet")?.address ?? null;
 
-  // Wallet addresses are opt-in: the profile must publish them (walletPublic) and not be private.
-  const addressesPublic = connected && profileRows[0]?.walletPublic === true && profileRows[0]?.isPrivate !== true;
+  // Linked addresses show on X unless the profile is private: the public verification is the
+  // product. `walletPublic` deliberately does not gate here - it governs receipts and Fazer-side
+  // wallet views, surfaces where publishing the linkage is not inherent to using it.
+  const addressesPublic = connected && profileRows[0]?.isPrivate !== true;
 
   const pendingItems: XProfilePublicPendingItem[] = userHidesPending
     ? []
