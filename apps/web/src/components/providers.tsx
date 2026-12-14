@@ -15,6 +15,7 @@ import { TelegramWebAppProvider } from "@/lib/telegram-context";
 import { PushPermissionBanner } from "@/components/push-notifications";
 import { pushBannerAllowedOn } from "@/lib/push-banner-paths";
 import { TopProgressBar } from "@/components/top-progress-bar";
+import { NetworkModeOverlay } from "@/components/network-mode-overlay";
 import { DynamicIslandToastProvider } from "@/components/dynamic-island-toast";
 import { QuickSettingsProvider } from "@/components/quick-settings-drawer";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -67,6 +68,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
                     <AppPushPermissionBanner />
                     <TooltipProvider delayDuration={300}>
                       <TopProgressBar />
+                      <NetworkModeOverlay />
                       <DynamicIslandToastProvider>
                         <QuickSettingsProvider>{children}</QuickSettingsProvider>
                       </DynamicIslandToastProvider>

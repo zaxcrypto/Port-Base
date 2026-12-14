@@ -5,6 +5,7 @@ import {
   COLOR_PALETTES,
   defaultPaletteForMode,
   palettesForMode,
+  resolveModeScopedForce,
   resolveStoredPaletteForMode,
   type ColorPalette,
 } from "./personalization";
@@ -144,5 +145,40 @@ describe("Base Blue source guards", () => {
     expect(src).toContain('attributeFilter: ["data-palette"]');
     expect(src).toContain("activePaletteRef.current");
     expect(src).not.toContain("useEffect(() => {\n    try {\n      document.documentElement.setAttribute(\"data-palette\"");
+  });
+});
+
+describe("resolveModeScopedForce (panel hero regression)", () => {
+  it("applies a shell force only under the mode it arrived in", () => {
+    // The side panel boots with ?palette=base-blue while on mainnet: the force pins mainnet's
+    // hero as intended.
+    expect(resolveModeScopedForce({ palette: "base-blue", mode: "mainnet" }, "mainnet")).toBe("base-blue");
+  });
+
+  it("drops the force the moment the network mode flips, so the hero re-themes reactively", () => {
+    // Regression for the stuck Base Blue hero: after switching to testnet the boot-stamped
+    // mainnet force must lapse in the SAME render cycle, letting the mode-scoped resolution
+    // (Arc Cyan default) own the palette instead of pinning until panel reopen.
+    expect(resolveModeScopedForce({ palette: "base-blue", mode: "mainnet" }, "testnet")).toBeUndefined();
+    expect(resolveModeScopedForce({ palette: "cyan", mode: "testnet" }, "mainnet")).toBeUndefined();
+  });
+
+  it("re-applies the force on flip-back, matching the shell's intent for that mode", () => {
+    expect(resolveModeScopedForce({ palette: "base-blue", mode: "mainnet" }, "mainnet")).toBe("base-blue");
+  });
+
+  it("passes through an absent force untouched", () => {
+    expect(resolveModeScopedForce(undefined, "mainnet")).toBeUndefined();
+    expect(resolveModeScopedForce(undefined, "testnet")).toBeUndefined();
+  });
+
+  it("keeps the force callback referentially stable so a mode flip cannot re-pin the stale palette", () => {
+    // If forcePalette were recreated per render, useForcedPalette's effect would re-fire on the
+    // mode switch itself and stamp the old palette under the new mode - self-defeating the
+    // scoping. It must be a stable useCallback reading the mode through a ref.
+    const src = read("lib/personalization.tsx");
+    expect(src).toContain("useCallback((next: ColorPalette | undefined)");
+    expect(src).toContain("mode: readNetworkMode()");
+    expect(src).toContain("resolveModeScopedForce(forcedPaletteState, networkMode)");
   });
 });

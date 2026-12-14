@@ -278,6 +278,32 @@ function streamCarriesSnapshot(): boolean {
   return sharedSource !== null;
 }
 
+/**
+ * Wallet resolution tracking for the branded mode-transition overlay: marked whenever the live
+ * wallet read for the active mode settles on screen (data or a terminal failure - either way the
+ * loading window is over), so the overlay dismisses the moment the switched mode renders instead
+ * of guessing at fixed timers. Purely observational: no fetch, stream, or timer rides on it.
+ */
+type WalletResolution = { mode: NetworkMode; at: number } | null;
+let walletResolution: WalletResolution = null;
+const walletResolutionListeners = new Set<() => void>();
+
+export function getWalletResolutionSnapshot(): WalletResolution {
+  return walletResolution;
+}
+
+export function subscribeWalletResolution(listener: () => void): () => void {
+  walletResolutionListeners.add(listener);
+  return () => {
+    walletResolutionListeners.delete(listener);
+  };
+}
+
+function markWalletResolved(mode: NetworkMode): void {
+  walletResolution = { mode, at: Date.now() };
+  for (const listener of walletResolutionListeners) listener();
+}
+
 let streamRetryAttempt = 0;
 let streamRetryTimer: ReturnType<typeof setTimeout> | null = null;
 /** Last moment a verified wallet snapshot landed (SSE balance event or REST read). */
@@ -938,6 +964,10 @@ export function useLiveWallet(options?: {
     enabled: effectiveEnabled,
     freshnessOf: walletFreshnessOf,
     modeIsolated: true,
+    // Remounts (panel view switches, in-app navigation) render the last good read instantly and
+    // revalidate quietly: the webhook/SSE pipeline owns freshness, so a navigation remount must
+    // never flash the empty loading state or the "Syncing balance..." indicator behind it.
+    staleWhileRevalidate: true,
   });
   const [multiChainBalances, setMultiChainBalances] = useState<MultiChainBalances>(
     () => lastMultiChainSnapshot ?? {},
@@ -979,6 +1009,16 @@ export function useLiveWallet(options?: {
     setMultiChainBalances({});
     setIsMultiChainLoading(true);
   }, [walletUserId]);
+
+  useEffect(() => {
+    // Any settled read - fresh data, cached data, or a terminal failure - ends the loading
+    // window the mode-transition overlay covers. Failed counts as settled on purpose: the error
+    // surface must take over rather than the overlay outwaiting a dead read. Keyed on the remote
+    // object rather than its status so stream pushes keep re-marking: a resolution that stamped
+    // a hair before the overlay opened (same-commit effect ordering) then never blocks dismissal.
+    if (remote.status === "loading") return;
+    markWalletResolved(readNetworkMode());
+  }, [remote]);
 
   useEffect(() => {
     if (remote.status === "ready" && remote.data.wallet && remote.data.wallet.unconfigured !== true) {

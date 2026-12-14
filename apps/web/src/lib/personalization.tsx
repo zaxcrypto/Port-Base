@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
-import { useNetworkMode } from "@/lib/network-mode-client";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { readNetworkMode, useNetworkMode } from "@/lib/network-mode-client";
 import type { NetworkMode } from "@/lib/network-mode";
 
 export type ColorPalette = "base-blue" | "purple" | "blue" | "red" | "green" | "mono" | "brown" | "cyan";
@@ -198,6 +198,19 @@ export function useForcedPalette(palette: ColorPalette | null) {
 
 const POSITION_STORAGE_KEY = "fazer-toast-position";
 
+/**
+ * Mode-scoping rule for shell-forced palettes: a force applies only under the network mode it
+ * arrived in. The extension shell stamps the force from whatever palette the sync mirror carried
+ * when the frame booted, so after a network switch it is by construction the OTHER mode's value -
+ * and pinning it across the switch is what kept the side panel hero on Base Blue until reopen.
+ */
+export function resolveModeScopedForce(
+  force: { palette: ColorPalette; mode: NetworkMode } | undefined,
+  networkMode: NetworkMode,
+): ColorPalette | undefined {
+  return force && force.mode === networkMode ? force.palette : undefined;
+}
+
 export function PersonalizationProvider({ children }: { children: React.ReactNode }) {
   const [networkMode] = useNetworkMode();
   const [palette, setPaletteState] = useState<ColorPalette>(() => {
@@ -205,7 +218,14 @@ export function PersonalizationProvider({ children }: { children: React.ReactNod
     return resolveStoredPaletteForMode(networkMode);
   });
 
-  const [forcedPalette, setForcedPalette] = useState<ColorPalette | undefined>(undefined);
+  // A forced palette is mode-scoped: the extension shell stamps it from whatever palette the sync
+  // mirror carried when the frame booted, so on a network switch it is by construction the OTHER
+  // mode's value. Pinning it across the switch is what kept the side panel hero on Base Blue until
+  // reopen. Keying the force to the mode it arrived under lets the reactive mode-scoped resolution
+  // below own the new mode immediately, while the force re-applies if the shell re-pushes or the
+  // user flips back.
+  const [forcedPaletteState, setForcedPaletteState] = useState<{ palette: ColorPalette; mode: NetworkMode } | undefined>(undefined);
+  const forcedPalette = resolveModeScopedForce(forcedPaletteState, networkMode);
   const activePalette = forcedPalette ?? palette;
 
   const [toastPosition, setToastPositionState] = useState<NotificationPosition>(() => {
@@ -274,11 +294,20 @@ export function PersonalizationProvider({ children }: { children: React.ReactNod
     }
   };
 
+  // Stable identity is load-bearing: if the setter changed every time the mode did, a forcing
+  // consumer's effect would re-fire on the switch itself and re-pin the stale palette under the
+  // new mode, defeating the mode scoping above. Reading the live mode imperatively at push time
+  // keeps the callback stable while stamping whichever mode is current when the shell actually
+  // pushes a palette.
+  const forcePalette = useCallback((next: ColorPalette | undefined) => {
+    setForcedPaletteState(next ? { palette: next, mode: readNetworkMode() } : undefined);
+  }, []);
+
   return (
     <PersonalizationContext.Provider
       value={{ palette: activePalette, setPalette, toastPosition, setToastPosition }}
     >
-      <ForcePaletteContext.Provider value={setForcedPalette}>{children}</ForcePaletteContext.Provider>
+      <ForcePaletteContext.Provider value={forcePalette}>{children}</ForcePaletteContext.Provider>
     </PersonalizationContext.Provider>
   );
 }

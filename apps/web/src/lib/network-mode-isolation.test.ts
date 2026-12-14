@@ -28,9 +28,12 @@ describe("network mode isolation", () => {
     expect(branch.slice(0, 400)).toContain('remote = { status: "loading" }');
   });
 
-  it("a failed reload only keeps prior data when it belongs to the same mode", () => {
+  it("every settle path only keeps prior data when it belongs to the same mode", () => {
+    // One guard per settle path: the stale-read drop branch, the failure branch, and the
+    // stale-while-revalidate instant-serve branch. Any new path that applies or keeps wallet
+    // data must carry the same isolation or cross-mode balances could render.
     const matches = useApiSrc.match(/s\.remote\.status === "ready" && \(!modeIsolated \|\| s\.mode === mode\)/g);
-    expect(matches?.length).toBe(2);
+    expect(matches?.length).toBe(3);
   });
 
   it("the wallet hook opts into strict mode isolation", () => {
