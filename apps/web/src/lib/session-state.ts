@@ -233,10 +233,23 @@ export const SETUP_PATH = "/setup";
  * Where to go after signing in. Only same-site paths are allowed, so a crafted link can't send people to
  * another site, and the sign-in page itself falls back to the wallet so it can't loop.
  */
+/**
+ * Validates a post-auth redirect target. Beyond the obvious protocol-relative and backslash
+ * shapes, browsers strip ASCII tab/newline characters out of URLs while parsing them, so a value
+ * like slash-tab-slash-evil.example - raw or percent-encoded - can reassemble into a
+ * protocol-relative external URL at navigation time. Every control character, whitespace and
+ * backslash, literal or percent-encoded, is therefore rejected outright, and the first path
+ * character must be a plain ASCII alphanumeric.
+ */
 export function safeNext(raw: string | null | undefined): string {
   const fallback = "/wallet";
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return fallback;
+  if (!raw) return fallback;
+  // Raw control chars (incl. tab/newline), DEL, whitespace and backslashes anywhere in the value.
+  if (/[\u0000-\u001f\u007f\s\\]/.test(raw)) return fallback;
+  // Percent-encoded forms of the same: %00-%1f, %7f and %5c (backslash).
+  if (/%(0[0-9a-f]|1[0-9a-f]|7f|5c)/i.test(raw)) return fallback;
+  if (raw !== "/" && !/^\/[A-Za-z0-9]/.test(raw)) return fallback;
   if (raw === "/sign-in" || raw.startsWith("/sign-in?") || raw.startsWith("/sign-in/")) return fallback;
-  if (raw === SETUP_PATH || raw.startsWith(`${SETUP_PATH}?`)) return fallback;
+  if (raw === SETUP_PATH || raw.startsWith(SETUP_PATH + "?")) return fallback;
   return raw;
 }

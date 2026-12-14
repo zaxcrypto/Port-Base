@@ -196,6 +196,35 @@ describe("safeNext", () => {
     expect(safeNext("/\\evil.example")).toBe("/wallet");
   });
 
+  it("rejects control characters and whitespace, raw or percent-encoded", () => {
+    // Browsers strip tab/newline out of URLs while parsing, so these reassemble into
+    // protocol-relative external navigations if they ever reach the address bar.
+    expect(safeNext("/\t/evil.example")).toBe("/wallet");
+    expect(safeNext("/%09/evil.example")).toBe("/wallet");
+    expect(safeNext("/%09%09/evil.example")).toBe("/wallet");
+    expect(safeNext("/%5C%5Cevil.example")).toBe("/wallet");
+    expect(safeNext("/%5cevil.example")).toBe("/wallet");
+    expect(safeNext("/%1f/x")).toBe("/wallet");
+    expect(safeNext("/%1F/x")).toBe("/wallet");
+    expect(safeNext("/%7f/x")).toBe("/wallet");
+    expect(safeNext("/%00/x")).toBe("/wallet");
+    expect(safeNext("/send evil.example")).toBe("/wallet");
+    expect(safeNext("/\n/evil.example")).toBe("/wallet");
+    expect(safeNext("/\u007f/x")).toBe("/wallet");
+  });
+
+  it("keeps ordinary percent-encoded values in paths and query strings", () => {
+    expect(safeNext("/send/x/alice?name=foo%20bar")).toBe("/send/x/alice?name=foo%20bar");
+    expect(safeNext("/")).toBe("/");
+  });
+
+  it("requires a plain ASCII alphanumeric as the first path character", () => {
+    expect(safeNext("/%20ok")).toBe("/wallet");
+    expect(safeNext("/-dash")).toBe("/wallet");
+    expect(safeNext("/_underscore")).toBe("/wallet");
+    expect(safeNext("/.hidden")).toBe("/wallet");
+  });
+
   it("never sends people back to sign-in, or to setting up", () => {
     expect(safeNext("/sign-in")).toBe("/wallet");
     expect(safeNext("/sign-in?next=/send")).toBe("/wallet");

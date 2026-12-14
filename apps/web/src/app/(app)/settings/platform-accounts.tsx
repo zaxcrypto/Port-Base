@@ -11,7 +11,7 @@ import { Row } from "./rows";
  * In the extension's side panel (`newTab`), OAuth trips open a new tab.
  */
 export function PlatformAccountRows({ newTab = false }: { newTab?: boolean }) {
-  return PLATFORMS.filter((p) => p !== "google" && PLATFORM_INFO[p].signIn === "oauth").map((platform) => {
+  return PLATFORMS.filter((p): p is Exclude<typeof p, "google"> => p !== "google" && PLATFORM_INFO[p].signIn === "oauth").map((platform) => {
     const disabled = isPlatformTemporarilyDisabled(platform);
     const row = (
       <Suspense

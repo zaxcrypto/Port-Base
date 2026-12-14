@@ -4,6 +4,7 @@ import { RotateCw } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "@/components/dynamic-island-toast";
+import { FloatingApprovalSheet } from "@/components/floating-approval-sheet";
 import { PlatformAvatar } from "@/components/platform-avatar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +12,7 @@ import { apiRequest } from "@/lib/api/client";
 import { linkedAccountResponse } from "@/lib/api/contract";
 import { invalidateApiCache } from "@/lib/api/use-api";
 import { errorMessage } from "@/lib/api/messages";
+import { ApprovalStopped, useApproval } from "@/lib/use-approval";
 import { useApi } from "@/lib/api/use-api";
 import { linkErrorMessage } from "@/lib/oauth-messages";
 import { linkStartPath } from "@/lib/oauth-paths";
@@ -54,12 +56,13 @@ function useLinkResult(platform: Platform) {
  * (`newTab`) it happens in a new tab, since the platform won't load inside the panel, and the row checks
  * again when the panel gets focus back.
  */
-export function OAuthAccountRow({ platform, newTab = false }: { platform: Platform; newTab?: boolean }) {
+export function OAuthAccountRow({ platform, newTab = false }: { platform: Exclude<Platform, "google">; newTab?: boolean }) {
   const { name, handleWord } = PLATFORM_INFO[platform];
   const { remote, reload, set } = useApi(`/api/accounts/${platform}`, linkedAccountResponse, { ttlMs: Infinity });
   const [confirming, setConfirming] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
   const linkResult = useLinkResult(platform);
+  const approver = useApproval();
 
   useEffect(() => {
     if (!newTab) return;
@@ -67,20 +70,32 @@ export function OAuthAccountRow({ platform, newTab = false }: { platform: Platfo
     return () => window.removeEventListener("focus", reload);
   }, [newTab, reload]);
 
-  async function unlink() {
+  // Unlinking cuts the identity payments route through, so it is approval-gated exactly like the
+  // privacy toggles: a passkey assertion or the Payment PIN, bound to this exact platform.
+  function unlink() {
     setUnlinking(true);
-    try {
-      const next = await apiRequest(`/api/accounts/${platform}`, linkedAccountResponse, { method: "DELETE" });
-      // The batched accounts read shares this key prefix, so invalidate first, then re-seed.
-      invalidateApiCache("/api/accounts");
-      set(next);
-      setConfirming(false);
-      toast.success(`${name} unlinked.`);
-    } catch (error) {
-      toast.error(errorMessage(error, `Couldn't unlink ${name}. Try again.`));
-    } finally {
-      setUnlinking(false);
-    }
+    void approver
+      .run({ type: "account_unlink", platform }, async (approval) => {
+        return await apiRequest(`/api/accounts/${platform}`, linkedAccountResponse, {
+          method: "DELETE",
+          body: JSON.stringify(approval ?? {}),
+        });
+      })
+      .then((next) => {
+        // The batched accounts read shares this key prefix, so invalidate first, then re-seed.
+        invalidateApiCache("/api/accounts");
+        set(next);
+        setConfirming(false);
+        toast.success(`${name} unlinked.`);
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof ApprovalStopped)) {
+          toast.error(errorMessage(error, `Couldn't unlink ${name}. Try again.`));
+        }
+      })
+      .finally(() => {
+        setUnlinking(false);
+      });
   }
 
   const account = remote.status === "ready" ? remote.data.account : null;
@@ -129,6 +144,7 @@ export function OAuthAccountRow({ platform, newTab = false }: { platform: Platfo
   }
 
   return (
+    <>
     <Row plainIcon icon={<PlatformAvatar platform={platform} size={32} />} label={label} hint={hint} end={end}>
       {linkResult.error ? (
         <div role="alert" className="mt-3 flex items-start gap-2.5 text-sm text-destructive sm:ml-13">
@@ -155,5 +171,7 @@ export function OAuthAccountRow({ platform, newTab = false }: { platform: Platfo
         </div>
       ) : null}
     </Row>
+    <FloatingApprovalSheet approver={approver} />
+    </>
   );
 }

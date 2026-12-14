@@ -427,6 +427,8 @@ export const stepUpRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("wallet_privacy"), walletPublic: z.boolean() }),
   /** Turning on Two-Step Verification (or re-binding its Telegram account): irreversible-by-design for the victim, so the approval is exact-action-bound. */
   z.object({ type: z.literal("two_step_setup") }),
+  /** Unlinking a social account: bound to the exact platform, so a hijacked session alone cannot cut the identity payments route through. */
+  z.object({ type: z.literal("account_unlink"), platform: z.enum(["x", "farcaster", "github", "discord", "telegram"]) }),
 ]);
 export type StepUpRequest = z.input<typeof stepUpRequest>;
 

@@ -67,7 +67,10 @@ export async function verifyApproval(
   // synchronized-secret factor bootstrap stronger credentials - passkey changes and 2FA/2SV setup.
   const isTier2Outbound = p.action.type === "payment" || p.action.type === "transfer";
   const isSecurityPosture =
-    p.action.type === "passkeys" || p.action.type === "two_factor_setup" || p.action.type === "two_step_setup";
+    p.action.type === "passkeys" ||
+    p.action.type === "two_factor_setup" ||
+    p.action.type === "two_step_setup" ||
+    p.action.type === "account_unlink";
   if (
     p.approval.verifiedMfaMethod &&
     !p.passkeyOnly &&
