@@ -8,6 +8,7 @@ import {
   rpcUrlFor,
   type CctpChainId,
 } from "@/lib/cctp";
+import { sanitizeEnsAvatarRecord } from "@/lib/ssrf-guard";
 import { isValidSolanaAddress, readSolanaBalances } from "@/lib/solana-cctp";
 import { networkModeFromRequest } from "@/lib/network-mode";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
@@ -126,9 +127,11 @@ export async function GET(request: Request) {
   if (rawInput.toLowerCase().endsWith(".eth")) {
     try {
       const normalized = normalize(rawInput);
-      const [addr, avatar] = await Promise.all([
+      const [addr, avatarRecord] = await Promise.all([
         mainnetClient.getEnsAddress({ name: normalized }),
-        mainnetClient.getEnsAvatar({ name: normalized }).catch(() => null),
+        // Raw text record only: viem's getEnsAvatar follows NFT-type records' tokenURI server-side,
+        // which is a blind SSRF into whatever URL the name owner chooses.
+        mainnetClient.getEnsText({ name: normalized, key: "avatar" }).catch(() => null),
       ]);
       if (!addr || addr.toLowerCase() === zeroAddress) {
         return NextResponse.json({
@@ -139,7 +142,7 @@ export async function GET(request: Request) {
       }
       resolvedAddress = addr;
       ensName = normalized;
-      ensAvatar = avatar;
+      ensAvatar = sanitizeEnsAvatarRecord(avatarRecord);
     } catch {
       return NextResponse.json({
         isValid: false,
@@ -199,8 +202,8 @@ export async function GET(request: Request) {
               address: resolvedAddress as `0x${string}`,
             });
             if (!name) return { ensName: null, ensAvatar: null };
-            const avatar = await mainnetClient.getEnsAvatar({ name }).catch(() => null);
-            return { ensName: name, ensAvatar: avatar };
+            const avatarRecord = await mainnetClient.getEnsText({ name, key: "avatar" }).catch(() => null);
+            return { ensName: name, ensAvatar: sanitizeEnsAvatarRecord(avatarRecord) };
           } catch {
             return { ensName: null, ensAvatar: null };
           }

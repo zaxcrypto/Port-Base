@@ -5,6 +5,7 @@ import type { Database } from "@/db/client";
 import { pushSubscriptions } from "@/db/schema";
 import { pushEnv } from "./env";
 import { log } from "./log";
+import { isAllowedPushEndpoint } from "./ssrf-guard";
 
 export interface PushNotificationPayload {
   kind: "notification" | "call" | "call-ended";
@@ -136,8 +137,16 @@ export async function sendPushToUser(
   const normalizedTopic = normalizePushTopic(opts.topic);
   let sent = 0;
   let pruned = 0;
+  // Defense in depth for rows written before subscribe-time validation: a non-vendor endpoint is
+  // pruned rather than POSTed to, since pushing to it is a blind SSRF.
+  for (const s of subscriptions.filter((s) => !isAllowedPushEndpoint(s.endpoint))) {
+    await pruneEndpoint(database, s.endpoint).catch(() => undefined);
+    pruned += 1;
+  }
+  const deliverable = subscriptions.filter((s) => isAllowedPushEndpoint(s.endpoint));
+  if (deliverable.length === 0) return { sent: 0, pruned };
   await Promise.all(
-    subscriptions.map(async (subscription) => {
+    deliverable.map(async (subscription) => {
       try {
         await sendNotification(
           {
