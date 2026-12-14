@@ -1,8 +1,8 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { chatBlocks, users } from "@/db/schema";
+import { chatBlocks, profiles, users } from "@/db/schema";
 import { publishChatEvent } from "@/lib/chat-events";
 import { hydrateChatPeers } from "@/lib/chat-server";
 import { apiError, badRequest, guarded } from "@/lib/http";
@@ -26,16 +26,36 @@ export async function GET() {
       .from(chatBlocks)
       .where(eq(chatBlocks.blockerId, user.id));
 
-    const peerMap = await hydrateChatPeers(
-      database,
-      rows.map((r) => r.blockedId),
-      false,
-    );
+    const [peerMap, privacyRows] = await Promise.all([
+      hydrateChatPeers(
+        database,
+        rows.map((r) => r.blockedId),
+        false,
+      ),
+      rows.length > 0
+        ? database
+            .select({ userId: profiles.userId, isPrivate: profiles.isPrivate })
+            .from(profiles)
+            .where(inArray(profiles.userId, rows.map((r) => r.blockedId)))
+        : Promise.resolve([]),
+    ]);
+    const privacyByUser = new Map(privacyRows.map((r) => [r.userId, r.isPrivate]));
 
     const blocked = rows
       .map((r) => {
         const p = peerMap.get(r.blockedId);
         if (!p) return null;
+        // Private accounts expose only the minimum needed to recognize and unblock the entry:
+        // their display name, avatar and bio stay hidden even from the user who blocked them.
+        if (privacyByUser.get(r.blockedId) === true) {
+          return {
+            id: p.userId,
+            name: null,
+            handle: p.handle,
+            avatar: null,
+            blockedAt: r.createdAt.toISOString(),
+          };
+        }
         return {
           id: p.userId,
           name: p.name,

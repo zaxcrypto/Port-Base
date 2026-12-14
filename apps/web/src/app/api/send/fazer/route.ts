@@ -27,6 +27,7 @@ import {
   spendFailureResponse,
 } from "@/lib/outbound-spend";
 import {
+  canExposeWalletAddress,
   getOwnProfile,
   getPublicProfileByUsername,
   resolveUserChainWallet,
@@ -136,6 +137,9 @@ export async function POST(request: Request) {
     }
 
     const recipient = await getPublicProfileByUsername(db(), recipientUsername);
+    // A recipient's wallet address only leaves this API when they publish it: private profiles and
+    // private wallets strip it from every response, including idempotent replays.
+    const recipientAddressVisible = canExposeWalletAddress(recipient);
     if (!recipient) {
       return apiError(404, "NOT_FOUND", "No Fazer user found with that ID");
     }
@@ -172,7 +176,7 @@ export async function POST(request: Request) {
           explorerUrl: explorerTxUrl(chain, existing.txHash, networkMode),
           chain,
           recipientUsername: existing.recipientUsername,
-          recipientAddress: existing.recipientAddress,
+          ...(recipientAddressVisible ? { recipientAddress: existing.recipientAddress } : {}),
           amount,
           feeMode: existing.feeMode,
           platformFeeBps: Number(fazerSendFeeBps(networkMode, chain)),
@@ -471,7 +475,7 @@ export async function POST(request: Request) {
       explorerUrl: explorerTxUrl(chain, txHash, networkMode),
       chain,
       recipientUsername: recipient.username,
-      recipientAddress: destWallet.address,
+      ...(recipientAddressVisible ? { recipientAddress: destWallet.address } : {}),
       amount,
       feeMode: quote.feeMode,
       walletDebitUsdc: quote.walletDebitUsdc,

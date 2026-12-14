@@ -17,7 +17,7 @@ import type { NetworkMode } from "@/lib/network-mode";
 import { notifySafe } from "@/lib/notifications";
 import { authorizeAndReserveSpend, releaseReservedSpend, spendFailureResponse } from "@/lib/outbound-spend";
 import { parseAssetUnits } from "@/lib/parse-asset-units";
-import { getOwnProfile, getPublicProfileByUsername, resolveUserChainWallet } from "@/lib/profiles";
+import { canExposeWalletAddress, getOwnProfile, getPublicProfileByUsername, resolveUserChainWallet } from "@/lib/profiles";
 import { stepUpRp } from "@/lib/step-up";
 import { envelopeUnitPriceUsd, PriceUnavailableError } from "@/lib/spend-pricing";
 import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
@@ -59,6 +59,11 @@ function sponsoredReceipt(
   });
 }
 
+
+function recipientAddressFields(recipient: { isPrivate: boolean; walletPublic: boolean } | null, destAddress: string) {
+  return canExposeWalletAddress(recipient) ? { recipientAddress: destAddress } : {};
+}
+
 /**
  * Live Base Mainnet send of native ETH or a whitelisted Coinbase B20 tokenized stock, from the
  * sender's CDP Smart Account. The caller has already verified the mandatory step-up; this applies
@@ -93,12 +98,17 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
   if (amountUnits <= 0n) return apiError(400, "BAD_REQUEST", "Amount must be greater than zero");
 
   let destAddress: Address;
-  let recipient: { userId: string; username: string } | null = null;
+  let recipient: { userId: string; username: string; isPrivate: boolean; walletPublic: boolean } | null = null;
   if (params.target.kind === "fazer") {
     const profile = await getPublicProfileByUsername(db(), params.target.recipientUsername);
     if (!profile) return apiError(404, "NOT_FOUND", "No Fazer user found with that ID");
     if (profile.userId === params.userId) return apiError(400, "BAD_REQUEST", "Cannot send to your own Fazer ID");
-    recipient = { userId: profile.userId, username: profile.username };
+    recipient = {
+      userId: profile.userId,
+      username: profile.username,
+      isPrivate: profile.isPrivate,
+      walletPublic: profile.walletPublic ?? false,
+    };
     destAddress = (await resolveUserChainWallet(db(), profile.userId, "base", params.networkMode)).address as Address;
   } else {
     if (!isAddress(params.target.to) || params.target.to.toLowerCase() === zeroAddress) {
@@ -207,7 +217,7 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
   const buildReceipt = (hash: string) =>
     sponsoredReceipt(
       recipient
-        ? { txHash: hash, explorerUrl: `https://basescan.org/tx/${hash}`, chain: "base", recipientUsername: recipient.username, recipientAddress: destAddress, token: symbol }
+        ? { txHash: hash, explorerUrl: `https://basescan.org/tx/${hash}`, chain: "base", recipientUsername: recipient.username, ...recipientAddressFields(recipient, destAddress), token: symbol }
         : { txHash: hash, explorerUrl: `https://basescan.org/tx/${hash}`, chain: "base", to: destAddress, token: symbol },
       params.amountInput,
       {
@@ -436,7 +446,7 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
   const explorerUrl = `https://basescan.org/tx/${txHash}`;
   return sponsoredReceipt(
     recipient
-      ? { txHash, explorerUrl, chain: "base", recipientUsername: recipient.username, recipientAddress: destAddress, token: symbol }
+      ? { txHash, explorerUrl, chain: "base", recipientUsername: recipient.username, ...recipientAddressFields(recipient, destAddress), token: symbol }
       : { txHash, explorerUrl, chain: "base", to: destAddress, token: symbol },
     params.amountInput,
     {
