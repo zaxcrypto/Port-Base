@@ -63,7 +63,8 @@ export type StepUpAction =
   | { type: "two_step_setup" }
   | { type: "two_factor_setup" }
   | { type: "profile_privacy"; isPrivate: boolean }
-  | { type: "wallet_privacy"; walletPublic: boolean };
+  | { type: "wallet_privacy"; walletPublic: boolean }
+  | { type: "account_unlink"; platform: Platform };
 
 
 /**
@@ -136,6 +137,8 @@ export function stepUpActionFromRequest(body: z.infer<typeof stepUpRequest>, mod
       return { type: "profile_privacy", isPrivate: body.isPrivate };
     case "wallet_privacy":
       return { type: "wallet_privacy", walletPublic: body.walletPublic };
+    case "account_unlink":
+      return { type: "account_unlink", platform: body.platform };
   }
 }
 
@@ -189,6 +192,8 @@ function canonical(action: StepUpAction): string {
       return `profile-privacy|${action.isPrivate ? "private" : "public"}`;
     case "wallet_privacy":
       return `wallet-privacy|${action.walletPublic ? "public" : "private"}`;
+    case "account_unlink":
+      return `account-unlink|${action.platform}`;
   }
 }
 
