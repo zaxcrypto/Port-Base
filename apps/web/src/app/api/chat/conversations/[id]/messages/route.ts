@@ -25,6 +25,7 @@ import { callInfo } from "@/lib/chat-calls";
 import { txUrl } from "@/lib/explorer";
 import { displayAssetAmount } from "@/lib/payments";
 import { apiError, badRequest, guarded } from "@/lib/http";
+import { networkModeFromRequest } from "@/lib/network-mode";
 import { notifySafe } from "@/lib/notifications";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
@@ -161,6 +162,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
               txHash: fazerTransfers.txHash,
               tokenSymbol: fazerTransfers.tokenSymbol,
               tokenDecimals: fazerTransfers.tokenDecimals,
+              senderUserId: fazerTransfers.senderUserId,
+              recipientUserId: fazerTransfers.recipientUserId,
             })
             .from(fazerTransfers)
             .where(inArray(fazerTransfers.id, transferIds))
@@ -176,7 +179,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 
     return Response.json({
       messages: chronological.map((m) => {
-        const tr = m.paymentTransferId ? transferMap.get(m.paymentTransferId) : undefined;
+        const rawTr = m.paymentTransferId ? transferMap.get(m.paymentTransferId) : undefined;
+        // A payment card renders only when the transfer is the message sender paying exactly the
+        // other participant of this 1:1 conversation - anything else is a spoofed reference.
+        const otherParty = partRows.find((r) => r.userId !== m.senderId)?.userId ?? null;
+        const tr = rawTr && rawTr.senderUserId === m.senderId && rawTr.recipientUserId === otherParty ? rawTr : undefined;
         const verifiedTx = tr?.txHash && /^0x[0-9a-fA-F]{64}$/.test(tr.txHash) ? tr.txHash : "";
         return {
           id: m.id,
@@ -254,7 +261,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       return apiError(403, "UNAUTHORIZED", "You cannot send messages to this user");
     }
 
-    // Verify optional paymentTransferId belongs to caller -> peer
+    // A payment card is a claim that money moved inside THIS conversation: the transfer must be
+    // from the sender to exactly this peer, in this network mode - anything less lets a dust
+    // transfer to anyone pose as a payment to the person reading the card.
     let paymentPayload: {
       amount: string;
       token: "USDC" | "EURC";
@@ -263,10 +272,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       txRef: string;
     } | null = null;
     if (parsed.data.paymentTransferId) {
+      const networkMode = networkModeFromRequest(request);
       const [tr] = await database
         .select()
         .from(fazerTransfers)
-        .where(and(eq(fazerTransfers.id, parsed.data.paymentTransferId), eq(fazerTransfers.senderUserId, user.id)))
+        .where(
+          and(
+            eq(fazerTransfers.id, parsed.data.paymentTransferId),
+            eq(fazerTransfers.senderUserId, user.id),
+            eq(fazerTransfers.recipientUserId, peerId),
+            eq(fazerTransfers.networkMode, networkMode),
+          ),
+        )
         .limit(1);
       if (!tr) return apiError(400, "BAD_REQUEST", "Invalid payment transfer reference");
       paymentPayload = {

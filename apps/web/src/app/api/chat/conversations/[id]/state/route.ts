@@ -2,9 +2,9 @@ import { and, eq, isNull, ne } from "drizzle-orm";
 import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { chatConversations, chatMessages, chatParticipants, CHAT_AUTO_DELETE_OPTIONS } from "@/db/schema";
+import { chatConversations, chatMessages, chatParticipants, chatSettings, CHAT_AUTO_DELETE_OPTIONS } from "@/db/schema";
 import { publishChatEvent } from "@/lib/chat-events";
-import { AUTO_DELETE_SECONDS, getConversationParticipants, getOrDefaultChatSettings } from "@/lib/chat-server";
+import { AUTO_DELETE_SECONDS, getConversationParticipants, getOrDefaultChatSettings, verifyLockPin } from "@/lib/chat-server";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
@@ -17,6 +17,8 @@ const stateSchema = z.object({
   isMuted: z.boolean().optional(),
   isArchived: z.boolean().optional(),
   isLocked: z.boolean().optional(),
+  /** Required inline when unlocking a conversation or deleting a locked one: the Chat Lock PIN. */
+  lockPin: z.string().regex(/^\d{4,8}$/).optional(),
   autoDeleteTime: z.enum(CHAT_AUTO_DELETE_OPTIONS).optional(),
 });
 
@@ -45,13 +47,35 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
     const database = db();
     const partRows = await getConversationParticipants(database, conversationId);
-    if (!partRows.some((r) => r.userId === user.id)) {
+    const selfRow = partRows.find((r) => r.userId === user.id);
+    if (!selfRow) {
       return apiError(403, "UNAUTHORIZED", "Not a participant");
+    }
+    const data = parsed.data;
+
+    // Unlocking a conversation - or deleting a locked one, which would otherwise be the same thing
+    // with extra steps - proves the Chat Lock PIN server-side. Without this gate the folder lock is
+    // a client-side suggestion any session holder can flip off with one request.
+    const needsLockPin =
+      (data.isLocked === false && selfRow.isLocked) || (data.action === "delete" && selfRow.isLocked);
+    if (needsLockPin) {
+      const pinLimited = await limitRequest(`chat-lock-pin:${user.id}`, 5, 15 * 60_000);
+      if (pinLimited) return pinLimited;
+      const [settingsRow] = await database
+        .select({ chatLockPinHash: chatSettings.chatLockPinHash })
+        .from(chatSettings)
+        .where(eq(chatSettings.userId, user.id))
+        .limit(1);
+      // No PIN hash means the account never armed Chat Lock, so there is nothing to verify against.
+      if (settingsRow?.chatLockPinHash) {
+        if (!data.lockPin || !verifyLockPin(data.lockPin, settingsRow.chatLockPinHash)) {
+          return apiError(403, "PASSWORD_INVALID", "Incorrect Chat Lock PIN");
+        }
+      }
     }
 
     const peerId = partRows.find((r) => r.userId !== user.id)?.userId ?? null;
     const now = new Date();
-    const data = parsed.data;
 
     if (data.action === "clear") {
       await database
