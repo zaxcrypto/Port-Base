@@ -74,6 +74,11 @@ describe("extension surface split: compact popup/float vs full side panel", () =
     expect(home).not.toContain("text-[34px]");
     // The balance aggregates every chain.
     expect(home).toContain("totalPortfolio");
+    // The compact hero must never drop the tokenized-stock portfolio or the gas ETH position:
+    // it shares portfolioHeroTotal with the full wallet overview so the totals cannot drift.
+    expect(home).toContain("useTokenizedStocks");
+    expect(home).toContain("ethUsdValue");
+    expect(home).toContain("portfolioHeroTotal");
     expect(home).toContain('prefix="$"');
     // No compact-mode clutter: no promo banner, no bottom nav, no floating gear.
     expect(home).not.toContain("WalletPromoBanner");

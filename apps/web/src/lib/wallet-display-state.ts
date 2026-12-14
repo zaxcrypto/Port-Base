@@ -68,6 +68,21 @@ export function resolveWalletLiveTotal(input: {
   return (walletBalance ?? 0) + multiChainTotal;
 }
 
+/**
+ * The hero portfolio total every surface must agree on: stablecoin rows (primary-chain wallet
+ * USDC plus the other chains' USDC) form the base, and on mainnet the tokenized-stock portfolio
+ * and the gas ETH position ride on top. Testnet stays pure USDC. Shared between the full wallet
+ * overview and the compact extension hero so the two can never drift apart again.
+ */
+export function portfolioHeroTotal(input: {
+  stablecoinTotal: number;
+  tokenizedStockTotal: number;
+  ethUsdValue: number;
+  mainnet: boolean;
+}): number {
+  return input.stablecoinTotal + (input.mainnet ? input.tokenizedStockTotal + input.ethUsdValue : 0);
+}
+
 export type ChainBalanceDisplay = { kind: "loading" } | { kind: "value"; usdc: number };
 
 function finiteNumericCandidate(value: number | string | null | undefined): number | null {

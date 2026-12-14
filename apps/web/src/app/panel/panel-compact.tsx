@@ -19,7 +19,8 @@ import { useSelfProfileData } from "@/features/profile/use-self-profile";
 import { errorMessage } from "@/lib/api/messages";
 import { openWalletInSidePanel, useInExtensionFrame } from "@/lib/use-floating-button";
 import { useLiveWallet } from "@/lib/use-live-wallet";
-import { resolveChainBalanceDisplay } from "@/lib/wallet-display-state";
+import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
+import { portfolioHeroTotal, resolveChainBalanceDisplay } from "@/lib/wallet-display-state";
 import { cn } from "@/lib/utils";
 
 /** Round quick action inside the compact hero, matching the mobile wallet's QuickAction circle. */
@@ -91,7 +92,18 @@ export function PanelCompactHome({
     (sum, [chainId, entry]) => (chainId === primaryChain ? sum : sum + (entry?.usdc ?? 0)),
     0,
   );
-  const totalPortfolio = arcBalance + otherChains;
+  // Same hero total as the full wallet overview: mainnet adds the Base tokenized-stock
+  // portfolio and the gas ETH position on top of stablecoin rows. The hook hydrates from the
+  // persisted per-user snapshot synchronously and shares the TokenChainList fetch through the
+  // dedupe cache, so this never flashes low and never costs an extra request.
+  const { totalUsdValue: tokenizedStockTotal } = useTokenizedStocks(networkMode === "mainnet");
+  const ethUsdValue = networkMode === "mainnet" ? (wallet?.ethUsdValue ?? 0) : 0;
+  const totalPortfolio = portfolioHeroTotal({
+    stablecoinTotal: arcBalance + otherChains,
+    tokenizedStockTotal,
+    ethUsdValue,
+    mainnet: networkMode === "mainnet",
+  });
   const arcDisplay = resolveChainBalanceDisplay({
     remoteStatus: remote.status,
     walletBalance: wallet ? arcBalance : null,

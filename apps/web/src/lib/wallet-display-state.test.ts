@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isTransientWalletFailure,
+  portfolioHeroTotal,
   resolveChainBalanceDisplay,
   resolveWalletDisplay,
   resolveWalletLiveTotal,
@@ -194,5 +195,27 @@ describe("isTransientWalletFailure", () => {
     for (const status of [400, 401, 403, 404, 409, 423]) {
       expect(isTransientWalletFailure(status)).toBe(false);
     }
+  });
+});
+
+describe("portfolioHeroTotal", () => {
+  it("adds tokenized stocks and ETH on top of stablecoin rows on mainnet", () => {
+    // The regression this pins: the compact extension hero showed $8.66 (USDC only) for a
+    // wallet whose correct total was $17.93 because stocks and ETH were never added.
+    expect(
+      portfolioHeroTotal({ stablecoinTotal: 8.66, tokenizedStockTotal: 9.1, ethUsdValue: 0.17, mainnet: true }),
+    ).toBeCloseTo(17.93, 2);
+  });
+
+  it("testnet stays pure USDC even when stock and ETH values are nonzero", () => {
+    expect(
+      portfolioHeroTotal({ stablecoinTotal: 42, tokenizedStockTotal: 9.1, ethUsdValue: 0.17, mainnet: false }),
+    ).toBe(42);
+  });
+
+  it("zero stock and ETH positions leave the mainnet stablecoin total untouched", () => {
+    expect(
+      portfolioHeroTotal({ stablecoinTotal: 8.66, tokenizedStockTotal: 0, ethUsdValue: 0, mainnet: true }),
+    ).toBe(8.66);
   });
 });
