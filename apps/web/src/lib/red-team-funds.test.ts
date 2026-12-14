@@ -309,6 +309,7 @@ function recipientKeyForTest(platform: "x", accountId: string, salt: Hex): Hex {
 function fakeClaimDb(row: unknown) {
   let selectCount = 0;
   const tx = {
+    execute: async () => [],
     select: () => ({
       from: () => ({
         where: () => {

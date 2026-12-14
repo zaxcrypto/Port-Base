@@ -38,4 +38,31 @@ describe("Verification intent security and latency invariants", () => {
     expect(src).toContain('{verifying ? "Verifying..." : "Verify with Passkey"}');
     expect(src).toMatch(/setTimeout\(\(\) => void check\(\), 900\)/);
   });
+
+  it("locks verification but offers a top-level escape when the browser cannot report occlusion", () => {
+    const observer = readWeb("src/lib/use-in-plain-view.ts");
+    // Unsupported is detected from the entry itself, never inferred from ratios or timers.
+    expect(observer).toContain('typeof entry?.isVisible === "boolean"');
+    expect(observer).toContain("unsupported: true");
+    // Fail-closed holds: unsupported never flips plain true.
+    expect(observer).not.toMatch(/plain:\s*true,\s*covered:\s*false,\s*unsupported:\s*true/);
+
+    const view = readWeb("src/app/verify/[intentId]/verify-intent-view.tsx");
+    expect(view).toContain("unsupported");
+    expect(view).toContain("Continue on Fazer");
+    expect(view).toContain('target="_blank"');
+    expect(view).toContain('rel="noopener"');
+    expect(view).toContain("/verify/${encodeURIComponent(intentId)}");
+  });
+
+  it("serializes an account's claims on a transaction-scoped advisory lock before counting the daily cap", () => {
+    const src = readWeb("src/lib/claims.ts");
+    const lockIdx = src.indexOf("pg_advisory_xact_lock");
+    const countIdx = src.indexOf("recent >= policy.maxClaimsPerDay");
+    expect(lockIdx).toBeGreaterThan(-1);
+    expect(countIdx).toBeGreaterThan(-1);
+    expect(lockIdx).toBeLessThan(countIdx);
+    expect(src).toContain("claim-cap:");
+    expect(src).toContain("hashtext");
+  });
 });

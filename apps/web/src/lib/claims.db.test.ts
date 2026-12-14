@@ -266,6 +266,33 @@ describeDb("claims", () => {
     expect((await requestClaim(t.db, tomorrow, { platform: "x", accountId: "1515", paymentId: c.id, to: DEST })).ok).toBe(true);
   });
 
+  it("holds the daily cap when parallel claims race for different payments of one account", async () => {
+    const policy = { minAccountAgeDays: 0, maxClaimsPerDay: 1 };
+    const rows = await Promise.all([escrowed("1616"), escrowed("1616"), escrowed("1616"), escrowed("1616")]);
+    const results = await Promise.all(
+      rows.map((row) => requestClaim(t.db, deps({ policy }), { platform: "x", accountId: "1616", paymentId: row.id, to: DEST })),
+    );
+    // The per-account advisory lock serializes the count check, so exactly one claim signs and
+    // the rest read the burst's own first signature in their window count.
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok && r.reason === "too_many_claims")).toHaveLength(3);
+  });
+
+  it("does not serialize one platform account against a different account or platform", async () => {
+    const policy = { minAccountAgeDays: 0, maxClaimsPerDay: 1 };
+    const [x1, x2, fc] = await Promise.all([
+      escrowed("1717"),
+      escrowed("1818"),
+      escrowed("1717", { recipientPlatform: "farcaster" }),
+    ]);
+    const results = await Promise.all([
+      requestClaim(t.db, deps({ policy }), { platform: "x", accountId: "1717", paymentId: x1.id, to: DEST }),
+      requestClaim(t.db, deps({ policy }), { platform: "x", accountId: "1818", paymentId: x2.id, to: DEST }),
+      requestClaim(t.db, deps({ policy }), { platform: "farcaster", accountId: "1717", paymentId: fc.id, to: DEST }),
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
   it("signs a claim for the escrow its deposit is in, so deposits made before a redeploy stay claimable", async () => {
     const NEW = "0x00000000000000000000000000000000000e5c21" as Address;
     // Recorded before payments kept their escrow: it lives in the previous one.

@@ -83,7 +83,7 @@ export function VerifyIntentView({
   const [controlsEl, setControlsEl] = useState<HTMLDivElement | null>(null);
   const [networkMode] = useNetworkMode();
   const onAnotherSite = useOnAnotherSite();
-  const { plain, covered } = useInPlainView(controlsEl, onAnotherSite);
+  const { plain, covered, unsupported } = useInPlainView(controlsEl, onAnotherSite);
   const blockedByOcclusion = onAnotherSite && !plain;
   const emitted = useRef(false);
   const cancelledRef = useRef(false);
@@ -427,6 +427,19 @@ export function VerifyIntentView({
                 )}
               </div>
               {covered ? <p role="status" className="mt-2 rounded-2xl border border-border bg-muted/60 px-3.5 py-2 text-center text-[12px] text-foreground">Something is covering the verification window.</p> : null}
+              {unsupported ? (
+                <div role="status" className="mt-2 space-y-2.5 rounded-2xl border border-border bg-muted/60 px-3.5 py-3 text-center">
+                  <p className="text-[12px] text-foreground">This browser can&apos;t prove the verification window is uncovered, so it stays locked here.</p>
+                  <a
+                    href={`/verify/${encodeURIComponent(intentId)}`}
+                    target="_blank"
+                    rel="noopener"
+                    className="inline-flex h-10 w-full items-center justify-center rounded-full bg-theme-btn text-white text-[13px] font-semibold transition-all hover:brightness-110 active:scale-[0.98]"
+                  >
+                    Continue on Fazer
+                  </a>
+                </div>
+              ) : null}
               {error && mode !== "pin" ? <p role="alert" className="mt-2 text-center text-[13px] font-medium text-destructive">{error}</p> : null}
             </div>
             <button type="button" disabled={cancelling} onClick={() => cancel()} className={embedded ? "mt-3 w-full shrink-0 py-1.5 text-center text-[14px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer" : "w-full shrink-0 py-1.5 text-center text-[14px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"}>Cancel</button>

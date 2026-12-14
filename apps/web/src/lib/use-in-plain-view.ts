@@ -12,30 +12,45 @@ type VisibilityInit = IntersectionObserverInit & { trackVisibility: boolean; del
 type VisibilityEntry = IntersectionObserverEntry & { isVisible?: boolean };
 const VISIBILITY: VisibilityInit = { threshold: [0, 0.99, 1], trackVisibility: true, delay: 100 };
 
-type PlainViewState = { plain: boolean; covered: boolean };
+type PlainViewState = { plain: boolean; covered: boolean; unsupported: boolean };
 
+/**
+ * `unsupported` is true when the browser cannot report occlusion at all: entries never carry
+ * IntersectionObserver v2's `isVisible` (Firefox, Safari, WKWebView). That is not the same as
+ * being covered - nothing may be over the element, the browser just cannot prove it - so the
+ * state stays fail-closed (`plain` never grants) while letting the interface explain what is
+ * actually wrong and offer a top-level escape instead of a permanent dead end.
+ */
 export function observePlainView(element: Element, update: (state: PlainViewState) => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let observer: IntersectionObserver | undefined;
-  let lastVisible: boolean | null = null;
+  let lastKey: "visible" | "hidden" | "unsupported" | null = null;
   let active = true;
-  const report = (visible: boolean) => {
-    if (!active || visible === lastVisible) return;
-    lastVisible = visible;
+  const report = (visible: boolean, v2: boolean) => {
+    if (!active) return;
+    const key = !v2 ? "unsupported" : visible ? "visible" : "hidden";
+    if (key === lastKey) return;
+    lastKey = key;
     clearTimeout(timer);
-    update({ plain: false, covered: false });
+    if (!v2) {
+      update({ plain: false, covered: false, unsupported: true });
+      return;
+    }
+    update({ plain: false, covered: false, unsupported: false });
     timer = setTimeout(() => {
-      if (active) update({ plain: visible, covered: !visible });
+      if (active) update({ plain: visible, covered: !visible, unsupported: false });
     }, visible ? SETTLED_MS : COVERED_MS);
   };
   try {
     observer = new IntersectionObserver((entries) => {
       const entry = entries[entries.length - 1] as VisibilityEntry | undefined;
-      report(entry?.isVisible === true && entry.intersectionRatio >= 0.99);
+      // With trackVisibility a v2 browser always answers isVisible; its absence in the entry
+      // means the browser does not implement it, no matter how the ratios look.
+      report(entry?.isVisible === true && entry.intersectionRatio >= 0.99, typeof entry?.isVisible === "boolean");
     }, VISIBILITY);
     observer.observe(element);
   } catch {
-    timer = setTimeout(() => { if (active) update({ plain: false, covered: true }); }, COVERED_MS);
+    report(false, false);
   }
   return () => { active = false; observer?.disconnect(); clearTimeout(timer); };
 }
@@ -45,17 +60,20 @@ export function observePlainView(element: Element, update: (state: PlainViewStat
  * screen, nothing drawn over it, at full opacity, and not stretched or filtered, for half a second now. A
  * page that frames Fazer can't fake that, so the wallet drawn on another site's page only moves money while
  * it holds. `covered` turns true once it has been out of plain view for a while. Without `enabled` it is
- * always plain. A browser that can't tell counts as covered.
+ * always plain. A browser that can't tell counts as unsupported: still never plain, but honestly
+ * distinct from covered so the interface can say what is actually wrong.
  */
-export function useInPlainView(element: Element | null, enabled: boolean): { plain: boolean; covered: boolean } {
+export function useInPlainView(element: Element | null, enabled: boolean): { plain: boolean; covered: boolean; unsupported: boolean } {
   const [plainFor, setPlainFor] = useState<Element | null>(null);
   const [coveredFor, setCoveredFor] = useState<Element | null>(null);
+  const [unsupportedFor, setUnsupportedFor] = useState<Element | null>(null);
 
   const [previous, setPrevious] = useState({ element, enabled });
   if (previous.element !== element || previous.enabled !== enabled) {
     setPrevious({ element, enabled });
     setPlainFor(null);
     setCoveredFor(null);
+    setUnsupportedFor(null);
   }
 
   useEffect(() => {
@@ -63,9 +81,14 @@ export function useInPlainView(element: Element | null, enabled: boolean): { pla
     return observePlainView(element, (state) => {
       setPlainFor(state.plain ? element : null);
       setCoveredFor(state.covered ? element : null);
+      setUnsupportedFor(state.unsupported ? element : null);
     });
   }, [element, enabled]);
 
-  if (!enabled) return { plain: true, covered: false };
-  return { plain: element !== null && plainFor === element, covered: element !== null && coveredFor === element };
+  if (!enabled) return { plain: true, covered: false, unsupported: false };
+  return {
+    plain: element !== null && plainFor === element,
+    covered: element !== null && coveredFor === element,
+    unsupported: element !== null && unsupportedFor === element,
+  };
 }
