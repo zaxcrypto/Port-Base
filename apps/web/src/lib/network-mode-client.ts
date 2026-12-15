@@ -161,18 +161,42 @@ export function writeNetworkMode(input: unknown, opts?: { remote?: boolean }): N
 let hydratedForUserId: string | null = null;
 
 /**
- * Applies the server-persisted network mode preference once per user per page load, so every
- * authenticated surface boots in the environment the account actually selected instead of whatever
- * this browser's localStorage happens to hold. The server value is authoritative, with one exception:
- * a local write newer than `fetchStartedAt` (the user toggled while the session fetch was in flight)
- * always wins. A same-value preference applies silently without emitting a change, so subscribers
- * such as use-live-wallet reload only when the environment truly switches.
+ * Lower bound of the moment the server read the preference hydration applied, or 0 before any
+ * hydration landed a differing value this page load. Extension worker state pushes stamped with
+ * a mode intent older than this floor are stale by construction: the server read already reflects
+ * every intent that actually persisted before it, so re-applying the worker's older record would
+ * re-clobber the server truth the mount just converged to.
  */
+let serverHydrationFloorAt = 0;
+
+/** The active server-preference floor; 0 while no differing hydration has landed this page load. */
+export function networkModeServerHydrationFloorAt(): number {
+  return serverHydrationFloorAt;
+}
+
+/**
+ * Provider for the extension worker's accepted mode-intent timestamp, registered by the bridge
+ * that mirrors worker state into this document. Returns 0 when no worker bridges this surface or
+ * the worker holds no user intent at all.
+ */
+type WorkerIntentAtProvider = () => number;
+let workerIntentAtProvider: WorkerIntentAtProvider | null = null;
+export function setNetworkModeWorkerIntentProvider(provider: WorkerIntentAtProvider | null): void {
+  workerIntentAtProvider = provider;
+}
+
+/**
+ * How far ahead of the session fetch a worker intent may lie and still count as unreflected in
+ * the server read. The persist PUT behind a genuine toggle completes in well under a second in
+ * practice, so an intent older than this margin is guaranteed part of - or lost before - the
+ * server value, and skipping hydration for anything fresher costs nothing because the worker
+ * state push carries that fresh intent into this document on its own.
+ */
+export const SERVER_HYDRATION_INTENT_MARGIN_MS = 10_000;
+
 /**
  * Whether the extension worker bridges mode state for this browser surface: true for top-level
- * tabs the content script marked, and for the framed web app inside the panel/float/popup. When
- * true the worker's intent record is the fresher authority and server-preference reads must not
- * be applied over it - the worker already incorporates them on its own cold start.
+ * tabs the content script marked, and for the framed web app inside the panel/float/popup.
  */
 export function extensionWorkerBridgesMode(): boolean {
   if (typeof window === "undefined") return false;
@@ -180,14 +204,31 @@ export function extensionWorkerBridgesMode(): boolean {
   return window.parent !== window && isPinnedExtensionOrigin(window.location?.ancestorOrigins?.[0]);
 }
 
+/**
+ * Applies the server-persisted network mode preference once per user per page load, so every
+ * authenticated surface boots in the environment the account actually selected instead of whatever
+ * this browser's localStorage happens to hold. The server value is authoritative over every stale
+ * copy - partitioned frame storage included - with exactly two exceptions: a local write newer
+ * than `fetchStartedAt` (the user toggled while the session fetch was in flight) always wins, and
+ * inside extension-bridged surfaces a worker intent fresh enough that the server cannot reflect
+ * it yet skips hydration, because the worker's own state push carries that intent here anyway.
+ * A same-value preference applies silently without emitting a change, so subscribers such as
+ * use-live-wallet reload only when the environment truly switches.
+ */
 export function hydrateNetworkModeFromServer(userId: string, mode: unknown, fetchStartedAt: number): void {
   if (typeof window === "undefined") return;
   if (hydratedForUserId === userId) return;
   hydratedForUserId = userId;
   if (lastLocalWriteAt > fetchStartedAt) return;
-  if (extensionWorkerBridgesMode()) return;
+  const workerIntentAt = extensionWorkerBridgesMode() ? (workerIntentAtProvider?.() ?? 0) : 0;
+  if (workerIntentAt > fetchStartedAt - SERVER_HYDRATION_INTENT_MARGIN_MS) return;
   const parsed = parseNetworkMode(mode);
-  if (parsed !== readNetworkMode()) writeNetworkMode(parsed, { remote: true });
+  if (parsed !== readNetworkMode()) {
+    writeNetworkMode(parsed, { remote: true });
+    // The floor rides on the fetch start - the tightest lower bound of the server read - so worker
+    // pushes stamped with intents the server value already reflects (or outlived) cannot re-clobber it.
+    serverHydrationFloorAt = Math.max(serverHydrationFloorAt, fetchStartedAt);
+  }
 }
 
 /**
@@ -198,6 +239,7 @@ export function hydrateNetworkModeFromServer(userId: string, mode: unknown, fetc
 export function resetNetworkModeHydration(): void {
   hydratedForUserId = null;
   lastLocalWriteAt = 0;
+  serverHydrationFloorAt = 0;
   // The mode key itself is wiped on sign-out, so the sync guards reset with it: a lingering
   // mutation lock or a half-full flip window must never carry into the next sign-in's hydration.
   mutationLockUntil = 0;

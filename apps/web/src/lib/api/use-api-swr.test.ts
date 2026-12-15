@@ -6,6 +6,8 @@ vi.mock("../network-mode-client", () => ({
   readNetworkMode: () => "testnet",
   subscribeNetworkMode: () => () => {},
   setNetworkModeWriteReporter: () => {},
+  setNetworkModeWorkerIntentProvider: () => {},
+  networkModeServerHydrationFloorAt: () => 0,
   resetNetworkModeHydration: () => {},
   lastNetworkModeLocalWriteAt: () => 0,
   writeNetworkMode: () => "testnet",

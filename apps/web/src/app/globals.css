@@ -1012,28 +1012,25 @@
   }
 }
 
-/* Flatter etched-glass circle for the compact panel hero's small quick actions. At 42-48px the
-   full liquid-glass specular reads as milky plastic on saturated purple/green/red gradients, so
-   the compact variant drops the diagonal sheen for one low-opacity translucent fill, a quieter
-   hairline and a softer blur - same family as the website hero, scaled down in loudness. */
+/* Soft translucent-white circle for the compact panel hero's small quick actions, unified with
+   the side panel's clean aesthetic but tuned milder: one flat white fill with no specular sheen,
+   a delicate hairline border instead of a bright ring, and no drop shadows or saturated bleed -
+   so the buttons stay crisp frosted glass on both Arc Cyan and the dark mainnet palettes. */
 @utility hero-liquid-glass-compact {
-  background: rgba(255, 255, 255, 0.08);
-  -webkit-backdrop-filter: blur(12px) saturate(1.4);
-  backdrop-filter: blur(12px) saturate(1.4);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 2px 10px rgba(0, 0, 30, 0.1);
+  background: rgba(255, 255, 255, 0.13);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   transition:
     background 160ms ease,
     transform 100ms ease;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.22);
   }
 
   &:active {
-    background: rgba(255, 255, 255, 0.17);
+    background: rgba(255, 255, 255, 0.24);
   }
 }
 

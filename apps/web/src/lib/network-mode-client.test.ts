@@ -6,8 +6,11 @@ import {
   lastNetworkModeLocalWriteAt,
   NETWORK_MODE_STORAGE_KEY,
   networkModeFlipCount,
+  networkModeServerHydrationFloorAt,
   readNetworkMode,
   resetNetworkModeHydration,
+  SERVER_HYDRATION_INTENT_MARGIN_MS,
+  setNetworkModeWorkerIntentProvider,
   setNetworkModeWriteReporter,
   subscribeNetworkMode,
   writeNetworkMode,
@@ -127,20 +130,98 @@ describe("hydrateNetworkModeFromServer", () => {
     expect(readNetworkMode()).toBe("testnet");
   });
 
-  it("skips hydration entirely when the extension worker bridges this browser", () => {
-    // The content script marks the document; the worker's intent record is fresher than any
-    // persisted-preference read, so the server value must not even apply once.
+  it("applies the server preference inside extension frames when the worker holds no fresh intent", () => {
+    // The stuck-float regression: a partitioned frame whose worker mirror is ancient or empty must
+    // converge to the server truth on mount instead of keeping the stale partitioned value.
+    vi.stubGlobal("document", {
+      documentElement: { dataset: { fazerExtensionSync: "1" } },
+    });
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "testnet");
+    setNetworkModeWorkerIntentProvider(() => 0);
+    hydrateNetworkModeFromServer("user-1", "mainnet", Date.now());
+    expect(readNetworkMode()).toBe("mainnet");
+    setNetworkModeWorkerIntentProvider(null);
+    vi.stubGlobal("document", undefined);
+  });
+
+  it("applies the server preference over an ancient worker intent and sets the staleness floor", () => {
+    vi.stubGlobal("document", {
+      documentElement: { dataset: { fazerExtensionSync: "1" } },
+    });
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "testnet");
+    const fetchStartedAt = Date.now();
+    // The worker's intent is an hour old: the server read necessarily reflects or outlived it.
+    setNetworkModeWorkerIntentProvider(() => fetchStartedAt - 3_600_000);
+    hydrateNetworkModeFromServer("user-1", "mainnet", fetchStartedAt);
+    expect(readNetworkMode()).toBe("mainnet");
+    expect(networkModeServerHydrationFloorAt()).toBe(fetchStartedAt);
+    setNetworkModeWorkerIntentProvider(null);
+    vi.stubGlobal("document", undefined);
+  });
+
+  it("skips hydration when the worker intent is too fresh for the server to reflect", () => {
     vi.stubGlobal("document", {
       documentElement: { dataset: { fazerExtensionSync: "1" } },
     });
     ls.setItem(NETWORK_MODE_STORAGE_KEY, "mainnet");
-    hydrateNetworkModeFromServer("user-1", "testnet", Date.now());
+    const fetchStartedAt = Date.now();
+    // The user toggled inside an extension surface two seconds ago: the persist PUT may still be
+    // in flight, so the server value is stale and the worker push owns convergence instead.
+    setNetworkModeWorkerIntentProvider(() => fetchStartedAt - 2_000);
+    hydrateNetworkModeFromServer("user-1", "testnet", fetchStartedAt);
     expect(readNetworkMode()).toBe("mainnet");
+    expect(networkModeServerHydrationFloorAt()).toBe(0);
+    setNetworkModeWorkerIntentProvider(null);
     vi.stubGlobal("document", undefined);
-    // Without the marker the same read applies (server authoritative for extension-less browsers).
-    resetNetworkModeHydration();
-    hydrateNetworkModeFromServer("user-1", "testnet", Date.now());
+  });
+
+  it("hydrates when the worker intent ages past the reflection margin", () => {
+    vi.stubGlobal("document", {
+      documentElement: { dataset: { fazerExtensionSync: "1" } },
+    });
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "mainnet");
+    const fetchStartedAt = Date.now();
+    setNetworkModeWorkerIntentProvider(() => fetchStartedAt - SERVER_HYDRATION_INTENT_MARGIN_MS - 1);
+    hydrateNetworkModeFromServer("user-1", "testnet", fetchStartedAt);
     expect(readNetworkMode()).toBe("testnet");
+    setNetworkModeWorkerIntentProvider(null);
+    vi.stubGlobal("document", undefined);
+  });
+
+  it("without the extension marker the server value applies regardless of any worker clock", () => {
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "mainnet");
+    const fetchStartedAt = Date.now();
+    setNetworkModeWorkerIntentProvider(() => fetchStartedAt - 2_000);
+    hydrateNetworkModeFromServer("user-1", "testnet", fetchStartedAt);
+    expect(readNetworkMode()).toBe("testnet");
+    setNetworkModeWorkerIntentProvider(null);
+  });
+
+  it("a same-value hydration does not raise the staleness floor", () => {
+    vi.stubGlobal("document", {
+      documentElement: { dataset: { fazerExtensionSync: "1" } },
+    });
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "testnet");
+    setNetworkModeWorkerIntentProvider(() => 0);
+    hydrateNetworkModeFromServer("user-1", "testnet", Date.now());
+    expect(networkModeServerHydrationFloorAt()).toBe(0);
+    setNetworkModeWorkerIntentProvider(null);
+    vi.stubGlobal("document", undefined);
+  });
+
+  it("resetNetworkModeHydration clears the staleness floor", () => {
+    vi.stubGlobal("document", {
+      documentElement: { dataset: { fazerExtensionSync: "1" } },
+    });
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "testnet");
+    const fetchStartedAt = Date.now();
+    setNetworkModeWorkerIntentProvider(() => 0);
+    hydrateNetworkModeFromServer("user-1", "mainnet", fetchStartedAt);
+    expect(networkModeServerHydrationFloorAt()).toBe(fetchStartedAt);
+    resetNetworkModeHydration();
+    expect(networkModeServerHydrationFloorAt()).toBe(0);
+    setNetworkModeWorkerIntentProvider(null);
+    vi.stubGlobal("document", undefined);
   });
 });
 
