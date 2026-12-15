@@ -79,6 +79,7 @@ import {
   unsubscribeExtensionPush,
   type ExtensionPushPayload,
 } from "./extension-push.ts";
+import { mirrorAppLockSyncHintToServerTruth } from "./app-lock-mirror.ts";
 import {
   asExtensionMode,
   canInjectContentScript,
@@ -564,6 +565,12 @@ async function syncUnifiedFromServer(
         ? normalizeSyncWallet(body.wallet, null, responseEtag, fetchedAt)
         : null;
       const nextAppLockLocked = body.appLock?.locked;
+      if (typeof nextAppLockLocked === "boolean") {
+        // The server answer is lock authority: an unarmed account always reads unlocked here, so
+        // converging the page-relay hint is what stops a stale locked write from re-entering fresh
+        // partitions after the feature is switched off. The mirror self-limits writes to divergence.
+        void mirrorAppLockSyncHintToServerTruth(chrome.storage.local, nextAppLockLocked, fetchedAt);
+      }
       const synced = await commitUnifiedPatch({
         auth: {
           authenticated: body.auth?.authenticated === true,
@@ -654,13 +661,14 @@ async function handleProxyRequest(message: {
       if (res.ok && method === "POST" && pathname === "/api/security/app-lock/verify") {
         const now = Date.now();
         void commitUnifiedPatch({ appLock: { locked: false, lockedAt: null, updatedAt: now } });
-        // Twin-sync hint: any other surface reading APP_LOCK_SYNC_KEY sees the unlock too.
-        void chrome.storage.local.set({ [APP_LOCK_SYNC_KEY]: { locked: false, updatedAt: now } }).catch(() => { });
+        // Twin-sync hint: any other surface reading APP_LOCK_SYNC_KEY sees the unlock too. The
+        // shape must carry lastActiveAt or asAppLockSyncHint rejects it before it can propagate.
+        void chrome.storage.local.set({ [APP_LOCK_SYNC_KEY]: { locked: false, lastActiveAt: now, updatedAt: now } }).catch(() => { });
       }
       if (res.ok && method === "POST" && pathname === "/api/security/app-lock/lock") {
         const now = Date.now();
         void commitUnifiedPatch({ appLock: { locked: true, lockedAt: now, updatedAt: now } });
-        void chrome.storage.local.set({ [APP_LOCK_SYNC_KEY]: { locked: true, updatedAt: now } }).catch(() => { });
+        void chrome.storage.local.set({ [APP_LOCK_SYNC_KEY]: { locked: true, lastActiveAt: now, updatedAt: now } }).catch(() => { });
       }
       if (
         res.ok &&
@@ -672,7 +680,11 @@ async function handleProxyRequest(message: {
         (data as { locked: boolean }).locked !== unifiedState.appLock.locked
       ) {
         const locked = (data as { locked: boolean }).locked;
-        void commitUnifiedPatch({ appLock: { locked, lockedAt: locked ? Date.now() : null, updatedAt: Date.now() } });
+        const statusAt = Date.now();
+        void commitUnifiedPatch({ appLock: { locked, lockedAt: locked ? statusAt : null, updatedAt: statusAt } });
+        // The status answer is the same server authority the sync answer is, reported through the
+        // frame's own poll: keep the page-relay hint converged with it either way.
+        void mirrorAppLockSyncHintToServerTruth(chrome.storage.local, locked, statusAt);
       }
       if (res.ok && method === "GET" && path.split("?")[0] === "/api/wallet" && data && typeof data === "object") {
         const snap = normalizeSyncWallet((data as { wallet?: unknown }).wallet, null, etag, Date.now());
