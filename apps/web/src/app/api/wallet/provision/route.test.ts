@@ -4,6 +4,7 @@ const isConfiguredMock = vi.fn();
 const ensureWalletMock = vi.fn();
 const logWarnMock = vi.fn();
 const requireUserAllowingSetupMock = vi.fn();
+const requireBetaAccessMock = vi.fn();
 let existingRows: { networkMode: "mainnet" | "testnet"; blockchain: string }[] = [];
 
 const dbMock = vi.fn(() => ({
@@ -36,6 +37,10 @@ vi.mock("@/lib/env", () => ({
 
 vi.mock("@/lib/session", () => ({
   requireUserAllowingSetup: () => requireUserAllowingSetupMock(),
+}));
+
+vi.mock("@/lib/beta-access", () => ({
+  requireBetaAccess: () => requireBetaAccessMock(),
 }));
 
 vi.mock("@/lib/app-lock", () => ({
@@ -74,6 +79,19 @@ describe("/api/wallet/provision route", () => {
     isConfiguredMock.mockReturnValue(true);
     ensureWalletMock.mockResolvedValue({ circleWalletId: "cw-1", address: "0xabc" });
     requireUserAllowingSetupMock.mockResolvedValue({ id: "user-1" });
+    requireBetaAccessMock.mockResolvedValue(null);
+  });
+
+  it("rejects with 403 BETA_ACCESS_REQUIRED before any provisioning when the beta gate holds", async () => {
+    requireBetaAccessMock.mockResolvedValue(
+      Response.json({ error: { code: "BETA_ACCESS_REQUIRED", message: "invite required" } }, { status: 403 }),
+    );
+    const res = await POST(req());
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error.code).toBe("BETA_ACCESS_REQUIRED");
+    // The hard invariant: not even one wallet creation attempt fires for an unapproved user.
+    expect(ensureWalletMock).not.toHaveBeenCalled();
   });
 
   it("provisions both rails idempotently in parallel", async () => {

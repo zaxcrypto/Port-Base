@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/font/google", () => ({
   Outfit: () => ({ className: "", variable: "", style: {} }),
   Instrument_Sans: () => ({ className: "", variable: "", style: {} }),
+  Plus_Jakarta_Sans: () => ({ className: "", variable: "", style: {} }),
 }));
 vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({ get: () => undefined })),

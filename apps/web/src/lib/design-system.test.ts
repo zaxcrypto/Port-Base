@@ -16,6 +16,7 @@ const SRC = resolve(process.cwd(), "src");
 const VIOLET_ALLOWLIST = new Set([
   "src/app/sign-in/brand-panel.tsx", // onboarding artwork
   "src/app/setup/page.tsx", // purple onboarding canvas (data-palette="purple")
+  "src/components/beta-access-gate.tsx", // pre-onboarding invite gate, same purple onboarding canvas as /setup
 ]);
 
 const TAILWIND_VIOLET_CLASSES = /\b(?:bg|text|border|ring|from|to|via|stroke|fill|divide|outline|accent|caret|decoration|placeholder|hover:[a-z-]+|dark:[a-z-]+|focus:[a-z-]+|data-\[[a-z=]*\]:[a-z-]+)-(?:purple|indigo|violet|fuchsia)-\d/;

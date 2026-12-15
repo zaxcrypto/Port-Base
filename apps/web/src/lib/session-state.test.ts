@@ -53,6 +53,20 @@ describe("toSession", () => {
     expect(toSession(401, null)).toEqual({ status: "signed-out" });
   });
 
+  it("carries betaRequired only when the server marks the signed-in user as gated", () => {
+    expect(toSession(200, { user, security, betaRequired: true })).toEqual({
+      status: "signed-in",
+      user,
+      security,
+      betaRequired: true,
+    });
+    // Absent or false means no gate state reaches the client at all.
+    expect(toSession(200, { user, security })).toEqual({ status: "signed-in", user, security });
+    expect(toSession(200, { user, security, betaRequired: false })).toEqual({ status: "signed-in", user, security });
+    // A malformed value must never hold a user at the gate.
+    expect(toSession(200, { user, security, betaRequired: "true" })).toEqual({ status: "signed-in", user, security });
+  });
+
   it("treats a missing or unfinished API as unavailable", () => {
     expect(toSession(404, null)).toEqual({ status: "unavailable" });
     expect(toSession(501, { error: { code: "NOT_IMPLEMENTED", message: "Not yet" } })).toEqual({

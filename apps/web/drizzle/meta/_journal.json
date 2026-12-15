@@ -519,6 +519,13 @@
       "when": 1797216494086,
       "tag": "0073_chat_backup_kdf_version",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797350536719,
+      "tag": "0074_mixed_puma",
+      "breakpoints": true
     }
   ]
 }
