@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useExtensionBootstrapState } from "@/lib/extension-bridge";
 import { readNetworkMode, useNetworkMode } from "@/lib/network-mode-client";
 import type { NetworkMode } from "@/lib/network-mode";
 
@@ -126,6 +127,24 @@ export function resolveStoredPaletteForMode(
     if (legacy && valid.includes(legacy)) return legacy;
   }
   return defaultPaletteForMode(mode);
+}
+
+/**
+ * Whether the worker-mirrored palette may be adopted for the active mode inside an extension
+ * frame, and if so which palette. The mirror carries no mode tag of its own, so adoption is only
+ * meaningful when the worker's mode agrees with the frame's (handled by the caller): under
+ * agreement the mirror was necessarily reported by a surface in this same mode. Anything invalid
+ * for the mode or matching the current resolution yields no adoption.
+ */
+export function resolveMirrorPaletteAdoption(
+  mirror: unknown,
+  mode: NetworkMode,
+  current: ColorPalette,
+): ColorPalette | null {
+  if (typeof mirror !== "string") return null;
+  const valid = palettesForMode(mode).map((p) => p.id) as string[];
+  if (!valid.includes(mirror)) return null;
+  return mirror === current ? null : (mirror as ColorPalette);
 }
 
 export type NotificationPosition =
@@ -256,6 +275,43 @@ export function PersonalizationProvider({ children }: { children: React.ReactNod
     setResolvedMode(networkMode);
     setPaletteState(resolveStoredPaletteForMode(networkMode));
   }
+
+  // Partitioned frame convergence: inside the extension's float/popup/panel frames, localStorage
+  // is partitioned per embedding site, so a palette picked on the website never reaches this
+  // document through storage events. The worker's mirror is the only cross-surface channel, and
+  // it is untagged - so adopt it exactly once per mode per page load, and only while the worker's
+  // mode agrees with the frame's, which is the proof the mirror was reported under this same mode
+  // and not carried over a network flip. Live re-adoption on every push is deliberately absent:
+  // the echo re-pushes that re-pin stale cross-mode values are indistinguishable from truth
+  // untagged, and the next mount re-converges regardless. Adjusted during render - the same
+  // pattern the network-switch resolution above uses - so the corrected palette never lags a
+  // frame behind; the key write rides the passive flush below.
+  const extensionBootstrap = useExtensionBootstrapState();
+  const [mirrorCheckedForMode, setMirrorCheckedForMode] = useState<NetworkMode | null>(null);
+  const [mirrorAdoption, setMirrorAdoption] = useState<{ mode: NetworkMode; palette: ColorPalette } | null>(null);
+  if (
+    extensionBootstrap &&
+    extensionBootstrap.networkMode === networkMode &&
+    mirrorCheckedForMode !== networkMode
+  ) {
+    setMirrorCheckedForMode(networkMode);
+    const adoption = resolveMirrorPaletteAdoption(extensionBootstrap.theme?.palette, networkMode, palette);
+    if (adoption) {
+      setPaletteState(adoption);
+      setMirrorAdoption({ mode: networkMode, palette: adoption });
+    }
+  }
+
+  // Passive flush for the mirror adoption's partition write, keyed on the adoption state itself
+  // so nothing outside a commit ever touches storage.
+  useEffect(() => {
+    if (!mirrorAdoption) return;
+    try {
+      window.localStorage.setItem(PALETTE_STORAGE_KEYS[mirrorAdoption.mode], mirrorAdoption.palette);
+    } catch {
+      // Partitioned storage can refuse writes; the in-memory adoption above still converged this frame.
+    }
+  }, [mirrorAdoption]);
 
   // Cross-surface fidelity without any shell echo in the path: every palette pick in any Fazer
   // document writes the mode-scoped key, and storage events reach every OTHER same-origin

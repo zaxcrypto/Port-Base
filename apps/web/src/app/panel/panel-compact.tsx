@@ -43,7 +43,7 @@ function HeroAction({
         data-action-circle=""
         className="grid size-12 place-items-center rounded-full hero-liquid-glass-compact text-white active:scale-95"
       >
-        <Icon className="size-5 stroke-[1.75] text-white drop-shadow-[0_1px_1.5px_rgba(0,0,20,0.2)]" aria-hidden="true" />
+        <Icon className="size-5 stroke-[1.75] text-white" aria-hidden="true" />
       </span>
       <span className="text-[11px] font-medium text-white/90 group-hover:text-white">
         {label}
@@ -146,7 +146,7 @@ export function PanelCompactHome({
             onClick={() => setProfileOpen(true)}
             aria-label="Open your profile"
             title="Open your profile"
-            className="block size-9 overflow-hidden rounded-full border border-white/20 bg-white/10 ring-1 ring-white/10 cursor-pointer select-none transition-all hover:scale-105 hover:bg-white/20 active:scale-95"
+            className="block size-9 overflow-hidden rounded-full border border-white/[0.24] bg-white/[0.13] cursor-pointer select-none transition-all hover:scale-105 hover:bg-white/[0.22] active:scale-95"
           >
             <Image src={userAvatar} alt="" width={36} height={36} referrerPolicy="no-referrer" className="size-full object-cover" unoptimized />
           </button>
@@ -156,7 +156,7 @@ export function PanelCompactHome({
               <button
                 type="button"
                 onClick={openWalletInSidePanel}
-                className="flex size-9 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white ring-1 ring-white/10 cursor-pointer select-none hover:bg-white/15 active:scale-95"
+                className="flex size-9 items-center justify-center rounded-full border border-white/[0.24] bg-white/[0.13] text-white cursor-pointer select-none hover:bg-white/[0.22] active:scale-95"
                 aria-label="Open in Side Panel"
                 title="Open in Side Panel"
               >
@@ -166,7 +166,7 @@ export function PanelCompactHome({
             <button
               type="button"
               onClick={() => setNotificationsOpen(true)}
-              className="relative flex size-9 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white ring-1 ring-white/10 cursor-pointer select-none hover:bg-white/15 active:scale-95"
+              className="relative flex size-9 items-center justify-center rounded-full border border-white/[0.24] bg-white/[0.13] text-white cursor-pointer select-none hover:bg-white/[0.22] active:scale-95"
               aria-label="Open notifications"
               title="Open notifications"
             >

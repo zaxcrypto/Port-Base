@@ -13,8 +13,10 @@ import { isPinnedExtensionOrigin } from "./fazer-extension-ids";
 import type { NetworkMode } from "./network-mode";
 import {
   lastNetworkModeLocalWriteAt,
+  networkModeServerHydrationFloorAt,
   readNetworkMode,
   resetNetworkModeHydration,
+  setNetworkModeWorkerIntentProvider,
   setNetworkModeWriteReporter,
   writeNetworkMode,
 } from "./network-mode-client";
@@ -111,7 +113,7 @@ function handleBridgeMessage(event: MessageEvent): void {
     if (
       (incoming.networkMode === "mainnet" || incoming.networkMode === "testnet") &&
       incoming.networkMode !== readNetworkMode() &&
-      (incoming.networkModeUpdatedAt ?? 0) >= lastNetworkModeLocalWriteAt()
+      (incoming.networkModeUpdatedAt ?? 0) >= Math.max(lastNetworkModeLocalWriteAt(), networkModeServerHydrationFloorAt())
     ) {
       writeNetworkMode(incoming.networkMode, { remote: true });
     }
@@ -145,6 +147,11 @@ setNetworkModeWriteReporter((mode, at) => {
     // Best-effort parent notification.
   }
 });
+
+// Server-preference hydration arbitrates against the worker's accepted intent through this
+// provider: an intent fresh enough that the server cannot reflect it yet keeps hydration off,
+// while an ancient or absent intent lets the server value converge the frame's partitioned storage.
+setNetworkModeWorkerIntentProvider(() => currentBootstrapState?.networkModeUpdatedAt ?? 0);
 
 export function initExtensionBridge(): void {
   if (typeof window === "undefined" || window.parent === window) return;
