@@ -44,6 +44,7 @@ import { sendAmountOk } from "@/lib/send-amount";
 import { evaluateSendQuote, SENDING_UNAVAILABLE_MESSAGE } from "@/lib/send-quote";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { requireUser } from "@/lib/session";
+import { requireBetaAccess } from "@/lib/beta-access";
 import { transferUsdcOnSolanaFromCircleWallet } from "@/lib/solana-cctp";
 import { stepUpRp } from "@/lib/step-up";
 import {
@@ -86,6 +87,9 @@ export async function POST(request: Request) {
     const networkMode = networkModeFromRequest(request);
     const user = await requireUser();
     if (user instanceof Response) return user;
+    // Outbound transfers are closed during private beta until an invite code passes.
+    const betaBlock = await requireBetaAccess(db(), user);
+    if (betaBlock) return betaBlock;
     const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
     if (lockBlock) return lockBlock;
 

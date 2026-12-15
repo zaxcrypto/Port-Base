@@ -85,6 +85,12 @@ export async function guarded(label: string, handler: () => Promise<Response>): 
             : "SERVICE_UNAVAILABLE";
       return apiError(status, apiCode, solErr.userMessage, { refId });
     }
+    // The private-beta backstop in the wallet-creation funnel surfaces as the same clean 403 the
+    // route-level guards return. Name-matched (not instanceof) because beta-access imports apiError
+    // from this module - a direct import here would cycle.
+    if (error instanceof Error && error.name === "BetaAccessRequiredError") {
+      return apiError(403, "BETA_ACCESS_REQUIRED", error.message, { refId });
+    }
     if (error instanceof WalletNotAccessibleError) {
       log.warn("wallet not accessible at provider", { route: label, refId, mode: error.mode, code: "WALLET_NOT_ACCESSIBLE" });
       return apiError(409, "WALLET_NOT_ACCESSIBLE", `${error.message} (Ref: ${refId})`, { refId });

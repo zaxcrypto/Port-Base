@@ -4,6 +4,7 @@ import type { Database } from "@/db/client";
 import { wallets } from "@/db/schema";
 import type { Wallet } from "./api/contract";
 import { circleBlockchainForMode, formatUsdc, USDC_ADDRESS, USDC_DECIMALS, usdcAddressForMode } from "./chain";
+import { assertBetaAllowsWalletCreation } from "./beta-access";
 import { deterministicUuid } from "./ids";
 import { log } from "./log";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
@@ -172,8 +173,15 @@ export async function ensureWallet(
     }
 
     const idempotencyKey = walletIdempotencyKey(userId, mode);
+    const foundUpstream = await withUpstreamRetry("the wallet service", () => provider.findUserWallet(userId, mode));
+    if (!foundUpstream) {
+      // The hard private-beta invariant lives at the single creation funnel: whatever route led
+      // here, an unapproved user never triggers wallet creation. Adopting a wallet the provider
+      // already holds for this account stays open - that is a pre-gate user by construction.
+      await assertBetaAllowsWalletCreation(db, { id: userId });
+    }
     const circleWallet =
-      (await withUpstreamRetry("the wallet service", () => provider.findUserWallet(userId, mode))) ??
+      foundUpstream ??
       (await withUpstreamRetry("the wallet service", () => provider.createUserWallet(userId, idempotencyKey, mode)));
     if (!options?.allowLegacySca) assertEoaAccountType(circleWallet.accountType);
     if (!/^0x[0-9a-fA-F]{40}$/.test(circleWallet.address)) throw new Error("Circle returned a malformed wallet address");

@@ -24,6 +24,7 @@ import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
 import { sendErrorResponse } from "@/lib/send-errors";
 import { recordAppLockActivity, requireAppLockReadAccess } from "@/lib/app-lock";
 import { requireUser } from "@/lib/session";
+import { requireBetaAccess } from "@/lib/beta-access";
 import { limitRequest } from "@/lib/rate-limit";
 
 /**
@@ -38,6 +39,9 @@ async function handlePost(request: Request) {
   const user = mocked ? null : await requireUser();
   if (user instanceof Response) return user;
   if (user) {
+    // Outbound transfers are closed during private beta until an invite code passes.
+    const betaBlock = await requireBetaAccess(db(), user);
+    if (betaBlock) return betaBlock;
     const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
     if (lockBlock) return lockBlock;
     const limited = await limitRequest(`send:${user.id}`, 20);

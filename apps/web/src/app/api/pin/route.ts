@@ -17,6 +17,7 @@ import { changePin, setInitialPin, type PinMutationResult } from "@/lib/payment-
 import { pinProblem } from "@/lib/pin-rules";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { requireSignIn, requireUserAllowingSetup } from "@/lib/session";
+import { requireBetaAccess } from "@/lib/beta-access";
 
 const setPinSchema = z.object({
   pin: z.string().regex(/^\d{6}$/, "PIN must be exactly 6 digits."),
@@ -80,6 +81,9 @@ export async function POST(request: Request) {
 
     const signedIn = await requireSignIn();
     if (signedIn instanceof Response) return signedIn;
+    // The initial PIN is onboarding step 2: the beta gate closes it until an invite code passes.
+    const betaBlock = await requireBetaAccess(db(), signedIn.user);
+    if (betaBlock) return betaBlock;
     const limited = await limitRequest(`pin-set:${signedIn.user.id}`, 10, 15 * 60 * 1000);
     if (limited) return limited;
 

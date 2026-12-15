@@ -18,6 +18,7 @@ import {
 import { sanitizeBio } from "@/lib/profile-fields";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUserAllowingSetup } from "@/lib/session";
+import { requireBetaAccess } from "@/lib/beta-access";
 import { ensureWallet } from "@/lib/wallets";
 
 const MOCK_USERNAME_REGEX = /^[a-z0-9](?:[a-z0-9_.]{1,18}[a-z0-9])$/;
@@ -106,6 +107,11 @@ export async function POST(request: Request) {
 
     const user = await requireUserAllowingSetup();
     if (user instanceof Response) return user;
+
+    // Claiming the Fazer ID is the final onboarding step: the beta gate closes it until an
+    // invite code passes.
+    const betaBlock = await requireBetaAccess(db(), user);
+    if (betaBlock) return betaBlock;
 
     const limited = await limitRequest(`profile-post:${user.id}`, 15);
     if (limited) return limited;

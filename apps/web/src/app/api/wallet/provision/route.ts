@@ -7,6 +7,7 @@ import { mockMode } from "@/lib/api/mocks";
 import type { WalletProvisionRail } from "@/lib/api/contract";
 import { mockResponse } from "@/lib/http";
 import { requireUserAllowingSetup } from "@/lib/session";
+import { requireBetaAccess } from "@/lib/beta-access";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { circleBlockchainForMode } from "@/lib/chain";
@@ -50,6 +51,8 @@ export async function POST(request: Request) {
 
   const user = await requireUserAllowingSetup();
   if (user instanceof Response) return user;
+  const betaBlock = await requireBetaAccess(db(), user);
+  if (betaBlock) return betaBlock;
   const limited = await limitRequest(`wallet-provision:${user.id}`, 12);
   if (limited) return limited;
 

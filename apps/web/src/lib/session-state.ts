@@ -49,6 +49,8 @@ export type Session =
       profile?: SessionProfile | null;
       /** The account's server-persisted network mode preference, when the API carries it. */
       networkMode?: NetworkMode;
+      /** True while the private beta gate holds this user: the shell mounts the invite-code gate. */
+      betaRequired?: boolean;
     }
   | { status: "signed-out" }
   /** The session API isn't deployed here yet, so pages behave as they did before sign-in. */
@@ -112,11 +114,12 @@ export function toSession(status: number, body: unknown): Session {
     }
   }
   if (status === 200 && typeof body === "object" && body !== null) {
-    const { user, security, profile, selectedNetworkMode } = body as {
+    const { user, security, profile, selectedNetworkMode, betaRequired } = body as {
       user?: unknown;
       security?: unknown;
       profile?: unknown;
       selectedNetworkMode?: unknown;
+      betaRequired?: unknown;
     };
     if (isUser(user) && isSecurity(security)) {
       const parsedProfile = profile === null ? null : isProfile(profile) ? profile : undefined;
@@ -128,6 +131,7 @@ export function toSession(status: number, body: unknown): Session {
         ...(selectedNetworkMode === "mainnet" || selectedNetworkMode === "testnet"
           ? { networkMode: selectedNetworkMode }
           : {}),
+        ...(betaRequired === true ? { betaRequired: true } : {}),
       };
     }
   }

@@ -119,6 +119,8 @@ export const apiErrorCode = z.enum([
   "APP_LOCK_REQUIRED",
   "WALLET_NOT_ACCESSIBLE",
   "ONBOARDING_REQUIRED",
+  "BETA_ACCESS_REQUIRED",
+  "BETA_CODE_INVALID",
   "STEP_UP_2FA_REQUIRED",
   "MFA_INVALID_CODE",
   "MFA_LOCKED",
@@ -183,6 +185,8 @@ export const meResponse = z.object({
   profile: profileSummarySchema.nullable().optional(),
   /** The account's server-persisted network mode preference, so every surface can hydrate it at boot. */
   selectedNetworkMode: z.enum(["mainnet", "testnet"]).optional(),
+  /** True while the private beta gate holds this user: the shell mounts the invite-code gate everywhere. */
+  betaRequired: z.boolean().optional(),
 });
 export type MeResponse = z.infer<typeof meResponse>;
 

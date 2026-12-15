@@ -11,6 +11,7 @@ import { isWalletEnvironmentConfigured } from "@/lib/env";
 import { respondWithEtag } from "@/lib/etag";
 import { apiError, mockResponse } from "@/lib/http";
 import { requireUserAllowingSetup } from "@/lib/session";
+import { requireBetaAccess } from "@/lib/beta-access";
 import { usdcReader } from "@/lib/services";
 import { getWalletBalanceSnapshot } from "@/lib/wallet-balance-cache";
 import { runCoalescedWalletSync } from "@/lib/wallet-route-sync";
@@ -35,6 +36,10 @@ async function wallet(request: Request) {
   const mode = networkModeFromRequest(request);
   const user = await requireUserAllowingSetup();
   if (user instanceof Response) return user;
+  // This endpoint creates the wallet on first use, so it is part of the beta enforcement
+  // surface: an unapproved user must never trigger wallet creation through it either.
+  const betaBlock = await requireBetaAccess(db(), user);
+  if (betaBlock) return betaBlock;
   const limited = await limitRequest(`wallet:${user.id}`, 60);
   if (limited) return limited;
 

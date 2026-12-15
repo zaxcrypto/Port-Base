@@ -42,8 +42,24 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").default(false).notNull(),
   image: text("image"),
+  /** Set when the user passed the private beta invite gate. Null while the gate is unanswered. */
+  betaAccessGrantedAt: timestamp("beta_access_granted_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+});
+
+/**
+ * DB-backed private beta invite codes, complementing the static BETA_ACCESS_CODES env list so
+ * invites can be issued and revoked without a redeploy. `code` is stored normalized (trimmed,
+ * lowercased); redemption is one atomic conditional UPDATE so a single-use code can never be
+ * spent twice under concurrency.
+ */
+export const betaAccessCodes = pgTable("beta_access_codes", {
+  code: text("code").primaryKey(),
+  maxUses: integer("max_uses").notNull().default(1),
+  usedCount: integer("used_count").notNull().default(0),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  createdAt: createdAt(),
 });
 
 /** Better Auth sessions. The cookie holds a signed token; the row is the source of truth. */
