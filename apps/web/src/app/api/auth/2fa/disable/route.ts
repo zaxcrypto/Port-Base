@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { apiError, badRequest, guarded } from "@/lib/http";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
 import {
   disableTwoFactor,
   isTwoFactorEnabled,
@@ -36,6 +37,11 @@ export async function POST(request: Request) {
     if (!(await isTwoFactorEnabled(db(), userId))) {
       return apiError(400, "BAD_REQUEST", "Two-factor authentication is not enabled.");
     }
+
+    // Disabling 2FA is a security-posture downgrade: a locked session must never reach it,
+    // exactly like the settings and passkey surfaces the lock already guards.
+    const lockBlock = await requireAppLockReadAccess(db(), request, userId);
+    if (lockBlock) return lockBlock;
 
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest(parsed.error);
