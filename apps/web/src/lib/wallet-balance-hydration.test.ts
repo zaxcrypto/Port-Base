@@ -1,0 +1,194 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { seedMultichainFromPersisted } from "./use-live-wallet";
+import {
+  clearWalletBalanceCacheForTests,
+  getWalletBalanceSnapshot,
+} from "./wallet-balance-cache";
+import {
+  deleteWalletLkgSnapshotsForUser,
+  resetWalletLkgTableReadyForTests,
+  writeWalletLkgSnapshot,
+} from "./wallet-lkg-store";
+import type { Database } from "@/db/client";
+
+const SRC = join(__dirname, "..");
+
+/** A mock Database that records every executed statement and otherwise succeeds. */
+function mockDatabase() {
+  const calls: unknown[] = [];
+  const database = {
+    execute: vi.fn(async (statement: unknown) => {
+      calls.push(statement);
+      return { rows: [] };
+    }),
+  } as unknown as Database;
+  return { database, calls };
+}
+
+describe("seedMultichainFromPersisted", () => {
+  it("fills chains memory lacks without overwriting chains memory already carries", () => {
+    const memory = { arc: { usdc: 20, gas: 0.5 } };
+    const persisted = {
+      arc: { usdc: 9, gas: 0.1 },
+      base: { usdc: 4, gas: 0.2 },
+      arbitrum: { usdc: 1, gas: 0.1 },
+    };
+    const seed = seedMultichainFromPersisted(memory, persisted);
+    expect(seed).not.toBeNull();
+    // Live memory wins per-chain even where the persisted value differs...
+    expect(seed!.arc).toEqual({ usdc: 20, gas: 0.5 });
+    // ...and the seed only adds what memory never had.
+    expect(seed!.base).toEqual({ usdc: 4, gas: 0.2 });
+    expect(seed!.arbitrum).toEqual({ usdc: 1, gas: 0.1 });
+  });
+
+  it("seeds a completely empty memory from the persisted snapshot", () => {
+    const persisted = { base: { usdc: 4, gas: 0.2 } };
+    expect(seedMultichainFromPersisted(null, persisted)).toEqual(persisted);
+    expect(seedMultichainFromPersisted({}, persisted)).toEqual(persisted);
+  });
+
+  it("returns null when the persisted snapshot is missing or empty", () => {
+    expect(seedMultichainFromPersisted(null, null)).toBeNull();
+    expect(seedMultichainFromPersisted(null, undefined)).toBeNull();
+    expect(seedMultichainFromPersisted(null, {})).toBeNull();
+  });
+
+  it("returns null when the seed adds no chain memory does not already have", () => {
+    const memory = { arc: { usdc: 20, gas: 0.5 }, base: { usdc: 4, gas: 0.2 } };
+    const persisted = { arc: { usdc: 9, gas: 0.1 } };
+    expect(seedMultichainFromPersisted(memory, persisted)).toBeNull();
+  });
+});
+
+describe("writeWalletLkgSnapshot memory semantics", () => {
+  beforeEach(() => {
+    clearWalletBalanceCacheForTests();
+    resetWalletLkgTableReadyForTests();
+  });
+
+  it("updates the in-memory L1 even when the database cannot persist", async () => {
+    const noExecDb = {} as Database;
+    await writeWalletLkgSnapshot(noExecDb, {
+      userId: "u1",
+      mode: "testnet",
+      walletAddress: "0xABC",
+      balance: "42.5",
+      multichain: { arc: { usdc: 42.5, gas: 1 } },
+      readAt: 1733000000000,
+    });
+    const mem = getWalletBalanceSnapshot("u1", "testnet");
+    expect(mem?.balance).toBe("42.5");
+    expect(mem?.multichain.arc).toEqual({ usdc: 42.5, gas: 1 });
+    expect(mem?.balanceReadAt).toBe(1733000000000);
+  });
+
+  it("carries solana/evm pass-throughs forward instead of regressing them", async () => {
+    const { database } = mockDatabase();
+    await writeWalletLkgSnapshot(database, {
+      userId: "u1",
+      mode: "testnet",
+      walletAddress: "0xABC",
+      balance: "1",
+      multichain: {},
+      solanaAddress: "sol123",
+      evmChainAddress: "0xevm",
+    });
+    expect(getWalletBalanceSnapshot("u1", "testnet")?.solanaAddress).toBe("sol123");
+    // A later balance-only write (the REST read path) must not wipe the pass-throughs.
+    await writeWalletLkgSnapshot(database, {
+      userId: "u1",
+      mode: "testnet",
+      walletAddress: "0xABC",
+      balance: "2",
+    });
+    const mem = getWalletBalanceSnapshot("u1", "testnet");
+    expect(mem?.balance).toBe("2");
+    expect(mem?.solanaAddress).toBe("sol123");
+    expect(mem?.evmChainAddress).toBe("0xevm");
+  });
+
+  it("keeps the previous multichain map when a balance-only write arrives", async () => {
+    const { database } = mockDatabase();
+    await writeWalletLkgSnapshot(database, {
+      userId: "u1",
+      mode: "testnet",
+      walletAddress: "0xABC",
+      balance: "1",
+      multichain: { arc: { usdc: 1, gas: 0.5 }, base: { usdc: 3, gas: 0.1 } },
+    });
+    await writeWalletLkgSnapshot(database, {
+      userId: "u1",
+      mode: "testnet",
+      walletAddress: "0xABC",
+      balance: "2",
+    });
+    const mem = getWalletBalanceSnapshot("u1", "testnet");
+    expect(mem?.multichain.base).toEqual({ usdc: 3, gas: 0.1 });
+  });
+});
+
+describe("deleteWalletLkgSnapshotsForUser", () => {
+  beforeEach(() => resetWalletLkgTableReadyForTests());
+
+  it("issues a best-effort DELETE for the user and never throws on failure", async () => {
+    const { database, calls } = mockDatabase();
+    await deleteWalletLkgSnapshotsForUser(database, "u1");
+    // One CREATE TABLE probe plus the DELETE itself.
+    expect(calls.length).toBe(2);
+    const failing = { execute: vi.fn(async () => Promise.reject(new Error("db down"))) } as unknown as Database;
+    resetWalletLkgTableReadyForTests();
+    await expect(deleteWalletLkgSnapshotsForUser(failing, "u1")).resolves.toBeUndefined();
+  });
+});
+
+describe("balance hydration regression pins", () => {
+  it("the SSE stream persists fan-out snapshots through the Postgres-backed LKG store", () => {
+    const stream = readFileSync(join(SRC, "app/api/wallet/stream/route.ts"), "utf8");
+    // Both the mainnet and testnet legs must persist, or scale-to-zero instances keep
+    // serving empty multichain maps on cold connects.
+    expect(stream.match(/writeWalletLkgSnapshot/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(stream).toContain('import { readWalletLkgSnapshot, writeWalletLkgSnapshot } from "@/lib/wallet-lkg-store";');
+  });
+
+  it("the LKG upsert never overwrites a rich multichain map with an empty one", () => {
+    const store = readFileSync(join(SRC, "lib/wallet-lkg-store.ts"), "utf8");
+    expect(store).toContain("WHEN EXCLUDED.multichain_json = '{}'::jsonb THEN wallet_balance_snapshots.multichain_json");
+  });
+
+  it("balance-changing events invalidate the persisted LKG row, not just memory", () => {
+    const events = readFileSync(join(SRC, "lib/wallet-events.ts"), "utf8");
+    expect(events).toContain("deleteWalletLkgSnapshotsForUser");
+    expect(events).toContain('envelope.kind === "balance"');
+  });
+
+  it("the client hydrates chain rows from the persisted display snapshot on cold loads", () => {
+    const live = readFileSync(join(SRC, "lib/use-live-wallet.ts"), "utf8");
+    expect(live).toContain("seedMultichainFromPersisted(lastMultiChainSnapshot, snap?.multichain)");
+    expect(live).toContain("lastMultiChainSnapshot = seed;");
+  });
+
+  it("the empty-wallet notice never renders while the live total is unresolved", () => {
+    const overview = readFileSync(join(SRC, "app/(app)/wallet/wallet-overview.tsx"), "utf8");
+    expect(overview).toContain("liveTotal !== null && totalPortfolio === 0");
+  });
+});
+
+describe("user-change reset ordering", () => {
+  it("runs the reset as a layout effect declared before the hydration seed", () => {
+    const liveWallet = readFileSync(join(SRC, "lib/use-live-wallet.ts"), "utf8");
+    // The cold-load sequence mounts with walletUserId null and resolves to the user id in a
+    // later commit, which fires the reset on the SAME user. As a passive effect it ran after
+    // the hydration seed and wiped it; in layout order the reset clears first and the seed
+    // refills pre-paint. Both effects must stay layout effects with the reset declared first.
+    const resetIdx = liveWallet.indexOf("previousActiveUserRef.current = walletUserId");
+    expect(resetIdx).toBeGreaterThan(-1);
+    const effectStart = liveWallet.lastIndexOf("useLayoutEffect(() => {", resetIdx);
+    const passiveStart = liveWallet.lastIndexOf("useEffect(() => {", resetIdx);
+    expect(effectStart).toBeGreaterThan(passiveStart);
+    const seedIdx = liveWallet.indexOf("seedMultichainFromPersisted(lastMultiChainSnapshot");
+    expect(seedIdx).toBeGreaterThan(resetIdx);
+  });
+});

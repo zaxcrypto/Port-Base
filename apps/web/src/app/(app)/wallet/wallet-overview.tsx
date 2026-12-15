@@ -179,7 +179,9 @@ export function WalletOverview({
   const balInnerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   // Empty wallet: testnet points at the free test-USDC faucet, mainnet at the Base deposit QR.
-  const showNotice = wallet !== null && totalPortfolio === 0;
+  // Gated on a RESOLVED total: while live data is still syncing `liveTotal` is null and the
+  // zero-fallback would flash "Wallet empty" over a funded wallet on every remount.
+  const showNotice = wallet !== null && liveTotal !== null && totalPortfolio === 0;
 
   useEffect(() => {
     const wrap = wrapRef.current;

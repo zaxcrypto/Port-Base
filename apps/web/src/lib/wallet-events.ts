@@ -4,6 +4,7 @@ import { db } from "@/db/client";
 import { log } from "./log";
 import { listenOnSharedPgConnection } from "./pg-listen";
 import { deleteWalletBalanceSnapshotsForUser } from "./wallet-balance-cache";
+import { deleteWalletLkgSnapshotsForUser } from "./wallet-lkg-store";
 import { deleteWalletRouteSyncEntriesForUser } from "./wallet-route-sync";
 
 /**
@@ -115,9 +116,17 @@ async function publish(envelope: Omit<WalletBusEnvelope, "origin">): Promise<voi
   const full: WalletBusEnvelope = { ...envelope, origin: bus.instanceId };
   dispatchLocal(full);
   try {
+    // The persisted LKG row is invalidated once here on the publishing instance (the in-memory
+    // drop above runs on every instance via dispatchLocal): a cold connect after this event
+    // must revalidate against the chain instead of replaying a pre-event Postgres snapshot.
+    const lkgDrop =
+      envelope.kind === "balance" ? deleteWalletLkgSnapshotsForUser(db(), envelope.userId) : Promise.resolve();
     const serialized = JSON.stringify(full);
-    if (Buffer.byteLength(serialized, "utf8") > MAX_NOTIFY_BYTES) return;
-    await db().execute(sql`select pg_notify(${CHANNEL}, ${serialized})`);
+    if (Buffer.byteLength(serialized, "utf8") > MAX_NOTIFY_BYTES) {
+      await lkgDrop;
+      return;
+    }
+    await Promise.all([db().execute(sql`select pg_notify(${CHANNEL}, ${serialized})`), lkgDrop]);
   } catch (error) {
     log.warn("Wallet pg_notify failed (local subscribers already notified)", {
       error: error instanceof Error ? error.message : String(error),
