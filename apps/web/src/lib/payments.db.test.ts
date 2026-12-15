@@ -557,6 +557,62 @@ describeDb("payments", () => {
     expect(afterRetry).toMatchObject({ circleTxId: "circle-tx-deposit", failureReason: null }); // recipient not on Fazer: escrow
   });
 
+  it("fails a payment on the first attempt when the submission error is permanent", async () => {
+    const sender = await account();
+    const created = await createPayment(t.db, deps({ people: { jack: profile("jack", "7021") } }), send(sender.id, "jack", SMALL));
+    if (!created.ok) throw new Error(created.reason);
+
+    const intentBindingError = new Error(
+      "Intent binding unverified on Arc Testnet at 0x00000000000000000000000000000000000e5c20: depositIntentNonce does not exist on the deployment. The deployed contract predates intent-bound authorizations and must be redeployed from the current contracts before gasless execution can sign for it.",
+    );
+    intentBindingError.name = "IntentBindingUnverifiedError";
+    const calls: unknown[] = [];
+    const permanentRail: PaymentRail = {
+      async pay() {
+        throw intentBindingError;
+      },
+      async deposit(args) {
+        calls.push(args);
+        throw intentBindingError;
+      },
+    };
+    await processPayment(t.db, created.payment.id, permanentRail);
+
+    const [row] = await t.db.select().from(payments).where(eq(payments.id, created.payment.id));
+    expect(row).toMatchObject({ status: "failed", circleTxId: null, submitAttempts: 1 });
+    expect(row.failureReason).toContain("Intent binding unverified");
+
+    // A permanent failure never retries: the payment is final, so later submissions are no-ops.
+    await processPayment(t.db, created.payment.id, permanentRail);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("fails a payment on the first attempt when the sender has no wallet", async () => {
+    const sender = await account();
+    const created = await createPayment(t.db, deps({ people: { jack: profile("jack", "7022") } }), send(sender.id, "jack", SMALL, { networkMode: "testnet" }));
+    if (!created.ok) throw new Error(created.reason);
+    // A wallet deleted after recording can never reappear for this payment: permanent by construction.
+    await t.db.delete(wallets).where(and(eq(wallets.userId, sender.id), eq(wallets.networkMode, "testnet")));
+
+    const { r, calls } = rail();
+    await processPayment(t.db, created.payment.id, r);
+
+    expect(calls).toHaveLength(0);
+    const [row] = await t.db.select().from(payments).where(eq(payments.id, created.payment.id));
+    expect(row).toMatchObject({ status: "failed", circleTxId: null, submitAttempts: 1, failureReason: "Sender has no wallet" });
+  });
+
+  it("keeps retrying transient submission errors instead of failing fast", async () => {
+    const sender = await account();
+    const created = await createPayment(t.db, deps({ people: { jack: profile("jack", "7023") } }), send(sender.id, "jack", SMALL));
+    if (!created.ok) throw new Error(created.reason);
+
+    const failing = rail(true);
+    await processPayment(t.db, created.payment.id, failing.r);
+    const [row] = await t.db.select().from(payments).where(eq(payments.id, created.payment.id));
+    expect(row).toMatchObject({ status: "pending", submitAttempts: 1, failureReason: "Circle timed out" });
+  });
+
   it("shows a payment only to its sender, and lists theirs newest first", async () => {
     const sender = await account();
     const stranger = await account();

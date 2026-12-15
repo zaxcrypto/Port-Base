@@ -18,6 +18,7 @@ import { tokenizedStockSeed } from "./tokenized-stocks";
 import { computeClaimFee, dotsFee, feeWithinContractCap } from "./fees";
 import { sha256 } from "./hash";
 import { deterministicUuid } from "./ids";
+import { log } from "./log";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
 import { PLATFORM_INFO, type Platform } from "./platforms";
 import { isTelegramUsernameAccountId } from "./telegram";
@@ -452,6 +453,18 @@ const PROCESSING_LEASE_MS = 3 * 60 * 1000;
 export const MAX_SUBMIT_ATTEMPTS = 5;
 
 /**
+ * Submission errors a retry can never fix: the state they describe (a missing wallet row, an escrow
+ * deployment that predates intent-bound authorizations) does not change on its own. Retrying them for
+ * days only leaves the sender staring at a spinner, so they fail the payment on the first attempt.
+ * Matched structurally so this module never imports the chains that throw them.
+ */
+export function isPermanentSubmitError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "IntentBindingUnverifiedError") return true;
+  return error.message === "Sender has no wallet" || error.message === "Recipient has no wallet";
+}
+
+/**
  * Submit a recorded payment to Circle. Safe to call any number of times and concurrently: one worker
  * takes a short lease, a submitted payment is never submitted again, and the Circle idempotency keys
  * come from the payment ID. On failure the payment stays pending with the error, for a later retry.
@@ -506,13 +519,18 @@ export async function processPayment(db: Database, paymentId: string, rail: Paym
     await db.update(payments).set({ circleTxId, processingUntil: null, failureReason: null }).where(eq(payments.id, leased.id));
   } catch (error) {
     const attempts = leased.submitAttempts + 1;
+    const permanent = isPermanentSubmitError(error);
+    const message = error instanceof Error ? error.message.slice(0, 500) : "Unknown error";
+    // Submission failures were previously only written to the row, invisible to error tracking;
+    // logging them is what makes a broken pipeline (bad deployment, Circle outage) surface in minutes.
+    log.error("payment submission failed", { paymentId: leased.id, attempt: attempts, permanent, error: message });
     await db
       .update(payments)
       .set({
         processingUntil: null,
         submitAttempts: attempts,
-        failureReason: error instanceof Error ? error.message.slice(0, 500) : "Unknown error",
-        ...(attempts >= MAX_SUBMIT_ATTEMPTS ? { status: "failed" as const } : {}),
+        failureReason: message,
+        ...(attempts >= MAX_SUBMIT_ATTEMPTS || permanent ? { status: "failed" as const } : {}),
       })
       .where(eq(payments.id, leased.id));
   }

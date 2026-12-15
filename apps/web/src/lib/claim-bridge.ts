@@ -32,7 +32,7 @@ import { log } from "./log";
 import { NETWORK_MODES, parseNetworkMode, type NetworkMode } from "./network-mode";
 import { notifyUserEmail, renderClaimConfirmedEmail } from "./transactional-emails";
 import { emitWalletBalanceEvent } from "./wallet-events";
-import { processPayment } from "./payments";
+import { processPayment, type PaymentRail } from "./payments";
 import { submitClaim, submitRefunds, syncRelays } from "./relay";
 import { trackingDeps } from "./services";
 import { computeBpsCeiling, solanaAddressToUsdcAtaBytes32 } from "./solana-cctp";
@@ -54,6 +54,53 @@ export async function processAndSyncPayment(database: Database, paymentId: strin
   if (row?.status === "pending" && row.circleTxId) {
     await waitForCircleTxConfirmed(row.circleTxId, 90_000, row.networkMode);
     await syncPayment(database, paymentId, trackingDeps(row.networkMode));
+  }
+}
+
+/**
+ * How long after a failed submission attempt a status poll waits before driving the next one. Grows
+ * exponentially with the attempt count so a Circle outage is retried for minutes, not seconds, while
+ * a burst of polling clients can never turn into a submission storm against Circle's API.
+ */
+export function resubmitThrottleMs(submitAttempts: number): number {
+  return Math.min(15_000 * 2 ** Math.max(0, submitAttempts - 1), 120_000);
+}
+
+/**
+ * Actively reconciles a pending payment that never reached Circle (no `circleTxId` yet): the payment
+ * the "Confirming" screen otherwise waits on for the twice-daily cron. The processing lease makes
+ * concurrent nudges no-ops, fresh failures back off exponentially, and permanent submission errors
+ * (a pre-intent-binding escrow deployment, a missing wallet) fail the payment outright on the first
+ * attempt instead of spinning forever. When the submission lands, the deposit syncs in the same
+ * request, so the receipt flips to its settled state without another poll round-trip.
+ */
+export async function nudgeUnsubmittedPayment(
+  database: Database,
+  paymentId: string,
+  deps: { rail?: PaymentRail; syncAfterSubmit?: (paymentId: string) => Promise<void> } = {},
+): Promise<void> {
+  try {
+    const [row] = await database
+      .select({
+        id: payments.id,
+        status: payments.status,
+        circleTxId: payments.circleTxId,
+        processingUntil: payments.processingUntil,
+        submitAttempts: payments.submitAttempts,
+        updatedAt: payments.updatedAt,
+        networkMode: payments.networkMode,
+      })
+      .from(payments)
+      .where(eq(payments.id, paymentId));
+    if (!row || row.status !== "pending" || row.circleTxId) return;
+    const now = Date.now();
+    if (row.processingUntil && row.processingUntil.getTime() > now) return;
+    if (row.submitAttempts > 0 && now - row.updatedAt.getTime() < resubmitThrottleMs(row.submitAttempts)) return;
+    await processPayment(database, paymentId, deps.rail ?? circlePaymentRail);
+    if (deps.syncAfterSubmit) await deps.syncAfterSubmit(paymentId);
+    else await nudgePendingDeposits(database, { paymentId });
+  } catch (err) {
+    log.error("nudgeUnsubmittedPayment failed", { paymentId, error: err instanceof Error ? err.message : String(err) });
   }
 }
 

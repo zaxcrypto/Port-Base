@@ -5,6 +5,7 @@ import { mockMode, mockPayment } from "@/lib/api/mocks";
 import {
   nudgeClaimSettlement,
   nudgePendingDeposits,
+  nudgeUnsubmittedPayment,
   submitAndSettleRefund,
 } from "@/lib/claim-bridge";
 import { apiError, mockResponse, guarded } from "@/lib/http";
@@ -34,6 +35,12 @@ async function handleGet(request: NextRequest, ctx: RouteContext<"/api/payments/
 
   if (row.status === "pending" && row.circleTxId) {
     await nudgePendingDeposits(database, { paymentId: row.id });
+    row = (await visiblePayment(database, user.id, id, mode)) ?? row;
+  } else if (row.status === "pending" && !row.circleTxId) {
+    // A payment that never reached Circle otherwise hangs here until the twice-daily cron retries
+    // it: reconcile it now (leased, throttled), so transient submission failures recover in seconds
+    // and permanent ones flip the receipt to its failed state instead of spinning forever.
+    await nudgeUnsubmittedPayment(database, row.id);
     row = (await visiblePayment(database, user.id, id, mode)) ?? row;
   } else if (
     row.senderUserId === user.id &&
