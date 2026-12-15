@@ -7,7 +7,7 @@ export const privacyDoc: LegalDoc = {
   title: "Privacy Policy",
   description: "How Fazer - the fazer.pro web app and the Fazer Chrome extension - collects, uses, retains and protects your data.",
   summary: [
-    "Fazer processes the minimum data needed to run a non-custodial payments wallet: your sign-in identity, your public wallet addresses, your settings, and the payment and claim metadata you create.",
+    "Fazer processes the minimum data needed to run its payments wallet service: your sign-in identity, your public wallet addresses, your settings, and the payment and claim metadata you create.",
     "The Fazer Chrome extension reads only what it needs to place a Pay button on supported social profiles and to open Fazer in a side panel. It never collects private keys, seed phrases, passkey credentials, browsing history or page content beyond the visible profile handle you choose to pay.",
     "Fazer does not sell your personal data and does not share it for advertising. Payments settle on public blockchains, where transaction data is public and permanent.",
   ],
@@ -65,7 +65,7 @@ export const privacyDoc: LegalDoc = {
         "The extension does not collect, transmit or persist, and the Service never receives:",
       ],
       list: [
-        "Private keys or seed phrases. The Service is non-custodial and has no private-key export.",
+        "Private keys or seed phrases. Keys for user wallets exist only inside the wallet-infrastructure providers (Coinbase CDP on mainnet, Circle on testnet); the Service has no private-key export and Fazer never sees raw key material.",
         "Unencrypted passkey or WebAuthn credentials, biometric data, or raw passwords - passkey public keys and salted password hashes only, where you enroll them.",
         "Your browsing history, or page content beyond the visible profile handle or recipient hint needed to prefill the payment you asked to make.",
         "Keystrokes or form contents on other sites (no keylogging).",
@@ -116,14 +116,14 @@ export const privacyDoc: LegalDoc = {
       heading: "Retention",
       paragraphs: [
         "We keep account data for as long as your account exists, and for the period afterwards needed for legal, tax or dispute purposes. Operational and security logs - request logs, anti-abuse signals and App Lock events - are kept for up to 90 days. Push subscriptions are removed when you unsubscribe or sign out.",
-        "Private keys, seed phrases and unencrypted passkey credentials are never collected or stored by Fazer - at no point does the Service have them to retain. Public blockchain data cannot be deleted: deleting your account removes account data except records we must keep (for example for fraud prevention or legal compliance), but cannot remove on-chain records.",
+        "Unencrypted passkey credentials are never collected or stored by Fazer - at no point does the Service have them to retain - and raw wallet key material never leaves the infrastructure providers, so Fazer has no keys to retain either. Public blockchain data cannot be deleted: deleting your account removes account data except records we must keep (for example for fraud prevention or legal compliance), but cannot remove on-chain records.",
       ],
     },
     {
       id: "security",
       heading: "Security",
       paragraphs: [
-        "We apply industry-standard measures: TLS in transit, hashed storage of verification material (claim passwords and PINs are stored only as slow salted hashes), passkey-bound step-up authorization for sensitive actions, App Lock, scoped API access and abuse monitoring. Details are in the Security & Non-Custodial Model document. No system is perfectly secure; keep your devices and accounts protected.",
+        "We apply industry-standard measures: TLS in transit, hashed storage of verification material (claim passwords and PINs are stored only as slow salted hashes), passkey-bound step-up authorization for sensitive actions, App Lock, scoped API access and abuse monitoring. Details are in the Security & Key Management document. No system is perfectly secure; keep your devices and accounts protected.",
       ],
     },
     {

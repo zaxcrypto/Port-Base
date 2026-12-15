@@ -6,7 +6,7 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {DotsPayEscrow} from "../src/DotsPayEscrow.sol";
 import {TestToken} from "./mocks/TestToken.sol";
 
-/// @title DotsPayEscrow non-custodial invariants
+/// @title DotsPayEscrow solvency and lifecycle invariants
 /// @notice Proves the escrow's hard rules end to end: a claim dies the second refunds open, a refund
 /// only ever pays the deposit's original sender whoever calls it, claim and refund can never both
 /// land, and no admin function can move escrowed funds anywhere else.

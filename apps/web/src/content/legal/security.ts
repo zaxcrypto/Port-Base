@@ -4,19 +4,19 @@ const P = LEGAL_PARTY;
 
 export const securityDoc: LegalDoc = {
   slug: "security",
-  title: "Security & Non-Custodial Model",
-  description: "How Fazer's non-custodial security model works: who holds keys, how actions are verified, how held payments are protected, and how to report vulnerabilities.",
+  title: "Security & Key Management",
+  description: "How Fazer's security model works: who holds wallet keys, how actions are verified, how held payments are protected, and how to report vulnerabilities.",
   summary: [
-    "Fazer is non-custodial software: assets live in smart accounts you control and in on-chain contracts, not in Fazer's custody. Sensitive actions require fresh authorization - a passkey assertion or a 6-digit Payment PIN bound to the exact action - not just a session cookie.",
+    "You never handle a seed phrase or raw private key on Fazer: wallet keys live inside third-party wallet-infrastructure providers and signing happens there, coordinated by Fazer's backend. Sensitive actions require fresh authorization - a passkey assertion or a 6-digit Payment PIN bound to the exact action - not just a session cookie.",
     "This document describes the model in plain language, the boundaries of what it does and does not guarantee, how we protect data, and how to report vulnerabilities.",
   ],
   sections: [
     {
-      id: "non-custodial",
-      heading: "Non-custodial design",
+      id: "key-management",
+      heading: "Who holds the keys",
       paragraphs: [
-        "Fazer never takes custody of your assets. Mainnet wallets are Coinbase CDP Smart Accounts: signing is performed by Coinbase's infrastructure for transactions you authorize through the Service; Fazer does not hold exportable private keys, and there is no seed-phrase or private-key export feature anywhere in the Service. On Arc testnet, wallets are Circle developer-controlled wallets; testnet assets have no monetary value.",
-        "This model means Fazer cannot move your funds without a request you authorize - and it also means Fazer generally cannot reverse, recover or freeze funds for you, including after a hack of your own credentials, a mistaken transaction, or a protocol failure. Recovery paths that exist (for example refunds of unclaimed payments) are contract features, not Fazer custody.",
+        "You never manage a seed phrase or raw private key with Fazer, and there is no seed-phrase or private-key export feature anywhere in the Service. On Base mainnet your wallet is a Coinbase CDP Smart Account: its keys are held inside Coinbase's infrastructure, which signs transactions when Fazer's backend requests it after authenticating you. On Arc testnet, wallets are Circle developer-controlled wallets on the same model; testnet assets have no monetary value. Fazer itself does not hold exportable private keys either - key material exists only inside the infrastructure providers.",
+        "This means transacting always depends on Fazer's backend and the infrastructure providers being available and acting correctly: your control over the wallet runs through the Service's authentication and verification, not through keys only you possess. It also means Fazer generally cannot reverse, recover or freeze funds for you once a transaction is broadcast, including after a hack of your own credentials, a mistaken transaction, or a protocol failure. Recovery paths that exist (for example refunds of unclaimed payments) are contract features.",
         "Because signing depends on infrastructure providers (Coinbase CDP on mainnet, Circle on testnet), the availability and security of those providers affects your ability to transact, as described in the Risk Disclosure.",
       ],
     },
@@ -56,7 +56,7 @@ export const securityDoc: LegalDoc = {
       id: "monitoring",
       heading: "Monitoring and abuse prevention",
       paragraphs: [
-        "The Service enforces per-route rate limits, claim limits (account-age rules and daily claim caps), payment limits with approval gates, and request-origin checks. Security-relevant events are logged for abuse investigation. These controls protect the interface and the funds-moving backend; they cannot reach into self-custodial on-chain assets.",
+        "The Service enforces per-route rate limits, claim limits (account-age rules and daily claim caps), payment limits with approval gates, and request-origin checks. Security-relevant events are logged for abuse investigation. These controls protect the interface and the backend through which every transaction is coordinated.",
       ],
     },
     {

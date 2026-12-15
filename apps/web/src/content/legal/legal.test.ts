@@ -105,12 +105,13 @@ describe("legal content requirements", () => {
     expect(text).toContain("AS IS");
     expect(text).toContain("AS AVAILABLE");
     const lower = text.toLowerCase();
-    expect(lower).toContain("non-custodial");
+    expect(lower).toContain("coinbase cdp");
+    expect(lower).toContain("infrastructure provider");
     for (const phrase of [
       "money transmitter",
       "bank",
       "broker-dealer",
-      "custodian",
+      "custody",
       "adviser",
       "smart-contract",
       "oracle",
@@ -184,7 +185,7 @@ describe("legal content requirements", () => {
 
   it("acceptable-use covers illegal finance and the enforcement boundary", () => {
     const text = allText(acceptableUseDoc).toLowerCase();
-    for (const phrase of ["ofac", "sanctions", "money laundering", "terrorist financing", "on-chain assets", "phish"]) {
+    for (const phrase of ["ofac", "sanctions", "money laundering", "terrorist financing", "on-chain", "phish"]) {
       expect(text, `aup must mention "${phrase}"`).toContain(phrase);
     }
   });
@@ -196,9 +197,9 @@ describe("legal content requirements", () => {
     }
   });
 
-  it("security covers verification, non-custody and disclosure contact", () => {
+  it("security covers verification, key management and disclosure contact", () => {
     const text = allText(securityDoc).toLowerCase();
-    for (const phrase of ["passkey", "6-digit", "non-custodial", "hello@fazer.pro", "vulnerability", "responsible"]) {
+    for (const phrase of ["passkey", "6-digit", "coinbase cdp", "infrastructure", "hello@fazer.pro", "vulnerability", "responsible"]) {
       expect(text, `security must mention "${phrase}"`).toContain(phrase);
     }
   });

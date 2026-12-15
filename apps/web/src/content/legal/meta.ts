@@ -77,5 +77,5 @@ export const LEGAL_NAV: readonly LegalNavEntry[] = [
   { href: "/privacy", label: "Privacy Policy", group: "POLICIES" },
   { href: "/acceptable-use", label: "Acceptable Use Policy", group: "POLICIES" },
   { href: "/risk-disclosure", label: "Risk Disclosure", group: "POLICIES" },
-  { href: "/security", label: "Security & Non-Custodial Model", group: "PRIVACY & SECURITY" },
+  { href: "/security", label: "Security & Key Management", group: "PRIVACY & SECURITY" },
 ] as const;

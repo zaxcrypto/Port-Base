@@ -7,8 +7,8 @@ export const termsDoc: LegalDoc = {
   title: "Terms of Service",
   description: "The Terms of Service for using Fazer: the fazer.pro web app, the Fazer Chrome extension, and Fazer's Telegram, Discord and X integrations.",
   summary: [
-    "Fazer is software: a self-custodial interface to your own wallets, smart accounts and third-party protocols. Fazer is not a bank, broker-dealer, custodian, investment adviser, exchange or money transmitter, and nothing on Fazer is financial, legal or tax advice.",
-    "Your wallets are non-custodial. Transactions you authorize are irreversible once broadcast, and Fazer cannot reverse, recover, freeze or move your funds. Payments sent to social handles wait to be claimed by the verified account owner and return to the sender after the window the sender chose.",
+    "Fazer is software for payments and wallet services where keys are held by third-party wallet infrastructure and every sensitive action requires your verification. Fazer is not a bank, broker-dealer, investment adviser, exchange or money transmitter, and nothing on Fazer is financial, legal or tax advice.",
+    "You never handle a seed phrase or raw private key: wallet keys are held inside infrastructure providers (Coinbase CDP on mainnet, Circle on testnet) that sign when Fazer's backend requests it after authenticating you. Transactions are irreversible once broadcast, and Fazer cannot reverse, recover or freeze them. Payments sent to social handles wait to be claimed by the verified account owner and return to the sender after the window the sender chose.",
     "Using Fazer means accepting real risks: smart-contract bugs, hacks, protocol failures, liquidations, depegs, oracle errors and user mistakes. The Risk Disclosure describes them; the Acceptable Use Policy describes what you may not do.",
   ],
   sections: [
@@ -26,8 +26,8 @@ export const termsDoc: LegalDoc = {
       id: "the-service",
       heading: "The Service",
       paragraphs: [
-        "Fazer provides a software interface to blockchain networks and third-party protocols. Through the Service you can manage self-custodial smart accounts and wallets, send payments to people by their social handles or addresses, claim payments sent to your handles, swap tokens through third-party aggregators, interact with third-party protocols such as Morpho lending markets, and view tokenized assets issued by third parties.",
-        "Fazer provides software only. Fazer is not a bank, credit union, broker-dealer, investment adviser, custodian, fiduciary, exchange or money transmitter. Fazer does not execute, clear or settle transactions on your behalf; transactions are signed and broadcast by your self-custodial accounts through infrastructure providers. Fazer does not provide financial, investment, legal, accounting or tax advice, and nothing in the Service is a recommendation, offer or solicitation to buy, sell or hold any asset.",
+        "Fazer provides a software interface to blockchain networks and third-party protocols. Through the Service you can manage wallets provisioned for you with third-party key-management infrastructure, send payments to people by their social handles or addresses, claim payments sent to your handles, swap tokens through third-party aggregators, interact with third-party protocols such as Morpho lending markets, and view tokenized assets issued by third parties.",
+        "Fazer provides software only. Fazer is not a bank, credit union, broker-dealer, investment adviser, fiduciary, exchange or money transmitter. Transactions are signed and broadcast by third-party wallet-infrastructure providers at the coordination of Fazer's backend after authenticating you and enforcing the verification the Service requires. Fazer does not provide financial, investment, legal, accounting or tax advice, and nothing in the Service is a recommendation, offer or solicitation to buy, sell or hold any asset.",
         "Fazer does not issue digital assets. USDC is issued by Circle, tokenized stocks such as the B20 assets are issued by their own issuers, and lending markets are operated by Morpho and the third parties that create them. Those assets and protocols are governed by their own terms, which are separate from these Terms.",
       ],
     },
@@ -48,19 +48,19 @@ export const termsDoc: LegalDoc = {
       id: "accounts",
       heading: "Your account and credentials",
       paragraphs: [
-        "You sign in with a supported identity provider, such as Google, Telegram or a linked social account. Fazer then helps you access self-custodial smart accounts and wallets associated with your identity.",
+        "You sign in with a supported identity provider, such as Google, Telegram or a linked social account. Fazer then provisions and opens wallets associated with your identity, whose keys are held by the wallet-infrastructure providers described in these Terms.",
         "You are solely responsible for your devices, your identity-provider accounts, your passkeys, your 6-digit Payment PIN, any account password you set, your App Lock settings, your email account, your Telegram account and every social account you use with the Service. Keep them secure, keep your devices free of malware, and keep recovery methods current.",
         "Anyone who gains access to your signed-in session, your unlocked device, your identity-provider account or your verification credentials may be able to act through the Service as you. Fazer cannot distinguish them from you. Actions confirmed with a valid passkey or PIN are treated as authorized by you. Notify us promptly at " + P.contactEmail + " if you suspect unauthorized access.",
         "Fazer's verification flows - passkey assertions and the Payment PIN bound to the exact action - reduce the risk of unauthorized transactions, but no security measure removes all risk. You bear the consequences of credentials you lose, share or fail to protect, to the fullest extent the law allows.",
       ],
     },
     {
-      id: "non-custodial",
-      heading: "Non-custodial software and smart contracts",
+      id: "key-management",
+      heading: "Wallet keys and smart contracts",
       paragraphs: [
-        "The Service is non-custodial. Your digital assets are held in smart accounts and wallets you control, or in on-chain contracts you choose to interact with. Fazer does not hold, take possession of, or take title to your assets, and Fazer cannot move your funds without a request you authorized.",
-        "Blockchain transactions are irreversible once broadcast. Fazer cannot reverse, cancel, recover, freeze or refund a confirmed transaction, and cannot retrieve assets sent to a wrong address, to a compromised account, or lost through a protocol failure. Testnet assets have no monetary value and cannot be recovered as value.",
-        "Some infrastructure - for example Coinbase CDP Smart Accounts and their signing and paymaster services, or Circle wallets on testnet - is operated by third parties under their own terms. Those providers' keys, systems and policies are outside Fazer's control, and their failure, suspension or compromise can affect your assets.",
+        "You never manage a seed phrase or raw private key with the Service. Your wallet keys are generated, held and used to sign inside third-party wallet-infrastructure providers - Coinbase CDP Smart Accounts on Base mainnet, Circle developer-controlled wallets on Arc testnet - at the coordination of Fazer's backend. Fazer itself does not hold exportable private keys. Access to your wallet and every sensitive action is gated by your sign-in and by server-enforced step-up verification (a passkey, your 6-digit Payment PIN or your account password).",
+        "Because keys are held this way, transacting depends on the Service and those providers: you cannot sign outside them, and their failure, suspension or compromise can affect your assets. Blockchain transactions are irreversible once broadcast. Fazer cannot reverse, cancel, recover, freeze or refund a confirmed transaction, and cannot retrieve assets sent to a wrong address, to a compromised account, or lost through a protocol failure. Testnet assets have no monetary value and cannot be recovered as value.",
+        "The wallet infrastructure is operated by third parties under their own terms - for example Coinbase CDP Smart Accounts and their signing and paymaster services, or Circle wallets on testnet. Those providers' keys, systems and policies are outside Fazer's control. Custody of wallet key material sits with those providers: Fazer itself never holds or takes possession of your keys, and its role is limited to coordinating signing after authenticating you.",
       ],
     },
     {
@@ -119,8 +119,8 @@ export const termsDoc: LegalDoc = {
       heading: "Suspension and termination",
       paragraphs: [
         "You may stop using the Service at any time. Fazer may suspend or terminate your access to the interface and APIs, in whole or in part, at any time, for conduct that violates these Terms or the Acceptable Use Policy, for legal or security reasons, or to protect the Service or others.",
-        "Suspension and termination affect interface access only. They cannot reach your self-custodial assets: assets in smart accounts you control, in on-chain payment contracts and in third-party protocols remain on-chain under your keys and those contracts' rules. Recovering them outside the interface is your responsibility.",
-        "Provisions that by their nature survive - including non-custodial disclaimers, warranty disclaimers, liability limits, indemnification, governing law and dispute resolution - survive termination.",
+        "Suspension and termination affect your access to the Service, through which all wallet actions are coordinated. Assets already settled on-chain remain governed by the relevant contracts' rules, and unclaimed held payments remain refundable or claimable under the payment contract's rules independent of the interface. Recovering assets outside the interface is your responsibility.",
+        "Provisions that by their nature survive - including the key-management and wallet disclosures, warranty disclaimers, liability limits, indemnification, governing law and dispute resolution - survive termination.",
       ],
     },
     {

@@ -8,7 +8,7 @@ export const acceptableUseDoc: LegalDoc = {
   description: "The conduct rules for Fazer: what you may not do on fazer.pro, the Chrome extension, and Fazer's Telegram, Discord and X integrations.",
   summary: [
     "This policy is part of the Terms of Service. It protects users, the Service and the financial system: no illegal finance, no fraud, no abuse of payments or claims, no attacks on the interface or its infrastructure.",
-    "Enforcement limits what our interface does - rate limits, suspensions, withheld claim signatures. It cannot move or freeze your self-custodial on-chain assets, which remain under your keys and the contracts' rules.",
+    "Enforcement limits what our interface does - rate limits, suspensions, withheld claim signatures. Assets already broadcast or held under on-chain contracts remain governed by those contracts' rules.",
   ],
   sections: [
     {
@@ -57,7 +57,7 @@ export const acceptableUseDoc: LegalDoc = {
         "You may not:",
       ],
       list: [
-        "Attack, probe, overload or disrupt the Service, its APIs or the smart contracts and protocols it interfaces with, except good-faith security research within the scope described in the Security & Non-Custodial Model.",
+        "Attack, probe, overload or disrupt the Service, its APIs or the smart contracts and protocols it interfaces with, except good-faith security research within the scope described in the Security & Key Management document.",
         "Scrape the Service at scale, or automate interaction with it through unauthorized bots, except integrations we expressly enable.",
         "Circumvent rate limits, verification steps, App Lock, Fetch Metadata/CSRF protections or other security controls.",
         "Reverse engineer, copy or resell the proprietary interface, or remove security controls from the extension.",
@@ -76,7 +76,7 @@ export const acceptableUseDoc: LegalDoc = {
       heading: "Enforcement",
       paragraphs: [
         "When we detect or reasonably suspect violations we may, without notice where warranted: rate-limit or refuse requests, restrict or suspend interface and API access, withhold claim signatures where legally required, disable extension or bot features, and report to platforms or authorities.",
-        "Enforcement acts on the interface and our servers only. It does not and cannot move, freeze or confiscate your self-custodial on-chain assets; those remain under your keys and the relevant contracts' rules. Recovering assets outside the interface is your responsibility.",
+        "Enforcement acts on the interface and our servers: it can suspend or end your access to the Service, through which all wallet actions are coordinated. It does not alter on-chain contracts or assets already settled under their rules, and recovering assets outside the interface is your responsibility.",
         "We cooperate with valid legal process, sanctions obligations and platform abuse reports as the law requires.",
       ],
     },

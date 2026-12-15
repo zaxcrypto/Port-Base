@@ -97,7 +97,7 @@ const CAPABILITIES = [
   { icon: Sparkles, title: "Sponsored gas", body: "50 free Arc transfers a day." },
   { icon: ArrowLeftRight, title: "CCTP V2", body: "Native USDC, 1:1 across chains." },
   { icon: TrendingUp, title: "Morpho yield", body: "Curated USDC vaults." },
-  { icon: Wallet, title: "No seed phrase", body: "Circle wallets, Fazer security." },
+  { icon: Wallet, title: "No seed phrase", body: "Coinbase CDP smart accounts on mainnet, Fazer security." },
 ] as const;
 
 /** Versine-style bento of live product flows. */

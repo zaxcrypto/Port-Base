@@ -4,7 +4,7 @@ How Fazer keeps money safe on Arc testnet, what must change before mainnet, and 
 
 ## Trust model
 
-- **Circle holds the keys.** Every user wallet is a Circle developer-controlled smart contract account; Circle signs on the backend's request, and neither users nor Fazer hold a private key. Fazer is therefore the custodian of user funds, which the terms must say plainly (#34).
+- **Infrastructure providers hold the keys.** On Base mainnet every user wallet is a Coinbase CDP smart account whose keys live inside Coinbase's infrastructure; on Arc testnet every wallet is a Circle developer-controlled wallet. Signing happens inside the provider on the backend's request, after the user authenticates and passes step-up verification - neither users nor Fazer hold a raw private key. Users therefore depend on the Service and the providers to transact, which the terms must say plainly (#34).
 - **The escrow trusts one claim signer.** `DotsPayEscrow` releases a deposit to any address the backend's claim signer approves. Whoever holds that key can redirect every held deposit within its 15-minute signature windows. Protecting it is the most important item below.
 - **A linked account claims only into its own wallet.** Linking proves an account with its platform's sign-in, made by the signed-in Google user in the same browser, and payments to a linked account then land straight in that user's wallet. So what was held for the account before the link claims into that same wallet with no fresh sign-in (`/api/claim/linked`, #121), and anywhere else still needs a claim session. Both ways run the same checks and share one daily cap per account.
 - **The escrow owner** can pause payments, deposits and claims (never refunds), rotate the claim signer and the treasury, and change the token allowlist. It cannot move funds.
@@ -111,7 +111,8 @@ The extension frames Fazer's `/panel` and `/verify/[intentId]` on other sites, s
 | Secret | Where it lives on testnet | Who can do what with it |
 | --- | --- | --- |
 | `CLAIM_SIGNER_PRIVATE_KEY` | server env | Approve any escrow claim. **Moves to a KMS before mainnet.** |
-| `CIRCLE_API_KEY`, `CIRCLE_ENTITY_SECRET` | server env | Sign transactions from every user wallet and the relayer wallet. |
+| `CIRCLE_API_KEY`, `CIRCLE_ENTITY_SECRET` | server env | Sign transactions from every testnet user wallet and the relayer wallet. |
+| `CDP_API_KEY_ID`, `CDP_API_KEY_SECRET`, `CDP_WALLET_SECRET` | server env | Sign transactions from every mainnet user smart account through Coinbase CDP. |
 | Escrow owner key | a deployer keystore (`cast wallet`) | Pause, rotate signer and treasury. **Becomes a multisig behind a timelock before mainnet.** |
 | `BETTER_AUTH_SECRET` | server env | Forge sessions. Rotating it signs everyone out. |
 | `CLAIM_LINK_SECRET` | server env | Recompute claim-link tokens. Rotating it breaks links already shared. |
