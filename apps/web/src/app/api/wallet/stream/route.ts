@@ -24,7 +24,7 @@ import {
   setWalletBalanceSnapshot,
   WALLET_SNAPSHOT_TTL_MS,
 } from "@/lib/wallet-balance-cache";
-import { readWalletLkgSnapshot } from "@/lib/wallet-lkg-store";
+import { readWalletLkgSnapshot, writeWalletLkgSnapshot } from "@/lib/wallet-lkg-store";
 import { describeWalletSyncError } from "@/lib/wallet-sync-error";
 import { ensureWallet, LegacyScaWalletError, readUsdcBalance } from "@/lib/wallets";
 import { readBasePortfolioBalances } from "@/lib/base-balances";
@@ -255,9 +255,15 @@ export async function GET(request: Request) {
               enqueueMultichain(balances);
             }
             if (emittedBalance !== undefined) {
-              setWalletBalanceSnapshot(user.id, mode, {
+              // Persist through to the Postgres-backed LKG store (the write updates the
+              // in-memory L1 too): scale-to-zero instances must serve real multichain data
+              // on cold connects, not an empty map that re-skeletons every row.
+              void writeWalletLkgSnapshot(db(), {
+                userId: user.id,
+                mode,
+                walletAddress: wallet.address,
                 balance: emittedBalance,
-                balanceReadAt: readAt,
+                readAt,
                 multichain: balances,
               });
             }
@@ -405,12 +411,19 @@ export async function GET(request: Request) {
           }
           // Persist the fresh snapshot so later connects (rotation or new tabs) can serve
           // cache-first without any RPC fan-out. Only update when we have a real Arc balance.
+          // This goes through to the Postgres-backed LKG store (updating the in-memory L1
+          // too): serverless instances scale to zero constantly, and a memory-only snapshot
+          // meant cold connects served an empty multichain map - the exact reason token rows
+          // re-skeletoned on every cold start despite being read minutes before.
           if (snapshotArcBalance !== undefined) {
-            setWalletBalanceSnapshot(user.id, mode, {
+            void writeWalletLkgSnapshot(db(), {
+              userId: user.id,
+              mode,
+              walletAddress: wallet.address,
               balance: snapshotArcBalance,
               ...(solanaAddress ? { solanaAddress } : {}),
               ...(evmChainAddress ? { evmChainAddress } : {}),
-              balanceReadAt: snapshotReadAt,
+              readAt: snapshotReadAt,
               multichain: balances,
             });
           }

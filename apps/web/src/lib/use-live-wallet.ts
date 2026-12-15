@@ -60,6 +60,22 @@ export function mergeMultiChainBalances(
   return { ...(prev ?? {}), ...next };
 }
 
+/**
+ * Display-baseline seed for cold loads: the persisted last-known multichain map fills chains
+ * memory does not have, never overwrites a chain memory already carries (live data wins
+ * per-chain), and returns null when the seed adds nothing so callers never clobber state.
+ */
+export function seedMultichainFromPersisted(
+  memory: MultiChainBalances | null | undefined,
+  persisted: MultiChainBalances | null | undefined,
+): MultiChainBalances | null {
+  if (!persisted || Object.keys(persisted).length === 0) return null;
+  const mem = memory ?? {};
+  const merged = { ...persisted, ...mem };
+  if (Object.keys(merged).length <= Object.keys(mem).length) return null;
+  return merged;
+}
+
 /** Client-side bounds for wallet sync fetches so a stalled endpoint can never wedge the UI. */
 export const WALLET_FETCH_TIMEOUT_MS = 12_000;
 /** Hard settle bound for multi-chain rows: past this the "Syncing balance..." state must end. */
@@ -137,13 +153,21 @@ export function getPersistedWalletSnapshot(userId: string | null, mode: NetworkM
 
 function persistDisplaySnapshot(userId: string | null, mode: NetworkMode): void {
   if (!userId || !lastLiveArcBalance || !lastLiveWalletAddress) return;
-  const snapshot = {
-    balance: lastLiveArcBalance,
-    multichain: lastMultiChainSnapshot ?? EMPTY_MULTICHAIN_BALANCES,
-    walletAddress: lastLiveWalletAddress,
-  };
   const memoKey = `${userId}:${mode}`;
   const previous = persistedSnapshotMemo.get(memoKey);
+  // A write before the first multichain payload of the session must not flatten the chain map
+  // back to empty: the persisted rows are what cold loads hydrate from, so the last-known
+  // chains carry forward until live data replaces them.
+  const memoryChains = lastMultiChainSnapshot;
+  const multichain =
+    memoryChains && Object.keys(memoryChains).length > 0
+      ? memoryChains
+      : (previous?.multichain ?? EMPTY_MULTICHAIN_BALANCES);
+  const snapshot = {
+    balance: lastLiveArcBalance,
+    multichain,
+    walletAddress: lastLiveWalletAddress,
+  };
   if (
     previous?.balance === snapshot.balance &&
     previous.walletAddress === snapshot.walletAddress &&
@@ -998,7 +1022,14 @@ export function useLiveWallet(options?: {
     setLocallySignedOut(nextUserId === null);
   }), []);
 
-  useEffect(() => {
+  // Layout effect, not a passive one: this reset must run before the persisted-snapshot
+  // hydration below within the same commit. The common cold-load sequence is mount with
+  // walletUserId null (session unresolved) then resolve to the user id, which fires this
+  // reset on the SAME user - as a passive effect it ran after the hydration seed and wiped
+  // it, leaving rows skeletoned until the first SSE payload despite good last-known values
+  // sitting in localStorage. In layout order the reset clears first and the seed refills
+  // pre-paint, so only genuine account transitions ever show empty rows.
+  useLayoutEffect(() => {
     const previous = previousActiveUserRef.current;
     previousActiveUserRef.current = walletUserId;
     if (previous === undefined || previous === walletUserId) return;
@@ -1350,7 +1381,22 @@ export function useLiveWallet(options?: {
   const [persistedSnapshot, setPersistedSnapshot] = useState<WalletDisplaySnapshot | null>(null);
   useLayoutEffect(() => {
     const update = () => {
-      setPersistedSnapshot(walletUserId ? getPersistedWalletSnapshot(walletUserId, networkMode) : null);
+      const snap = walletUserId ? getPersistedWalletSnapshot(walletUserId, networkMode) : null;
+      setPersistedSnapshot(snap);
+      // Hydrate the chain rows from the persisted last-known snapshot whenever memory lacks
+      // those chains. The hero already uses this snapshot for its total, but the rows only
+      // read the in-memory module snapshot - so every cold page load skeletoned rows (and
+      // held the hero total hostage to the multichain loading flag) even though perfectly
+      // good last-known values sat in localStorage. Live SSE payloads still overwrite
+      // per-chain the moment they land; this is strictly a pre-paint display baseline.
+      const seed = seedMultichainFromPersisted(lastMultiChainSnapshot, snap?.multichain);
+      if (seed) {
+        lastMultiChainSnapshot = seed;
+        setMultiChainBalances((current) =>
+          Object.keys(seed).length > Object.keys(current ?? {}).length ? seed : current,
+        );
+        setIsMultiChainLoading(false);
+      }
     };
     update();
     return subscribePersistedWalletSnapshots(update);

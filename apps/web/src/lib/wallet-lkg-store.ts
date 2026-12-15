@@ -53,6 +53,9 @@ export async function writeWalletLkgSnapshot(
     balance: string;
     multichain?: Record<string, { usdc: number; gas: number }>;
     readAt?: number;
+    /** Memory-only pass-throughs (no DB columns): carried so a write never regresses them. */
+    solanaAddress?: string;
+    evmChainAddress?: string;
   },
 ): Promise<void> {
   const readAt = input.readAt ?? Date.now();
@@ -62,12 +65,15 @@ export async function writeWalletLkgSnapshot(
     balance: input.balance,
     multichain,
     balanceReadAt: readAt,
-    solanaAddress: existing?.solanaAddress,
-    evmChainAddress: existing?.evmChainAddress,
+    solanaAddress: input.solanaAddress ?? existing?.solanaAddress,
+    evmChainAddress: input.evmChainAddress ?? existing?.evmChainAddress,
   });
 
   try {
     if (!(await ensureLkgTable(database))) return;
+    // multichain_json never regresses to empty: every real fan-out keys at least the primary
+    // chain, so an empty incoming map is always a balance-only write (the REST read on a cold
+    // instance) that must not wipe the chain rows the stream fan-out persisted.
     await database.execute(sql`
       INSERT INTO wallet_balance_snapshots (user_id, network_mode, wallet_address, balance, multichain_json, synced_at)
       VALUES (${input.userId}, ${input.mode}, ${input.walletAddress.toLowerCase()}, ${input.balance}, ${JSON.stringify(multichain)}::jsonb, to_timestamp(${Math.floor(readAt / 1000)}))
@@ -75,7 +81,10 @@ export async function writeWalletLkgSnapshot(
       DO UPDATE SET
         wallet_address = EXCLUDED.wallet_address,
         balance = EXCLUDED.balance,
-        multichain_json = EXCLUDED.multichain_json,
+        multichain_json = CASE
+          WHEN EXCLUDED.multichain_json = '{}'::jsonb THEN wallet_balance_snapshots.multichain_json
+          ELSE EXCLUDED.multichain_json
+        END,
         synced_at = EXCLUDED.synced_at
     `);
   } catch {
@@ -127,6 +136,23 @@ export async function readWalletLkgSnapshot(
     return { balance: row.balance, multichain, readAt, source: "cache" };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Drops the persisted LKG rows for a user (all network modes). Called when a balance-changing
+ * event arrives, mirroring the in-memory invalidation in `deleteWalletBalanceSnapshotsForUser`:
+ * without it a cold connect could replay a pre-event Postgres snapshot and reintroduce the
+ * deposit-revert race the memory drop exists to prevent. Best-effort like every write here.
+ */
+export async function deleteWalletLkgSnapshotsForUser(database: Database, userId: string): Promise<void> {
+  try {
+    if (!(await ensureLkgTable(database))) return;
+    await database.execute(sql`
+      DELETE FROM wallet_balance_snapshots WHERE user_id = ${userId}
+    `);
+  } catch {
+    // Best-effort: the in-memory drop already ran, and the next fan-out rewrites the row.
   }
 }
 
