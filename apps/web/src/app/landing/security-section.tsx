@@ -148,7 +148,7 @@ export function SecuritySection() {
           Safe at every step.
         </h2>
         <p className="mt-4 max-w-lg text-[16px] leading-[1.55] text-muted-foreground">
-          Your money stays behind server-enforced rules only you control. Here is how Fazer keeps every dollar safe.
+          Every payment is verified server-side before it can move. Here is how Fazer keeps every dollar safe.
         </p>
 
         <div className="mt-9 divide-y divide-border/70 border-t border-border/70">

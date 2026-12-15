@@ -294,7 +294,7 @@ export function EligibilityWizard({ isOpen, onClose }: { isOpen: boolean; onClos
               <ul className="mt-4 space-y-2.5 rounded-[20px] border border-border/80 bg-muted/40 p-4 text-[13.5px] leading-[1.55] text-foreground/85">
                 <li className="flex gap-2.5">
                   <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#0052FF] dark:bg-[#60a5fa]" aria-hidden="true" />
-                  <span>Non-custodial software interface on Base (not a bank or broker-dealer).</span>
+                  <span>Software interface on Base with provider-managed wallet keys (not a bank or broker-dealer).</span>
                 </li>
                 <li className="flex gap-2.5">
                   <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#0052FF] dark:bg-[#60a5fa]" aria-hidden="true" />

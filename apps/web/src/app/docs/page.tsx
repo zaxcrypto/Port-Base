@@ -429,10 +429,12 @@ export default function DocsPage() {
                 </h2>
                 <div className="mt-4 space-y-5 text-[15.5px] leading-[1.75] text-foreground/85">
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">4.1 Non-Custodial Software Interface</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">4.1 Software Interface & Key Management</h3>
                     <p className="mt-1.5">
                       Fazer provides a web and browser-extension software interface to smart accounts and onchain smart
-                      contracts deployed on Base. Fazer is not a bank, broker-dealer, investment adviser, or licensed
+                      contracts deployed on Base. Users never handle seed phrases or raw keys: wallet keys are held inside
+                      Coinbase CDP infrastructure and signing is coordinated by Fazer&apos;s backend under mandatory passkey,
+                      PIN, or password verification. Fazer is not a bank, broker-dealer, investment adviser, or licensed
                       financial institution, and nothing on fazer.pro constitutes financial, legal, or tax advice.
                     </p>
                   </div>

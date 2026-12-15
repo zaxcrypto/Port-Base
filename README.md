@@ -1,6 +1,6 @@
 # Fazer
 
-Send USDC to any X handle, Farcaster username, GitHub username, or Discord or Telegram user. If the recipient is already on Fazer, the money lands in their wallet at once. Otherwise it waits in an on-chain escrow until they prove they own the account by signing in with it, or goes back to the sender when the time the sender picked runs out (1 to 30 days, a week by default). On top of that core, Fazer is a full self-custody-style wallet experience without seed phrases: swaps, tokenized stocks, yield vaults, cross-chain USDC bridging, end-to-end encrypted chat with in-chat payments, and a Chrome extension that embeds payments into x.com.
+Send USDC to any X handle, Farcaster username, GitHub username, or Discord or Telegram user. If the recipient is already on Fazer, the money lands in their wallet at once. Otherwise it waits in an on-chain escrow until they prove they own the account by signing in with it, or goes back to the sender when the time the sender picked runs out (1 to 30 days, a week by default). On top of that core, Fazer is a full wallet experience without seed phrases - keys are held inside third-party wallet infrastructure (Coinbase CDP smart accounts on mainnet, Circle wallets on testnet) and every sensitive action is verified with a passkey, Payment PIN or password: swaps, tokenized stocks, yield vaults, cross-chain USDC bridging, end-to-end encrypted chat with in-chat payments, and a Chrome extension that embeds payments into x.com.
 
 Live production deployment: https://fazer.pro
 

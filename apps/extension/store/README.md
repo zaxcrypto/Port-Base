@@ -51,7 +51,7 @@ USDC companion wallet to pay people directly from supported social profiles and 
 >
 > You can run the wallet on Base mainnet or on Arc testnet, where the USDC is test money with no real value.
 >
-> Before you use it, read the terms: Circle holds the keys to every Fazer wallet, Fazer takes a small fee on each payment, and anyone who takes over one of your linked social accounts could claim what was sent to it.
+> Before you use it, read the terms: wallet keys are held inside third-party infrastructure (Coinbase CDP smart accounts on mainnet, Circle wallets on testnet) and signing is coordinated by Fazer's backend under your verification, Fazer takes a small fee on each payment, and anyone who takes over one of your linked social accounts could claim what was sent to it.
 
 ## Images
 

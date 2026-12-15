@@ -3,8 +3,8 @@ import { LegalLayout } from "@/components/legal/legal-layout";
 import { securityDoc } from "@/content/legal/security";
 
 export const metadata: Metadata = {
-  title: "Security & Non-Custodial Model | Fazer",
-  description: "How Fazer's non-custodial security model works.",
+  title: "Security & Key Management | Fazer",
+  description: "How Fazer's security and wallet key-management model works.",
   alternates: { canonical: "/security" },
   robots: { index: true, follow: true },
 };

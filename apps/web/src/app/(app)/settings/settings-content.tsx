@@ -16,6 +16,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "@/components/dynamic-island-toast";
+import { useNetworkMode } from "@/lib/network-mode-client";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { DangerZoneSection } from "./delete-account-wizard";
 import { GoogleAccountRow } from "./google-account";
@@ -84,6 +85,7 @@ export const settingsSectionPath = (id: SettingsSectionId): string =>
 
 function WalletKeysRows() {
   const { remote } = useLiveWallet({ includeMultiChain: false, includeNotifications: false, subscribeStream: false });
+  const [networkMode] = useNetworkMode();
   const wallet = remote.status === "ready" ? remote.data.wallet : null;
   const [copied, setCopied] = useState(false);
 
@@ -106,7 +108,11 @@ function WalletKeysRows() {
 
   return (
     <>
-      <Row icon={<RowIcon icon={ShieldCheck} />} label="Wallet Custody" end={<Value>Circle MPC</Value>} />
+      <Row
+        icon={<RowIcon icon={ShieldCheck} />}
+        label="Key Management"
+        end={<Value>{networkMode === "testnet" ? "Circle" : "Coinbase CDP"}</Value>}
+      />
       {wallet?.address ? (
         <Row
           icon={<RowIcon icon={KeyRound} />}

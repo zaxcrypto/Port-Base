@@ -17,10 +17,10 @@ export const riskDisclosureDoc: LegalDoc = {
       ],
     },
     {
-      id: "self-custody",
-      heading: "Non-custodial and credential-loss risk",
+      id: "credential-loss",
+      heading: "Credential-loss and account-compromise risk",
       paragraphs: [
-        "Your assets live in self-custodial smart accounts and wallets. If you lose access to your sign-in identity, devices, passkeys and recovery methods, Fazer may be unable to restore access. Because transactions are authorized through your credentials and infrastructure providers, compromise of your device, Google or social account, PIN or passkey can let an attacker act as you. Fazer cannot reverse unauthorized transactions once broadcast.",
+        "Your wallet keys are held inside infrastructure providers and every action is coordinated through the Service under your credentials. If you lose access to your sign-in identity, devices, passkeys and recovery methods, you may lose access to your assets and Fazer may be unable to restore it. Because transactions are authorized through your credentials, compromise of your device, Google or social account, PIN or passkey can let an attacker act as you. Fazer cannot reverse unauthorized transactions once broadcast.",
       ],
     },
     {
