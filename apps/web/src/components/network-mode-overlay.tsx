@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FazerBootScreen } from "@/components/fazer-boot";
 import { useNetworkMode } from "@/lib/network-mode-client";
-import { shouldDismissModeOverlay } from "@/lib/mode-overlay-rule";
+import { overlayAllowsPointerEvents, shouldDismissModeOverlay } from "@/lib/mode-overlay-rule";
 import { getWalletResolutionSnapshot, subscribeWalletResolution } from "@/lib/use-live-wallet";
 
 const FADE_OUT_MS = 200;
@@ -39,12 +39,6 @@ export function NetworkModeOverlay() {
   useEffect(() => {
     if (phase !== "open") return;
 
-    let closeTimer: ReturnType<typeof setTimeout> | null = null;
-    const finish = () => {
-      setPhase("closing");
-      closeTimer = setTimeout(() => setPhase("closed"), FADE_OUT_MS);
-    };
-
     const evaluate = () => {
       if (
         shouldDismissModeOverlay({
@@ -54,7 +48,7 @@ export function NetworkModeOverlay() {
           resolution: getWalletResolutionSnapshot(),
         })
       ) {
-        finish();
+        setPhase("closing");
       }
     };
 
@@ -64,16 +58,28 @@ export function NetworkModeOverlay() {
     return () => {
       unsubscribe();
       clearInterval(tick);
-      if (closeTimer) clearTimeout(closeTimer);
     };
+  }, [phase]);
+
+  useEffect(() => {
+    // Deterministic unmount, keyed on the closing phase itself: the timer must live in its own
+    // effect because the dismissal effect's cleanup would otherwise cancel it the instant
+    // "closing" is entered - which is exactly how the invisible overlay came to block every
+    // click in the panel. transitionend is never relied on: extension side-panel iframes can
+    // swallow it, and the timeout is the only trusted signal either way.
+    if (phase !== "closing") return;
+    const timer = setTimeout(() => setPhase("closed"), FADE_OUT_MS);
+    return () => clearTimeout(timer);
   }, [phase]);
 
   if (phase === "closed") return null;
   return (
     <div
       data-testid="network-mode-overlay"
+      // pointer-events-none the moment dismissal starts - even before the fade completes - so a
+      // fading splash can never swallow the first click the user lands underneath it.
       className={`fixed inset-0 z-[220] transition-opacity duration-200 ease-out motion-reduce:transition-none ${
-        phase === "closing" ? "opacity-0" : "opacity-100"
+        overlayAllowsPointerEvents(phase) ? "opacity-100" : "pointer-events-none opacity-0"
       }`}
     >
       <FazerBootScreen embedded />

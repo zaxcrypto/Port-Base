@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { shouldDismissModeOverlay } from "../lib/mode-overlay-rule";
+import { overlayAllowsPointerEvents, shouldDismissModeOverlay } from "../lib/mode-overlay-rule";
 
 const OPEN = 100_000;
+const SRC = join(__dirname, "..");
+const read = (path: string) => readFileSync(join(SRC, path), "utf8");
 
 function resolution(mode: string, at: number) {
   return { mode, at };
@@ -87,5 +91,36 @@ describe("shouldDismissModeOverlay (branded mode-switch splash)", () => {
         resolution: resolution("testnet", OPEN + 650),
       }),
     ).toBe(true);
+  });
+});
+
+describe("overlay click-freeze regression (post-dismissal interactivity)", () => {
+  it("only the fully open splash may intercept pointer events", () => {
+    // The freeze regression: an invisible-but-mounted overlay at z-220 blocked every click in
+    // the panel after the splash finished. Closed renders nothing, closing is already inert.
+    expect(overlayAllowsPointerEvents("open")).toBe(true);
+    expect(overlayAllowsPointerEvents("closing")).toBe(false);
+    expect(overlayAllowsPointerEvents("closed")).toBe(false);
+  });
+
+  it("arms the unmount timer in its own closing-phase effect so dismissal cleanup cannot cancel it", () => {
+    // The original bug: the close timer was created inside the dismissal effect whose cleanup
+    // ran the moment "closing" was entered - cancelling the very unmount it was meant to perform
+    // and leaving the invisible overlay mounted forever.
+    const src = read("components/network-mode-overlay.tsx");
+    const closingEffect = src.slice(src.indexOf('if (phase !== "closing") return;'));
+    expect(closingEffect.slice(0, 400)).toContain('setTimeout(() => setPhase("closed"), FADE_OUT_MS)');
+    expect(src).not.toContain("closeTimer");
+  });
+
+  it("unmounts entirely once closed so no viewport-covering element survives", () => {
+    const src = read("components/network-mode-overlay.tsx");
+    expect(src).toContain('if (phase === "closed") return null;');
+  });
+
+  it("applies pointer-events-none through the shared rule while fading", () => {
+    const src = read("components/network-mode-overlay.tsx");
+    expect(src).toContain("overlayAllowsPointerEvents(phase)");
+    expect(src).toContain("pointer-events-none opacity-0");
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { readNetworkMode, useNetworkMode } from "@/lib/network-mode-client";
 import type { NetworkMode } from "@/lib/network-mode";
 
@@ -94,6 +94,11 @@ const PALETTE_STORAGE_KEYS: Record<NetworkMode, string> = {
   testnet: "fazer-palette-testnet-v1",
 };
 const LEGACY_PALETTE_STORAGE_KEY = "fazer-palette-v3";
+
+/** True for every storage key that feeds palette resolution, mode-scoped or legacy. */
+export function isPaletteStorageKey(key: string): boolean {
+  return key === LEGACY_PALETTE_STORAGE_KEY || key === PALETTE_STORAGE_KEYS.mainnet || key === PALETTE_STORAGE_KEYS.testnet;
+}
 
 export function defaultPaletteForMode(mode: NetworkMode): ColorPalette {
   return mode === "testnet" ? "cyan" : "base-blue";
@@ -251,6 +256,19 @@ export function PersonalizationProvider({ children }: { children: React.ReactNod
     setResolvedMode(networkMode);
     setPaletteState(resolveStoredPaletteForMode(networkMode));
   }
+
+  // Cross-surface fidelity without any shell echo in the path: every palette pick in any Fazer
+  // document writes the mode-scoped key, and storage events reach every OTHER same-origin
+  // document - the side panel frame included - so legitimate changes propagate truthfully while
+  // the extension shell's untagged mirror pushes never enter the resolution at all.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && !isPaletteStorageKey(event.key)) return;
+      setPaletteState(resolveStoredPaletteForMode(readNetworkMode()));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   // Single source of truth: the provider is the only post-hydration writer of
   // data-palette. Stamping is a layout effect (pre-paint, so the attribute can
