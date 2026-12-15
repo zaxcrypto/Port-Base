@@ -103,6 +103,11 @@ vi.mock("@/lib/auth", () => ({
   authEnv: () => ({ BETTER_AUTH_URL: "https://fazer.test" }),
 }));
 
+vi.mock("@/lib/app-lock", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/app-lock")>();
+  return { ...real, requireAppLockReadAccess: vi.fn(async () => null) };
+});
+
 const INTENT_ID = "vi_redteam";
 const baseIntent = {
   id: INTENT_ID,

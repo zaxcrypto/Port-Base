@@ -4,8 +4,10 @@ import {
   appLockCookieHeader,
   appLockHintCookieHeader,
   evaluateAppLockAccess,
+  getAppLockMethods,
   getAppLockPreferences,
   getAppLockServerState,
+  isAppLockArmed,
   readAppLockCookie,
   recordAppLockActivity,
   signAppLockCookie,
@@ -20,7 +22,9 @@ import { requireUser } from "@/lib/session";
  * Slides an already-valid unlock cookie forward by another inactivity window on real user activity,
  * sized by the user's configured timeout. Fails closed with 401 APP_LOCK_REQUIRED when the cookie is
  * missing, expired, minted before the last server-side force-lock, or past the recorded activity
- * window - never mints a fresh unlock without factor verification.
+ * window - never mints a fresh unlock without factor verification. Accounts whose App Lock is not
+ * armed (the switch is off, or no credential exists yet) are answered unlocked instead: no lease can
+ * ever exist for them, and a 401 is meaningless to a gate that was never supposed to engage.
  */
 export async function POST(request: Request) {
   return guarded("security/app-lock/extend", async () => {
@@ -31,10 +35,17 @@ export async function POST(request: Request) {
     const limited = await limitRequest(`app-lock-extend:${user.id}`, 30, 15 * 60 * 1000);
     if (limited) return limited;
 
-    const [prefs, lockState] = await Promise.all([
+    const [prefs, methods, lockState] = await Promise.all([
       getAppLockPreferences(db(), user.id),
+      getAppLockMethods(db(), user.id),
       getAppLockServerState(db(), user.id),
     ]);
+    // Unarmed accounts (switch off, or no credential yet) hold no unlock cookie by definition:
+    // answering 401 here is what the client gate mistook for a lock trigger, so mirror
+    // requireAppLockReadAccess and confirm the unlock instead of demanding a lease that can never exist.
+    if (!isAppLockArmed(prefs.enabled, methods)) {
+      return Response.json({ unlocked: true, expiresAt: null, timeoutMinutes: prefs.timeoutMinutes });
+    }
     const existing = verifyAppLockCookie(readAppLockCookie(request), user.id);
     const verdict = evaluateAppLockAccess({
       proof: existing,

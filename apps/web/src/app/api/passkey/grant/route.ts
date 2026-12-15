@@ -6,6 +6,7 @@ import { isPinResetEnrollmentRestricted } from "@/lib/approval-password";
 import { grantPasskeyChange } from "@/lib/approvals";
 import { authEnv } from "@/lib/auth";
 import { apiError, badRequest, guarded, mockResponse } from "@/lib/http";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { verifyTwoFactorStepUp } from "@/lib/mfa";
 import { refreshSessionFreshness, requireSessionAllowingSetup } from "@/lib/session";
 import { stepUpRp } from "@/lib/step-up";
@@ -30,6 +31,11 @@ async function handlePost(request: Request) {
   const parsed = passkeyGrantRequest.safeParse(raw);
   if (!parsed.success) return badRequest(parsed.error);
   if (mocked || !user) return mockResponse(mockPasskeyGrant(parsed.data));
+
+  // A passkey approves everything a session can do, so granting changes to it is a
+  // security-management mutation: locked sessions stay out of it like every other read/write.
+  const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+  if (lockBlock) return lockBlock;
 
   // A passkey is the strongest credential there is: while an email-code PIN reset's 24h window is
   // open, no new passkey may be enrolled or removed, or the reset becomes a permanent lockout.

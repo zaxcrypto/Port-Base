@@ -324,7 +324,14 @@ export function reconcileAppLockWithServerStatus(
 }
 
 export function isSharedAppLockBlocked(shared: SharedAppLockState | null, nowMs: number, windowMs: number = APP_LOCK_WINDOW_MS): boolean {
-  return shared !== null && (shared.locked === true || isAppLockIdleExpired(shared.lastActiveAt, nowMs, windowMs));
+  if (!shared) return false;
+  // A locked write is a cross-tab signal, not a permanent stigma: it only blocks while fresh
+  // (same window as the idle predicate). `updatedAt` is always >= `lastActiveAt`, so applying the
+  // idle clause to locked writes as well would re-create the permanent trap this bound exists to
+  // remove - a browser profile with only residue state must never lock itself forever. The server
+  // lease stays the real lock authority everywhere, so nothing here can unlock an armed account.
+  if (shared.locked) return !isAppLockIdleExpired(shared.updatedAt, nowMs, windowMs);
+  return isAppLockIdleExpired(shared.lastActiveAt, nowMs, windowMs);
 }
 
 export function shouldOptimisticallyUnlockAppLock(

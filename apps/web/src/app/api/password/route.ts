@@ -7,6 +7,7 @@ import { approvalErrorResponse } from "@/lib/approval-errors";
 import { approvalsBody, setPassword } from "@/lib/approvals";
 import { authEnv } from "@/lib/auth";
 import { apiError, badRequest, guarded, mockResponse } from "@/lib/http";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { requireSignIn } from "@/lib/session";
 import { stepUpRp } from "@/lib/step-up";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
@@ -39,6 +40,10 @@ async function handlePut(request: Request) {
     if (ipLimit) return ipLimit;
     const limited = await limitRequest(`password:${signedIn.user.id}`, 10);
     if (limited) return limited;
+    // The password approves payments on its own, so setting or changing it is exactly as
+    // sensitive as the reads the lock already guards: a locked session must not touch it.
+    const lockBlock = await requireAppLockReadAccess(db(), request, signedIn.user.id);
+    if (lockBlock) return lockBlock;
   }
 
   const parsed = passwordSetRequest.safeParse(await request.json().catch(() => null));

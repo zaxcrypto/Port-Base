@@ -11,6 +11,7 @@ import { processAndSyncPayment } from "@/lib/claim-bridge";
 import { dotsFee } from "@/lib/fees";
 import { txUrl } from "@/lib/explorer";
 import { apiError, badRequest, guarded } from "@/lib/http";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { EnvironmentConfigError } from "@/lib/env";
 import { verifyMfaPasskeyAssertion } from "@/lib/mfa-passkey";
 import { networkModeFromRequest } from "@/lib/network-mode";
@@ -60,6 +61,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ int
       getVerificationIntentForOwner(database, { intentId, userId: user.id }),
     ]);
     if (limited) return limited;
+    // Executing an intent moves money, so a locked session stays out of it like every other
+    // money-moving route. The unlock cookie is SameSite=None, so a legitimately unlocked user
+    // inside the extension's cross-site frame still passes with the same lease. The check runs
+    // before the intent lookup so a locked session cannot even probe intent existence.
+    const lockBlock = await requireAppLockReadAccess(database, request, user.id);
+    if (lockBlock) return lockBlock;
     if (!existing) return apiError(404, "NOT_FOUND", "Verification intent not found.");
     if (existing.intent.status === "expired") return apiError(410, "INTENT_EXPIRED", "Verification intent expired.");
     if (existing.intent.status !== "pending") return apiError(409, "INTENT_NOT_PENDING", "Verification intent is no longer pending.");

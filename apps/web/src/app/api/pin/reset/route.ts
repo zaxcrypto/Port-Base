@@ -4,6 +4,7 @@ import { db } from "@/db/client";
 import { approvalsBody } from "@/lib/approvals";
 import { authEnv } from "@/lib/auth";
 import { apiError, badRequest, guarded } from "@/lib/http";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { completePinReset, sendPinResetOtpEmail, userHasPasskey } from "@/lib/payment-pin";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
@@ -31,6 +32,12 @@ export async function POST(request: Request) {
     if (ipLimit) return ipLimit;
     const user = await requireUser();
     if (user instanceof Response) return user;
+
+    // Resetting the Payment PIN rewrites the credential every outbound approval depends on,
+    // and the flow is only reachable from inside the gated settings UI: a locked session must
+    // not drive it directly either.
+    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+    if (lockBlock) return lockBlock;
 
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest(parsed.error);

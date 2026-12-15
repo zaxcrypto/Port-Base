@@ -270,6 +270,19 @@ export function AppLockGate({
     await issueServerLock();
   }, [applyLocalLock, stampUser]);
 
+  // The server says this account's App Lock is not armed: the shared partition must never keep a
+  // stale `{ locked: true }` or idle-expired stigma that the idle monitor would read as a lock
+  // trigger the moment it mounts (the 1s home <-> lock oscillation). Healing writes only when the
+  // stored state is actually poisonous, so ordinary rechecks never spam the broadcast fan-out.
+  const healUnarmedSharedState = useCallback((nowMs: number) => {
+    lastActiveRef.current = nowMs;
+    lastExtendRef.current = nowMs;
+    const existing = readSharedAppLockState(userIdRef.current);
+    if (!existing || existing.locked || isAppLockIdleExpired(existing.lastActiveAt, nowMs, windowMsRef.current)) {
+      writeSharedAppLockState(stampUser({ locked: false, lastActiveAt: nowMs, updatedAt: nowMs }));
+    }
+  }, [stampUser]);
+
   // Initial server status check - gates children until verified. When the unlock hint was
   // present at mount the state already optimistically opened above; this fetch still confirms
   // the signed cookie and locks immediately when the server reports locked or expired.
@@ -345,6 +358,7 @@ export function AppLockGate({
         if (!statusData.required) {
           appLockRequiredRef.current = false;
           tmaConfirmedNotRequiredRef.current = true;
+          healUnarmedSharedState(now);
           setState({ kind: "unlocked", methods: statusData.methods });
         } else {
           appLockRequiredRef.current = true;
@@ -405,7 +419,7 @@ export function AppLockGate({
       cancelled = true;
       if (staleTimer) clearTimeout(staleTimer);
     };
-  }, [userId, stampUser, statusCheckNonce]);
+  }, [userId, stampUser, statusCheckNonce, healUnarmedSharedState]);
 
   // Leaving the checking state always clears the watchdog escalation (render-phase reset,
   // so a resolved check can never flash the recovery card).
@@ -474,6 +488,7 @@ export function AppLockGate({
           if (!data.required) {
             appLockRequiredRef.current = false;
             tmaConfirmedNotRequiredRef.current = true;
+            healUnarmedSharedState(Date.now());
             setState({ kind: "unlocked", methods: data.methods });
             return;
           }
@@ -580,11 +595,15 @@ export function AppLockGate({
       unsubscribeSync();
       channel?.close();
     };
-  }, [applyLocalLock, stampUser]);
+  }, [applyLocalLock, stampUser, healUnarmedSharedState]);
 
   // Inactivity auto-lock monitor while unlocked: activity events + 30-min wall-clock check on focus/visibility.
   useEffect(() => {
     if (state.kind !== "unlocked") return;
+    // Never arm lock machinery for an account the server says is unarmed (App Lock switched off):
+    // these timers and heartbeats were the source of the 30-minute re-lock users saw with the
+    // feature off. The server re-engages enforcement the moment the switch flips back on.
+    if (!appLockRequiredRef.current) return;
     const methods = state.methods;
     if (!methods.pin && !methods.passkey && !methods.totp && methods.legacyPassword !== true) return;
 
@@ -622,7 +641,10 @@ export function AppLockGate({
         void extensionFetch("/api/security/app-lock/extend", { method: "POST", credentials: "include", cache: "no-store" })
           .then(async (res) => {
             if (res.status === 401) {
-              void lockNow(methods);
+              // A missing/expired lease only means "locked" while the feature is armed. The server
+              // now answers unarmed accounts with 200, but a mid-session disarm can still race this
+              // heartbeat - never lock on a 401 the arming rule disowns.
+              if (appLockRequiredRef.current) void lockNow(methods);
               return;
             }
             if (res.ok) {
