@@ -368,74 +368,6 @@ export const sendRequest = z
   });
 export type SendRequest = z.input<typeof sendRequest>;
 
-/**
- * POST /api/passkey/step-up: WebAuthn options for approving one action with a passkey. Pass them to
- * navigator.credentials.get() (or @simplewebauthn/browser's startAuthentication) and send the result,
- * JSON-stringified, as `passkeyAssertion` with exactly the same action. Approvals expire after 3 minutes
- * and work once. "password" approves setting a new password, and "passkeys" adding or removing a passkey.
- */
-export const stepUpRequest = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("payment"),
-      platform: platform.default("x"),
-      handle: z.string(),
-      amount: z.string().regex(/^(0|[1-9]\d*)(\.\d{1,18})?$/, "expected a USDC amount like 12.5"),
-      token: z.string().optional(),
-      idempotencyKey: z.uuid(),
-    })
-    .superRefine(handleOnPlatform)
-    .refine((v) => (v.token && v.token !== "USDC") || usdcAmount.safeParse(v.amount).success, {
-      path: ["amount"],
-      message: "expected a USDC amount like 12.5",
-    }),
-  z.object({
-    type: z.literal("transfer"),
-    kind: z.enum(["crypto_send", "bridge", "gateway_deposit", "gateway_mint", "fazer_send", "vault", "swap"]),
-    chain: z.string().min(1),
-    recipient: z.string().min(1),
-    // Up to 18 decimals so a native ETH amount fits; the exact precision of the asset is enforced
-    // when the action is built, not here. Absent a token the amount is USDC (6).
-    amount: z.string().regex(/^(0|[1-9]\d*)(\.\d{1,18})?$/, "expected an amount like 12.5"),
-    /** Asset symbol for non-USDC-denominated actions (a swap's sell token); absent means USDC. */
-    token: z.string().max(12).optional(),
-    idempotencyKey: z.uuid(),
-  }),
-  z.object({
-    type: z.literal("settings"),
-    dailyLimit: usdcBalance,
-    /** @deprecated Accepted and ignored: every transfer authenticates, so the action hashes 0. */
-    passkeyThreshold: usdcBalance.optional(),
-    socialPayLimit: usdcBalance.optional(),
-    xReplies: z.boolean().optional(),
-    applyLimitsInternal: z.boolean().optional(),
-    xReplyLimit: usdcBalance.nullable().optional(),
-    telegramBot: z.boolean().optional(),
-    telegramPerTxLimit: usdcBalance.nullable().optional(),
-    telegramDailyLimit: usdcBalance.optional(),
-    telegramRequireWebApprovalAbove: usdcBalance.optional(),
-    appLockEnabled: z.boolean().optional(),
-    appLockTimeoutMinutes: z.union([z.literal(30), z.literal(60), z.literal(120), z.literal(300)]).optional(),
-  }).strict(),
-  z.object({ type: z.literal("password") }),
-  z.object({ type: z.literal("passkeys") }),
-  /** Turning on Two-Factor Authentication: the approval proves the existing payment credential, so a hijacked session alone can never bootstrap a 2FA security password into payment-approval power. */
-  z.object({ type: z.literal("two_factor_setup") }),
-  /** Switching the account between public and private: bound to the exact direction asked for. */
-  z.object({ type: z.literal("profile_privacy"), isPrivate: z.boolean() }),
-  /** Opting the public wallet view on or off: bound to the exact direction asked for. */
-  z.object({ type: z.literal("wallet_privacy"), walletPublic: z.boolean() }),
-  /** Turning on Two-Step Verification (or re-binding its Telegram account): irreversible-by-design for the victim, so the approval is exact-action-bound. */
-  z.object({ type: z.literal("two_step_setup") }),
-  /** Unlinking a social account: bound to the exact platform, so a hijacked session alone cannot cut the identity payments route through. */
-  z.object({ type: z.literal("account_unlink"), platform: z.enum(["x", "farcaster", "github", "discord", "telegram"]) }),
-]);
-export type StepUpRequest = z.input<typeof stepUpRequest>;
-
-/** The WebAuthn PublicKeyCredentialRequestOptionsJSON, passed through to the browser untouched. */
-export const stepUpResponse = z.object({ options: z.looseObject({ challenge: z.string() }) });
-export type StepUpResponse = z.infer<typeof stepUpResponse>;
-
 /** GET /api/settings and the PUT response. Amounts are decimal USDC. */
 const networkModeSchema = z.enum(["mainnet", "testnet"]);
 
@@ -469,6 +401,78 @@ export const settingsSchema = z.object({
   showPublicPendingOnX: z.boolean().optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
+
+/**
+ * The editable settings payload one save carries, shared verbatim by the PUT contract and the passkey
+ * step-up action. The client signs exactly what it saves, so the two schemas must accept the same keys:
+ * a field the save carries but the step-up rejects strands every passkey approval with a bad-request
+ * before the ceremony can even start.
+ */
+const settingsUpdateBase = settingsSchema
+  .omit({ selectedNetworkMode: true })
+  .extend({
+    /** Left out, X replies stay as they are. */
+    xReplies: z.boolean().optional(),
+    applyLimitsInternal: z.boolean().optional(),
+    /** @deprecated Accepted and ignored: every transfer authenticates, so the stored value is always 0. */
+    passkeyThreshold: usdcBalance.optional(),
+  });
+
+/**
+ * POST /api/passkey/step-up: WebAuthn options for approving one action with a passkey. Pass them to
+ * navigator.credentials.get() (or @simplewebauthn/browser's startAuthentication) and send the result,
+ * JSON-stringified, as `passkeyAssertion` with exactly the same action. Approvals expire after 3 minutes
+ * and work once. "password" approves setting a new password, and "passkeys" adding or removing a passkey.
+ */
+export const stepUpRequest = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("payment"),
+      platform: platform.default("x"),
+      handle: z.string(),
+      amount: z.string().regex(/^(0|[1-9]\d*)(\.\d{1,18})?$/, "expected a USDC amount like 12.5"),
+      token: z.string().optional(),
+      idempotencyKey: z.uuid(),
+    })
+    .superRefine(handleOnPlatform)
+    .refine((v) => (v.token && v.token !== "USDC") || usdcAmount.safeParse(v.amount).success, {
+      path: ["amount"],
+      message: "expected a USDC amount like 12.5",
+    }),
+  z.object({
+    type: z.literal("transfer"),
+    kind: z.enum(["crypto_send", "bridge", "gateway_deposit", "gateway_mint", "fazer_send", "vault", "swap"]),
+    chain: z.string().min(1),
+    recipient: z.string().min(1),
+    // Up to 18 decimals so a native ETH amount fits; the exact precision of the asset is enforced
+    // when the action is built, not here. Absent a token the amount is USDC (6).
+    amount: z.string().regex(/^(0|[1-9]\d*)(\.\d{1,18})?$/, "expected an amount like 12.5"),
+    /** Asset symbol for non-USDC-denominated actions (a swap's sell token); absent means USDC. */
+    token: z.string().max(12).optional(),
+    idempotencyKey: z.uuid(),
+  }),
+  // Exactly what one settings save carries, no hand-copied subset: strict, but derived from the same
+  // base as the PUT contract so a new settings field can never again pass the save yet fail the approval.
+  settingsUpdateBase.extend({ type: z.literal("settings") }).strict(),
+  z.object({ type: z.literal("password") }),
+  z.object({ type: z.literal("passkeys") }),
+  /** Turning on Two-Factor Authentication: the approval proves the existing payment credential, so a hijacked session alone can never bootstrap a 2FA security password into payment-approval power. */
+  z.object({ type: z.literal("two_factor_setup") }),
+  /** Switching the account between public and private: bound to the exact direction asked for. */
+  z.object({ type: z.literal("profile_privacy"), isPrivate: z.boolean() }),
+  /** Opting the public wallet view on or off: bound to the exact direction asked for. */
+  z.object({ type: z.literal("wallet_privacy"), walletPublic: z.boolean() }),
+  /** Turning on Two-Step Verification (or re-binding its Telegram account): irreversible-by-design for the victim, so the approval is exact-action-bound. */
+  z.object({ type: z.literal("two_step_setup") }),
+  /** Unlinking a social account: bound to the exact platform, so a hijacked session alone cannot cut the identity payments route through. */
+  z.object({ type: z.literal("account_unlink"), platform: z.enum(["x", "farcaster", "github", "discord", "telegram"]) }),
+]);
+export type StepUpRequest = z.input<typeof stepUpRequest>;
+
+/** The WebAuthn PublicKeyCredentialRequestOptionsJSON, passed through to the browser untouched. */
+export const stepUpResponse = z.object({ options: z.looseObject({ challenge: z.string() }) });
+export type StepUpResponse = z.infer<typeof stepUpResponse>;
+
 /** `xBot`: the Fazer bot's X username when pay from X replies is set up on this site, otherwise null. */
 export const settingsResponse = z.object({
   settings: settingsSchema,
@@ -486,14 +490,8 @@ export type SettingsResponse = z.infer<typeof settingsResponse>;
  * PUT /api/settings: the full new settings. Changing any limit or loosening security needs an approval:
  * a passkey for exactly these values (stepUpRequest type "settings"), or the password.
  */
-export const settingsUpdateRequest = settingsSchema
-  .omit({ selectedNetworkMode: true })
+export const settingsUpdateRequest = settingsUpdateBase
   .extend({
-    /** Left out, X replies stay as they are. */
-    xReplies: z.boolean().optional(),
-    applyLimitsInternal: z.boolean().optional(),
-    /** @deprecated Accepted and ignored: every transfer authenticates, so the stored value is always 0. */
-    passkeyThreshold: usdcBalance.optional(),
     passkeyAssertion: z.string().min(1).optional(),
     password: approvalPassword.optional(),
     /** A consumed 2FA step-up token may travel in the body as well as the x-fazer-step-up-token header. */

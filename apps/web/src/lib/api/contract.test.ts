@@ -148,6 +148,37 @@ describe("stepUpRequest", () => {
   it("rejects an unknown action", () => {
     expect(stepUpRequest.safeParse({ type: "withdraw", amount: "1" }).success).toBe(false);
   });
+
+  it("accepts every settings field a save can carry - the save and the approval never diverge", () => {
+    // Regression: the step-up schema was once a hand-copied subset of the save contract, so a save
+    // carrying showPublicPendingOnX died as an invalid request before the passkey ceremony could start.
+    // Both schemas now derive from one base; this maximal payload is what a real client sends.
+    const save = {
+      dailyLimit: "500",
+      passkeyThreshold: "0",
+      socialPayLimit: "20",
+      xReplies: false,
+      applyLimitsInternal: true,
+      xReplyLimit: "10",
+      telegramBot: false,
+      telegramPerTxLimit: null,
+      telegramDailyLimit: "100",
+      telegramRequireWebApprovalAbove: "50",
+      appLockEnabled: false,
+      appLockTimeoutMinutes: 60 as const,
+      showPublicPendingOnX: false,
+    };
+    expect(settingsUpdateRequest.safeParse(save).success).toBe(true);
+    expect(stepUpRequest.safeParse({ type: "settings", ...save }).success).toBe(true);
+  });
+
+  it("stays strict: unknown keys and approval material are still refused", () => {
+    const base = { type: "settings" as const, dailyLimit: "500" };
+    expect(stepUpRequest.safeParse({ ...base, mysteryKey: true }).success).toBe(false);
+    expect(stepUpRequest.safeParse({ ...base, passkeyAssertion: "x" }).success).toBe(false);
+    expect(stepUpRequest.safeParse({ ...base, selectedNetworkMode: "testnet" }).success).toBe(false);
+    expect(settingsUpdateRequest.safeParse({ dailyLimit: "500", mysteryKey: true }).success).toBe(false);
+  });
 });
 
 describe("settingsUpdateRequest", () => {
