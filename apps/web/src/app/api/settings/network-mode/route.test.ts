@@ -4,6 +4,7 @@ const requireUserMock = vi.fn();
 const requireMainnetBetaMock = vi.fn();
 const ensureWalletMock = vi.fn();
 const envConfigMock = vi.fn();
+const cdpConfiguredMock = vi.fn();
 let settingsRows: Record<string, unknown>[] = [];
 let upsertedModes: string[] = [];
 
@@ -54,6 +55,10 @@ vi.mock("@/lib/circle", () => ({
   circleWalletProvider: {},
 }));
 
+vi.mock("@/lib/cdp", () => ({
+  isCdpConfigured: () => cdpConfiguredMock(),
+}));
+
 vi.mock("@/lib/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/env")>()),
   getCircleEnvironmentConfig: (mode: unknown) => envConfigMock(mode),
@@ -81,6 +86,7 @@ describe("/api/settings/network-mode PUT", () => {
     requireMainnetBetaMock.mockResolvedValue(null);
     ensureWalletMock.mockResolvedValue({ circleWalletId: "cw-1", address: "0xabc" });
     envConfigMock.mockReturnValue({});
+    cdpConfiguredMock.mockReturnValue(true);
   });
 
   it("rejects a mainnet switch with 403 MAINNET_BETA_ACCESS_REQUIRED for a gated user, before any provisioning or write", async () => {
@@ -115,10 +121,21 @@ describe("/api/settings/network-mode PUT", () => {
   it("provisions the mainnet wallet on an approved mainnet switch, so first-time beta users land ready", async () => {
     const res = await PUT(req("mainnet"));
     expect(res.status).toBe(200);
-    expect(envConfigMock).toHaveBeenCalledWith("mainnet");
+    // Mainnet provisions CDP smart accounts, never Circle: the preflight probes CDP and must
+    // not demand the legacy CIRCLE_LIVE_* credentials the architecture no longer uses.
+    expect(cdpConfiguredMock).toHaveBeenCalled();
+    expect(envConfigMock).not.toHaveBeenCalled();
     expect(ensureWalletMock).toHaveBeenCalledTimes(1);
     expect((ensureWalletMock.mock.calls[0][3] as { networkMode: string }).networkMode).toBe("mainnet");
     expect(upsertedModes).toEqual(["mainnet"]);
+  });
+
+  it("answers 503 for a mainnet switch when CDP is unconfigured, before any provisioning or write", async () => {
+    cdpConfiguredMock.mockReturnValue(false);
+    const res = await PUT(req("mainnet"));
+    expect(res.status).toBe(503);
+    expect(ensureWalletMock).not.toHaveBeenCalled();
+    expect(upsertedModes).toEqual([]);
   });
 
   it("fails closed when mainnet provisioning fails: the mode never flips without a wallet", async () => {
