@@ -16,6 +16,7 @@ import {
   ensureCircleChainWallet,
   listUserCircleWallets,
 } from "@/lib/circle";
+import { isCdpConfigured } from "@/lib/cdp";
 import { EnvironmentConfigError, getCircleEnvironmentConfig } from "@/lib/env";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
@@ -39,7 +40,11 @@ const querySchema = z.object({
   destWalletAddress: z.string().optional(),
 });
 
-function isCircleConfigured(mode: "mainnet" | "testnet"): boolean {
+// The mode-capability probe must match what each rail actually runs on: testnet wallets are
+// Circle W3S, mainnet wallets are CDP smart accounts. Probing Circle for mainnet reported the
+// mode unconfigured on deployments whose CDP mainnet rail is fully live.
+function isNetworkModeConfigured(mode: "mainnet" | "testnet"): boolean {
+  if (mode === "mainnet") return isCdpConfigured();
   try {
     getCircleEnvironmentConfig(mode);
     return true;
@@ -94,7 +99,7 @@ async function handleGet(request: Request) {
   const rateLimitedReq = await limitRequest(`quote-bridge:${user ? user.id : `ip:${ip}`}`, 30);
   if (rateLimitedReq) return rateLimitedReq;
 
-  if (user && !isCircleConfigured(mode)) {
+  if (user && !isNetworkModeConfigured(mode)) {
     return Response.json({
       fazerWalletAddress: null,
       solanaWalletAddress: null,

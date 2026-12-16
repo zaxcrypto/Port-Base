@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { settings } from "@/db/schema";
 import { networkModeRequest, networkModeResponse } from "@/lib/api/contract";
+import { isCdpConfigured } from "@/lib/cdp";
 import { circleWalletProvider } from "@/lib/circle";
 import { getCircleEnvironmentConfig } from "@/lib/env";
 import { apiError, badRequest, guarded } from "@/lib/http";
@@ -85,14 +86,25 @@ export async function PUT(request: Request) {
       const betaBlock = await requireMainnetBetaAccess(database, user);
       if (betaBlock) return betaBlock;
     }
-    try {
-      getCircleEnvironmentConfig(mode);
-    } catch (error) {
-      return apiError(
-        503,
-        "SERVICE_UNAVAILABLE",
-        error instanceof Error ? error.message : `Circle ${mode} configuration is missing`,
-      );
+    // The capability preflight must match what provisioning actually uses per mode: testnet
+    // wallets are Circle W3S, but mainnet wallets are CDP smart accounts that never touch
+    // Circle. Preflighting Circle for mainnet demanded CIRCLE_LIVE_* credentials the
+    // architecture no longer uses, which 503'd every mainnet switch before the working CDP
+    // path was even reached.
+    if (mode === "mainnet") {
+      if (!isCdpConfigured()) {
+        return apiError(503, "SERVICE_UNAVAILABLE", "Mainnet wallets are not configured on this deployment yet.");
+      }
+    } else {
+      try {
+        getCircleEnvironmentConfig(mode);
+      } catch (error) {
+        return apiError(
+          503,
+          "SERVICE_UNAVAILABLE",
+          error instanceof Error ? error.message : `Circle ${mode} configuration is missing`,
+        );
+      }
     }
     // An existing wallet only revalidates against Circle here, so a transient upstream blip
     // must never wedge the mode toggle itself - validation is best-effort, while first-time
