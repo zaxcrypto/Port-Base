@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeft, BadgeCheck, ChevronDown, ChevronRight, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, X } from "lucide-react";
 import { motion } from "motion/react";
 import Image from "next/image";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { cn } from "@/lib/utils";
 import { WizardFooter } from "@/components/wizard-footer";
+import { FazerMark } from "@/components/wordmark";
 
 export type SocialPlatformId = "x" | "telegram" | "discord" | "github" | "google";
 
@@ -387,14 +388,15 @@ export function SocialRecipientFound({
   avatar,
   platformIcon,
   name,
-  verified,
+  onFazer,
   subline,
   children,
 }: {
   avatar: ReactNode;
   platformIcon: string;
   name: string;
-  verified: boolean;
+  /** True when the account is linked to Fazer, so a payment lands in their wallet at once. */
+  onFazer?: boolean;
   subline: ReactNode;
   children?: ReactNode;
 }) {
@@ -421,10 +423,16 @@ export function SocialRecipientFound({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="text-[14px] font-sans fazer-num font-bold text-foreground truncate">{name}</span>
-            {verified ? <BadgeCheck className="size-4 fill-[#315cff] text-white shrink-0" aria-label="Verified" /> : null}
           </div>
           <div className="text-[11.5px] font-sans fazer-num text-muted-foreground truncate">{subline}</div>
         </div>
+
+        {onFazer ? (
+          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-muted border border-border/60 whitespace-nowrap">
+            <FazerMark className="h-[1.15em] text-foreground" />
+            <span className="text-foreground">Fazer Verified</span>
+          </span>
+        ) : null}
       </div>
       {children}
     </motion.div>

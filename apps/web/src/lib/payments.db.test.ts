@@ -112,6 +112,42 @@ describeDb("payments", () => {
     expect(res.payment.escrowSalt).toBeNull();
   });
 
+  it("refuses escrow-only options for a linked recipient instead of diverting or ignoring them", async () => {
+    const sender = await account();
+    await account({ xUserId: "7091" });
+    const people = { jack: profile("jack", "7091") };
+
+    // A password would silently divert the direct delivery into a manual claim.
+    const withPassword = await createPayment(t.db, deps({ people }), {
+      ...send(sender.id, "jack", SMALL),
+      claimPassword: "secret phrase",
+    });
+    expect(withPassword).toMatchObject({ ok: false, reason: "escrow_options_not_applicable" });
+
+    // The private flag is meaningless on a wallet-to-wallet transfer.
+    const withPrivate = await createPayment(t.db, deps({ people }), {
+      ...send(sender.id, "jack", SMALL),
+      isPrivate: true,
+    });
+    expect(withPrivate).toMatchObject({ ok: false, reason: "escrow_options_not_applicable" });
+
+    // Claim by reply only exists for escrowed payments.
+    const withReply = await createPayment(t.db, deps({ people }), send(sender.id, "jack", SMALL, { replyClaim: true }));
+    expect(withReply).toMatchObject({ ok: false, reason: "escrow_options_not_applicable" });
+
+    // An expiry can never apply to an irreversible direct transfer.
+    const withExpiry = await createPayment(t.db, deps({ people }), send(sender.id, "jack", SMALL, { refundDays: 1 }));
+    expect(withExpiry).toMatchObject({ ok: false, reason: "escrow_options_not_applicable" });
+
+    // The same flags stay perfectly valid for a recipient who is not on Fazer.
+    const unlinked = await createPayment(t.db, deps({ people: { newuser: profile("newuser", "7092") } }), {
+      ...send(sender.id, "newuser", SMALL, { refundDays: 1 }),
+      isPrivate: true,
+    });
+    expect(unlinked.ok).toBe(true);
+    if (unlinked.ok) expect(unlinked.payment.route).toBe("escrow");
+  });
+
   it("escrows for a recipient not on Fazer: fresh salt, matching recipient key, 7-day expiry, hashed claim link", async () => {
     const sender = await account();
     const res = await createPayment(t.db, deps({ people: { newuser: profile("newuser", "7002") } }), send(sender.id, "newuser", SMALL));
@@ -801,6 +837,21 @@ describeDb("username-bound Telegram payments", () => {
     const sender = await account();
     const r = await createPayment(t.db, deps({ bea1: boundProfile("bea1") }), input(sender.id, "bea1", { claimPasswordHash: "scrypt$abc" }));
     expect(r).toMatchObject({ ok: false, reason: "claim_password_conflict" });
+  });
+
+  it("pays a linked Telegram user direct even when the sender typed their @username", async () => {
+    const sender = await account();
+    const recipient = await account();
+    // The recipient linked Telegram under their real numeric ID, so squatting is impossible and
+    // the anti-squatting rules have nothing to protect: the payment is a plain direct transfer.
+    await t.db.insert(identities).values({ userId: recipient.id, platform: "telegram", accountId: "5513112588", username: "bea_linked" });
+    const linked: AccountLookup = {
+      ok: true,
+      user: { handle: "bea_linked", userId: "5513112588", name: "@bea_linked", avatarUrl: null, usernameBound: true },
+    };
+    const r = await createPayment(t.db, deps({ bea_linked: linked }), input(sender.id, "bea_linked", { claimPassword: "", isPrivate: false, refundDays: 7 }));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.payment.route).toBe("direct");
   });
 
   it("escrows to the username's pseudo ID, private, 1-day refund, with a short code and password hash", async () => {

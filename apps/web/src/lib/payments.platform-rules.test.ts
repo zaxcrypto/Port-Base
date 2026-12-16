@@ -7,7 +7,15 @@ import type { Database } from "@/db/client";
 import type { AccountLookup } from "./account-lookup";
 
 /** A database that holds nothing: a send that clears the recipient rules stops at "no_wallet". */
-const emptyDb = { select: () => ({ from: () => ({ where: () => Promise.resolve([]) }) }) } as unknown as Database;
+const emptyDb = {
+  select: () => ({
+    from: () => ({
+      where: () => Promise.resolve([]),
+      // findDotsRecipient joins wallets before filtering; empty either way.
+      innerJoin: () => ({ where: () => Promise.resolve([]) }),
+    }),
+  }),
+} as unknown as Database;
 
 const lookupTo = (result: AccountLookup): PaymentDeps =>
   ({
