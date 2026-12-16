@@ -4,6 +4,7 @@ import type { Database } from "@/db/client";
 import { betaAccessCodes, users, wallets } from "@/db/schema";
 import { apiError } from "./http";
 import { mockMode } from "./api/mocks";
+import { getRuntimeConfig } from "./runtime-config";
 
 /**
  * Private beta access gate for MAINNET only. The DApp is open on testnet by default: anyone can
@@ -98,7 +99,11 @@ type BetaUser = { id: string; email?: string | null };
  */
 export async function mainnetBetaGateRequired(database: Database, user: BetaUser): Promise<boolean> {
   if (mockMode()) return false;
-  if (!privateBetaEnabled()) return false;
+  // The /admin runtime toggle is authoritative when set: "public" opens mainnet to everyone with no
+  // redeploy. Unset falls back to PRIVATE_BETA_ENABLED exactly as before the runtime table existed.
+  const runtime = await getRuntimeConfig(database);
+  const gating = runtime.mainnetAccessMode !== null ? runtime.mainnetAccessMode === "private" : privateBetaEnabled();
+  if (!gating) return false;
   if (isBetaAdmin(user.email)) return false;
 
   const knownUntil = betaPassUntil.get(user.id);

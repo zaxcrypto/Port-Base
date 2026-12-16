@@ -4,7 +4,6 @@ import { logAdminAction, requireAdmin } from "@/lib/admin";
 import {
   getBridgePolicySnapshot,
   getBridgeRelayerBalancesSnapshot,
-  listAdminBridgeOps,
   updateBridgeChainRule,
   updateBridgeSettings,
 } from "@/lib/bridge-policy";
@@ -48,10 +47,9 @@ async function handleGet(request: Request) {
   const limited = await limitRequest(`admin-bridge-read:${admin.id}`, 60);
   if (limited) return limited;
 
-  const [snapshot, relayerBalances, ops] = await Promise.all([
+  const [snapshot, relayerBalances] = await Promise.all([
     getBridgePolicySnapshot(undefined, mode),
     getBridgeRelayerBalancesSnapshot(mode),
-    listAdminBridgeOps(mode),
   ]);
 
   return Response.json({
@@ -74,29 +72,6 @@ async function handleGet(request: Request) {
       rule: snapshot.chainRules[chain.id],
       spend: snapshot.todaySpend[chain.id],
       relayer: relayerBalances[chain.id],
-    })),
-    transfers: ops.transfers.map((t) => ({
-      id: t.id,
-      userId: t.userId,
-      burnTxHash: t.burnTxHash,
-      sourceChain: t.sourceChain,
-      destChain: t.destChain,
-      amountUsdc: (Number(t.amountUnits) / 1_000_000).toFixed(2),
-      recipient: t.recipient,
-      isManualClaim: t.isManualClaim,
-      status: t.status,
-      mintTxHash: t.mintTxHash,
-      sponsoredGasUsd: (t.sponsoredGasCents / 100).toFixed(2),
-      feeUsdc: (Number(t.feeUnits) / 1_000_000).toFixed(4),
-      errorMessage: t.errorMessage,
-      createdAt: t.createdAt.toISOString(),
-    })),
-    audits: ops.audits.map((a) => ({
-      id: a.id,
-      adminEmail: a.adminEmail,
-      action: a.action,
-      details: a.details,
-      createdAt: a.createdAt.toISOString(),
     })),
   });
 }

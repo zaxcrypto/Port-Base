@@ -62,6 +62,32 @@ export const betaAccessCodes = pgTable("beta_access_codes", {
   createdAt: createdAt(),
 });
 
+export const MAINNET_ACCESS_MODES = ["private", "public"] as const;
+export type MainnetAccessMode = (typeof MAINNET_ACCESS_MODES)[number];
+
+/**
+ * Deployment runtime toggles editable from /admin without a redeploy. A NULL column means "unset":
+ * resolution falls back to the env var exactly as before this table existed, so a fresh or reverted
+ * deployment behaves identically to the pre-runtime-config world. Single row, id "default".
+ *
+ * - defaultNetworkMode: the network mode new users land in until they explicitly choose one.
+ * - mainnetAccessMode: "private" keeps mainnet behind the invite-code beta gate; "public" opens
+ *   it to every signed-in user.
+ */
+export const appRuntimeConfig = pgTable(
+  "app_runtime_config",
+  {
+    id: text("id").notNull().default("default").primaryKey(),
+    defaultNetworkMode: text("default_network_mode", { enum: NETWORK_MODES }).$type<NetworkMode>(),
+    mainnetAccessMode: text("mainnet_access_mode", { enum: MAINNET_ACCESS_MODES }).$type<MainnetAccessMode>(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("app_runtime_config_network_mode_known", sql`${t.defaultNetworkMode} is null or ${t.defaultNetworkMode} in ('mainnet', 'testnet')`),
+    check("app_runtime_config_access_mode_known", sql`${t.mainnetAccessMode} is null or ${t.mainnetAccessMode} in ('private', 'public')`),
+  ],
+);
+
 /** Better Auth sessions. The cookie holds a signed token; the row is the source of truth. */
 export const sessions = pgTable(
   "sessions",

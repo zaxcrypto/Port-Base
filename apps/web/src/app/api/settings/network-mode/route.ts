@@ -11,6 +11,7 @@ import { apiError, badRequest, guarded } from "@/lib/http";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { requireMainnetBetaAccess } from "@/lib/beta-access";
 import { parseNetworkMode } from "@/lib/network-mode";
+import { resolveRuntimeDefaultNetworkMode } from "@/lib/runtime-config";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
@@ -36,7 +37,12 @@ export async function GET(request: Request) {
       .select({ selectedNetworkMode: settings.selectedNetworkMode })
       .from(settings)
       .where(eq(settings.userId, user.id));
-    return Response.json(networkModeResponse.parse({ networkMode: parseNetworkMode(row?.selectedNetworkMode) }));
+    // No row means the user never explicitly chose: resolve the runtime default an admin steers
+    // from /admin rather than freezing the build-time env fallback here.
+    const networkMode = row?.selectedNetworkMode
+      ? parseNetworkMode(row.selectedNetworkMode)
+      : await resolveRuntimeDefaultNetworkMode(database);
+    return Response.json(networkModeResponse.parse({ networkMode }));
   });
 }
 
