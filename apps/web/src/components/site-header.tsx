@@ -5,6 +5,7 @@ import { useMotionValueEvent, useScroll } from "motion/react";
 import { useState } from "react";
 import { handleLandingStartClick } from "@/app/landing/eligibility-flow";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { LANDING_THEME_PINNED } from "@/app/landing/theme-pin";
 import { Button } from "@/components/ui/button";
 import { Wordmark } from "@/components/wordmark";
 import { cn } from "@/lib/utils";
@@ -48,7 +49,9 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <ThemeToggle />
+          {/* While the hackathon pin holds the landing in light Base Blue, the toggle would be a
+              dead control here - the forced theme ignores it - so it stays off the nav entirely. */}
+          {LANDING_THEME_PINNED ? null : <ThemeToggle />}
           <Button asChild variant="ghost" size="sm" className="hidden rounded-full text-[13.5px] font-medium text-foreground/80 hover:bg-muted/70 sm:inline-flex">
             <Link href="/claim" prefetch={false}>
               Claim
