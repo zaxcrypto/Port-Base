@@ -185,8 +185,10 @@ describe("B/C. verification-intent execution: replay, tampering, and cross-mode 
     refreshSettlementMock.mockResolvedValue(undefined);
   });
 
-  it("rejects a testnet intent when replayed without the testnet network header before any PIN/passkey or execution work", async () => {
-    const res = await executeIntent({ method: "pin", pin: "123456" });
+  it("rejects a testnet intent when replayed under the wrong network header before any PIN/passkey or execution work", async () => {
+    // Cross-mode bleed stays impossible however the mode arrives: an explicit mainnet header on a
+    // testnet intent is a mismatch, exactly like a defaulted one was when mainnet was the default.
+    const res = await executeIntent({ method: "pin", pin: "123456" }, "mainnet");
     expect(res.status).toBe(409);
     expect((await res.json()).error.code).toBe("NETWORK_MODE_MISMATCH");
     expect(verifyPinMock).not.toHaveBeenCalled();

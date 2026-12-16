@@ -47,6 +47,15 @@ function railState(provision: ProvisionState, rail: WalletProvisionRail | null):
   return "pending";
 }
 
+/**
+ * A mainnet rail locked behind the private beta is hidden in onboarding rather than shown as
+ * failed or eternally pending: it is not broken, and testnet covers everything the new user can
+ * do. The user meets mainnet later at the Settings toggle, where the invite-code wizard lives.
+ */
+function railLocked(rail: WalletProvisionRail | null): boolean {
+  return rail?.status === "locked";
+}
+
 function RailStatusRow({ logo, name, state }: { logo: string; name: string; state: RailState }) {
   return (
     <div className="flex items-center gap-3 px-4 py-3.5">
@@ -446,8 +455,9 @@ export function SetupFlow() {
 
   const bothExistedBefore =
     provision.status === "ready" &&
-    provision.data.rails.testnet.alreadyExisted === true &&
-    provision.data.rails.mainnet.alreadyExisted === true;
+    [provision.data.rails.testnet, provision.data.rails.mainnet]
+      .filter((rail) => !railLocked(rail))
+      .every((rail) => rail.alreadyExisted === true);
 
   // Smart resume: a reload lands here with both wallet rails already provisioned but no Payment PIN
   // set. Skip the wallet celebration and go straight to the PIN step. Adjusting state during render
@@ -558,7 +568,9 @@ export function SetupFlow() {
                   Wallet created
                 </h1>
                 <div className="rounded-2xl border border-border/60 bg-muted/40 dark:bg-white/[0.03] dark:border-white/10 fazer-divide text-left">
-                  <RailStatusRow logo="/brand/base.svg" name="Base" state="ready" />
+                  {railLocked(provision.data.rails.mainnet) ? null : (
+                    <RailStatusRow logo="/brand/base.svg" name="Base" state="ready" />
+                  )}
                   <RailStatusRow logo="/brand/arc.svg" name="Arc Testnet" state="ready" />
                 </div>
                 <Button
@@ -597,11 +609,13 @@ export function SetupFlow() {
               </h1>
 
               <div className="rounded-2xl border border-border/60 bg-muted/40 dark:bg-white/[0.03] dark:border-white/10 fazer-divide text-left">
-                <RailStatusRow
-                  logo="/brand/base.svg"
-                  name="Base"
-                  state={railState(provision, provisionData(provision)?.rails.mainnet ?? null)}
-                />
+                {railLocked(provisionData(provision)?.rails.mainnet ?? null) ? null : (
+                  <RailStatusRow
+                    logo="/brand/base.svg"
+                    name="Base"
+                    state={railState(provision, provisionData(provision)?.rails.mainnet ?? null)}
+                  />
+                )}
                 <RailStatusRow
                   logo="/brand/arc.svg"
                   name="Arc Testnet"

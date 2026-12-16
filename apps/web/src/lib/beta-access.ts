@@ -6,13 +6,16 @@ import { apiError } from "./http";
 import { mockMode } from "./api/mocks";
 
 /**
- * Private beta access gate. While PRIVATE_BETA_ENABLED=true, a signed-in user may not onboard,
- * provision wallets, or move money until one of these passes, in order:
+ * Private beta access gate for MAINNET only. The DApp is open on testnet by default: anyone can
+ * sign in, onboard, provision testnet wallets, and move testnet coins without an invite. While
+ * PRIVATE_BETA_ENABLED=true, mainnet actions (switching the network mode, provisioning a mainnet
+ * wallet, moving real money) stay closed until one of these passes, in order:
  *
  *   1. their email is listed in BETA_ADMIN_EMAILS (team bypass),
  *   2. users.beta_access_granted_at is set (they already answered the gate),
- *   3. they already hold a wallet row - they finished or started onboarding before the gate
- *      existed, so locking them out would strand access to their own money,
+ *   3. they already hold a MAINNET wallet row - they finished or started onboarding before the
+ *      gate existed, so locking them out would strand access to their own money. A testnet-only
+ *      wallet does not pass: testnet rows exist precisely because the holder never unlocked mainnet,
  *   4. they redeem a valid invite code from BETA_ACCESS_CODES or the beta_access_codes table.
  *
  * Flipping PRIVATE_BETA_ENABLED off at public launch disables the whole gate with no code change.
@@ -90,10 +93,10 @@ export function resetBetaAccessCacheForTests(): void {
 type BetaUser = { id: string; email?: string | null };
 
 /**
- * True when the private beta gate must hold this user back. Reads the user row fresh because
- * Better Auth's session payload does not carry custom user columns.
+ * True when the private beta gate must hold this user back from mainnet. Reads the user row fresh
+ * because Better Auth's session payload does not carry custom user columns.
  */
-export async function betaGateRequired(database: Database, user: BetaUser): Promise<boolean> {
+export async function mainnetBetaGateRequired(database: Database, user: BetaUser): Promise<boolean> {
   if (mockMode()) return false;
   if (!privateBetaEnabled()) return false;
   if (isBetaAdmin(user.email)) return false;
@@ -110,7 +113,7 @@ export async function betaGateRequired(database: Database, user: BetaUser): Prom
     database
       .select({ id: wallets.id })
       .from(wallets)
-      .where(eq(wallets.userId, user.id))
+      .where(and(eq(wallets.userId, user.id), eq(wallets.networkMode, "mainnet")))
       .limit(1),
   ]);
   // Callers deep in the wallet funnel know only the user id; the admin check then runs on the
@@ -125,33 +128,43 @@ export async function betaGateRequired(database: Database, user: BetaUser): Prom
   return true;
 }
 
-/** 403 for the routes the gate hard-enforces, or null when the user may proceed. */
-export async function requireBetaAccess(database: Database, user: BetaUser): Promise<Response | null> {
-  if (await betaGateRequired(database, user)) {
-    return apiError(403, "BETA_ACCESS_REQUIRED", "A valid invite code is required during private beta");
+/** 403 for the mainnet routes the gate hard-enforces, or null when the user may proceed. */
+export async function requireMainnetBetaAccess(database: Database, user: BetaUser): Promise<Response | null> {
+  if (await mainnetBetaGateRequired(database, user)) {
+    return apiError(
+      403,
+      "MAINNET_BETA_ACCESS_REQUIRED",
+      "Mainnet is in private beta. Redeem your invite code in Settings to unlock it.",
+    );
   }
   return null;
 }
 
-/** Thrown by the wallet-creation backstop; routes translate it to the same 403. */
-export class BetaAccessRequiredError extends Error {
+/** Thrown by the mainnet wallet-creation backstop; routes translate it to the same 403. */
+export class MainnetBetaAccessRequiredError extends Error {
   constructor() {
-    super("A valid invite code is required during private beta");
-    this.name = "BetaAccessRequiredError";
+    super("Mainnet is in private beta. Redeem your invite code in Settings to unlock it.");
+    this.name = "MainnetBetaAccessRequiredError";
   }
 }
 
-export function isBetaAccessRequiredError(error: unknown): error is BetaAccessRequiredError {
-  return error instanceof BetaAccessRequiredError;
+export function isMainnetBetaAccessRequiredError(error: unknown): error is MainnetBetaAccessRequiredError {
+  return error instanceof MainnetBetaAccessRequiredError;
 }
 
 /**
- * The single funnel every wallet creation flows through calls this before creating: an
- * unapproved user must never trigger wallet creation, whichever route reached the funnel.
- * Reads are unaffected - a user with an existing wallet row never pays for this check.
+ * The single funnel every wallet creation flows through calls this before creating a MAINNET
+ * wallet: an unapproved user must never trigger mainnet wallet creation, whichever route reached
+ * the funnel. Testnet wallet creation is open to every signed-in user. Reads are unaffected - a
+ * user with an existing wallet row never pays for this check.
  */
-export async function assertBetaAllowsWalletCreation(database: Database, user: BetaUser): Promise<void> {
-  if (await betaGateRequired(database, user)) throw new BetaAccessRequiredError();
+export async function assertBetaAllowsWalletCreation(
+  database: Database,
+  user: BetaUser,
+  networkMode: "mainnet" | "testnet",
+): Promise<void> {
+  if (networkMode !== "mainnet") return;
+  if (await mainnetBetaGateRequired(database, user)) throw new MainnetBetaAccessRequiredError();
 }
 
 export type BetaRedeemResult =

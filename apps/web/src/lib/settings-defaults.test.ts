@@ -6,16 +6,19 @@ afterEach(() => {
 });
 
 describe("DEFAULT_SETTINGS.selectedNetworkMode", () => {
-  it("is mainnet when NEXT_PUBLIC_DEFAULT_NETWORK_MODE is unset or malformed", () => {
-    expect(DEFAULT_SETTINGS.selectedNetworkMode).toBe("mainnet");
-    vi.stubEnv("NEXT_PUBLIC_DEFAULT_NETWORK_MODE", "Testnet");
-    expect(DEFAULT_SETTINGS.selectedNetworkMode).toBe("mainnet");
+  it("is testnet when NEXT_PUBLIC_DEFAULT_NETWORK_MODE is unset or malformed", () => {
+    // Testnet is the product default and the safe failure direction: a rowless user lands on
+    // valueless coins unless the deployment explicitly opts into a mainnet default.
+    vi.stubEnv("NEXT_PUBLIC_DEFAULT_NETWORK_MODE", "");
+    expect(DEFAULT_SETTINGS.selectedNetworkMode).toBe("testnet");
+    vi.stubEnv("NEXT_PUBLIC_DEFAULT_NETWORK_MODE", "Mainnet");
+    expect(DEFAULT_SETTINGS.selectedNetworkMode).toBe("testnet");
   });
 
-  it("follows the configured testnet default for users with no saved preference", () => {
-    vi.stubEnv("NEXT_PUBLIC_DEFAULT_NETWORK_MODE", "testnet");
-    expect(DEFAULT_SETTINGS.selectedNetworkMode).toBe("testnet");
+  it("is mainnet only for the exact lowercase opt-in value", () => {
+    vi.stubEnv("NEXT_PUBLIC_DEFAULT_NETWORK_MODE", "mainnet");
+    expect(DEFAULT_SETTINGS.selectedNetworkMode).toBe("mainnet");
     // Spreading the defaults (what getSettings does for a rowless user) evaluates it lazily.
-    expect({ ...DEFAULT_SETTINGS }.selectedNetworkMode).toBe("testnet");
+    expect({ ...DEFAULT_SETTINGS }.selectedNetworkMode).toBe("mainnet");
   });
 });

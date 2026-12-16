@@ -2,7 +2,9 @@
 
 import { Waypoints } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { BetaAccessWizard } from "@/components/beta-access-wizard";
 import { toast } from "@/components/dynamic-island-toast";
+import { useSession } from "@/components/session";
 import { Switch } from "@/components/ui/switch";
 import { ApiError, apiRequest } from "@/lib/api/client";
 import { networkModeRequest, networkModeResponse } from "@/lib/api/contract";
@@ -24,6 +26,12 @@ export function NetworkModeSection() {
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   const [networkMode] = useNetworkMode();
   const [saving, setSaving] = useState(false);
+  const [betaWizardOpen, setBetaWizardOpen] = useState(false);
+  const { session, refresh } = useSession();
+  // Testnet is open to everyone; the private beta gate holds only the mainnet switch. The
+  // session's betaRequired flag is the client hint for opening the invite-code wizard before
+  // the toggle even attempts the switch - the server's 403 remains the hard truth either way.
+  const mainnetGated = session.status === "signed-in" && session.betaRequired === true;
 
   useEffect(() => {
     let cancelled = false;
@@ -50,7 +58,7 @@ export function NetworkModeSection() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function toggleNetworkMode(next: NetworkMode) {
+  async function performSwitch(next: NetworkMode) {
     if (next === networkMode || saving) return;
     const previous = networkMode;
     setSaving(true);
@@ -75,33 +83,71 @@ export function NetworkModeSection() {
       // The revert is a genuine local write, so it moves the intent clock and reports like one:
       // every other surface must follow the rollback instead of fighting it with the stale echo.
       writeNetworkMode(previous);
-      toast.error(error instanceof ApiError ? error.message : "Network mode was not saved", {
-        id: "network-mode-switch",
-      });
+      if (
+        next === "mainnet" &&
+        error instanceof ApiError &&
+        error.status === 403 &&
+        error.code === "MAINNET_BETA_ACCESS_REQUIRED"
+      ) {
+        // The beta gate refused the switch: the optimistic write is already reverted above, so
+        // the toggle is cleanly back on testnet while the invite-code wizard opens over it.
+        toast.dismiss("network-mode-switch");
+        setBetaWizardOpen(true);
+      } else {
+        toast.error(error instanceof ApiError ? error.message : "Network mode was not saved", {
+          id: "network-mode-switch",
+        });
+      }
     } finally {
       endNetworkModeMutation();
       setSaving(false);
     }
   }
 
+  function toggleNetworkMode(next: NetworkMode) {
+    if (next === "mainnet" && mainnetGated) {
+      // Known-gated users skip the doomed roundtrip entirely: the switch never leaves testnet
+      // and the wizard opens directly. A stale hint self-heals - redeeming inside the wizard is
+      // idempotent for users who already hold a grant.
+      setBetaWizardOpen(true);
+      return;
+    }
+    void performSwitch(next);
+  }
+
+  async function handleBetaUnlocked() {
+    // The grant is already persisted server-side; refresh first so the session hint clears,
+    // then complete the switch the user originally asked for.
+    await refresh().catch(() => {});
+    setBetaWizardOpen(false);
+    await performSwitch("mainnet");
+  }
+
   return (
-    <Group id="network" title="Network">
-      <Row
-        icon={<RowIcon icon={Waypoints} />}
-        label="Mainnet Mode"
-        end={
-          mounted ? (
-            <Switch
-              checked={networkMode === "mainnet"}
-              disabled={saving}
-              onCheckedChange={(checked) => void toggleNetworkMode(checked ? "mainnet" : "testnet")}
-              aria-label="Toggle Mainnet Mode"
-            />
-          ) : (
-            <div className="h-7 w-12 rounded-full bg-input" />
-          )
-        }
+    <>
+      <Group id="network" title="Network">
+        <Row
+          icon={<RowIcon icon={Waypoints} />}
+          label="Mainnet Mode"
+          end={
+            mounted ? (
+              <Switch
+                checked={networkMode === "mainnet"}
+                disabled={saving}
+                onCheckedChange={(checked) => toggleNetworkMode(checked ? "mainnet" : "testnet")}
+                aria-label="Toggle Mainnet Mode"
+              />
+            ) : (
+              <div className="h-7 w-12 rounded-full bg-input" />
+            )
+          }
+        />
+      </Group>
+      <BetaAccessWizard
+        isOpen={betaWizardOpen}
+        onClose={() => setBetaWizardOpen(false)}
+        onUnlocked={handleBetaUnlocked}
       />
-    </Group>
+    </>
   );
 }

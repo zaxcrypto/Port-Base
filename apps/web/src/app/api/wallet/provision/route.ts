@@ -7,7 +7,7 @@ import { mockMode } from "@/lib/api/mocks";
 import type { WalletProvisionRail } from "@/lib/api/contract";
 import { mockResponse } from "@/lib/http";
 import { requireUserAllowingSetup } from "@/lib/session";
-import { requireBetaAccess } from "@/lib/beta-access";
+import { mainnetBetaGateRequired } from "@/lib/beta-access";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { circleBlockchainForMode } from "@/lib/chain";
@@ -51,8 +51,6 @@ export async function POST(request: Request) {
 
   const user = await requireUserAllowingSetup();
   if (user instanceof Response) return user;
-  const betaBlock = await requireBetaAccess(db(), user);
-  if (betaBlock) return betaBlock;
   const limited = await limitRequest(`wallet-provision:${user.id}`, 12);
   if (limited) return limited;
 
@@ -61,10 +59,15 @@ export async function POST(request: Request) {
   if (lockBlock) return lockBlock;
 
   const userId = user.id;
-  const existingRows = await database
-    .select({ networkMode: wallets.networkMode, blockchain: wallets.blockchain })
-    .from(wallets)
-    .where(eq(wallets.userId, userId));
+  const [existingRows, mainnetLocked] = await Promise.all([
+    database
+      .select({ networkMode: wallets.networkMode, blockchain: wallets.blockchain })
+      .from(wallets)
+      .where(eq(wallets.userId, userId)),
+    // Private beta: mainnet provisioning stays locked until an invite code passes, while the
+    // testnet rail provisions for everyone so onboarding works without one.
+    mainnetBetaGateRequired(database, user),
+  ]);
   const existingModes = new Set<NetworkMode>(existingRows.map((r) => r.networkMode));
   const existingBlockchainByMode = new Map<NetworkMode, string>(
     existingRows.map((r) => [r.networkMode, r.blockchain]),
@@ -73,6 +76,11 @@ export async function POST(request: Request) {
   async function provisionRail(mode: NetworkMode): Promise<WalletProvisionRail> {
     const expectedBlockchain = circleBlockchainForMode(mode);
     const alreadyExisted = existingModes.has(mode);
+    if (mode === "mainnet" && mainnetLocked) {
+      // Not a failure: the rail unlocks the moment the user redeems a beta code, and onboarding
+      // must not treat it as broken or retry it.
+      return { status: "locked", blockchain: expectedBlockchain, alreadyExisted };
+    }
     if (!isWalletEnvironmentConfigured(mode)) {
       return {
         status: "failed",
@@ -116,7 +124,9 @@ export async function POST(request: Request) {
 
   const [testnet, mainnet] = await Promise.all([provisionRail("testnet"), provisionRail("mainnet")]);
   return Response.json({
-    ready: testnet.status === "ready" && mainnet.status === "ready",
+    // A locked mainnet rail never blocks readiness: the user can use every testnet feature now
+    // and unlock mainnet later from Settings.
+    ready: testnet.status === "ready" && (mainnet.status === "ready" || mainnet.status === "locked"),
     rails: { testnet, mainnet },
   });
 }

@@ -1,4 +1,4 @@
-/** Cryptographic network isolation modes. Mainnet is always the safe default. */
+/** Cryptographic network isolation modes. Testnet is the product default; mainnet is opt-in. */
 export type NetworkMode = "mainnet" | "testnet";
 
 export const NETWORK_MODES = ["mainnet", "testnet"] as const satisfies readonly NetworkMode[];
@@ -6,12 +6,14 @@ export const NETWORK_MODE_HEADER = "x-fazer-network-mode";
 
 /**
  * The product-wide default network mode, from `NEXT_PUBLIC_DEFAULT_NETWORK_MODE`. Only the exact
- * value "testnet" opts into a testnet default; unset, malformed, or mixed-case input fails safe to
- * mainnet. NEXT_PUBLIC variables are inlined at build time, so this helper is the single source of
- * truth on server and client alike - never read the env variable anywhere else.
+ * value "mainnet" opts into a mainnet default; unset, malformed, or mixed-case input falls back to
+ * testnet. Testnet is the safe failure direction: an environment confusion degrades to valueless
+ * coins instead of moving real money where the user only meant to test. NEXT_PUBLIC variables are
+ * inlined at build time, so this helper is the single source of truth on server and client
+ * alike - never read the env variable anywhere else.
  */
 export function defaultNetworkMode(): NetworkMode {
-  return process.env.NEXT_PUBLIC_DEFAULT_NETWORK_MODE === "testnet" ? "testnet" : "mainnet";
+  return process.env.NEXT_PUBLIC_DEFAULT_NETWORK_MODE === "mainnet" ? "mainnet" : "testnet";
 }
 
 /**

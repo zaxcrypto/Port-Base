@@ -9,7 +9,6 @@ import { apiError, badRequest, guarded, mockResponse } from "@/lib/http";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { verifyTwoFactorStepUp } from "@/lib/mfa";
 import { refreshSessionFreshness, requireSessionAllowingSetup } from "@/lib/session";
-import { requireBetaAccess } from "@/lib/beta-access";
 import { stepUpRp } from "@/lib/step-up";
 import { limitRequest } from "@/lib/rate-limit";
 
@@ -32,11 +31,6 @@ async function handlePost(request: Request) {
   const parsed = passkeyGrantRequest.safeParse(raw);
   if (!parsed.success) return badRequest(parsed.error);
   if (mocked || !user) return mockResponse(mockPasskeyGrant(parsed.data));
-
-  // Adding the first passkey is onboarding step 3: the beta gate closes it until an invite
-  // code passes. Later passkey management is unaffected - those users already hold wallets.
-  const betaBlock = await requireBetaAccess(db(), user);
-  if (betaBlock) return betaBlock;
 
   // A passkey approves everything a session can do, so granting changes to it is a
   // security-management mutation: locked sessions stay out of it like every other read/write.

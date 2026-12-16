@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { describeDb, freshDatabase } from "@/db/testing";
 import { betaAccessCodes, users, wallets } from "@/db/schema";
 import {
-  betaGateRequired,
+  mainnetBetaGateRequired,
   redeemBetaCode,
   resetBetaAccessCacheForTests,
 } from "./beta-access";
@@ -36,32 +36,48 @@ describeDb("private beta access", () => {
     resetBetaAccessCacheForTests();
   });
 
-  it("holds a fresh non-admin user and releases admins, granted users, and pre-gate wallets", async () => {
+  it("holds a fresh non-admin user and releases admins, granted users, and pre-gate mainnet wallets", async () => {
     await insertUser(t.db, "u-fresh", "fresh@example.com");
     await insertUser(t.db, "u-admin", "0xZaxCrypto@gmail.com");
     await insertUser(t.db, "u-grand", "grand@example.com");
     await t.db.insert(wallets).values({
       userId: "u-grand",
-      networkMode: "testnet",
+      networkMode: "mainnet",
       circleWalletId: "circle-grand",
       circleIdempotencyKey: crypto.randomUUID(),
       address: "0x" + "ab".repeat(20),
-      blockchain: "ARC-TESTNET",
+      blockchain: "BASE",
     });
 
-    expect(await betaGateRequired(t.db, { id: "u-fresh", email: "fresh@example.com" })).toBe(true);
+    expect(await mainnetBetaGateRequired(t.db, { id: "u-fresh", email: "fresh@example.com" })).toBe(true);
     // Admin bypass matches case-insensitively and via the users-row email for id-only callers.
-    expect(await betaGateRequired(t.db, { id: "u-admin", email: "0xZaxCrypto@gmail.com" })).toBe(false);
-    expect(await betaGateRequired(t.db, { id: "u-admin" })).toBe(false);
-    // The grandfather rule: a pre-gate wallet row passes with no grant at all.
-    expect(await betaGateRequired(t.db, { id: "u-grand", email: "grand@example.com" })).toBe(false);
+    expect(await mainnetBetaGateRequired(t.db, { id: "u-admin", email: "0xZaxCrypto@gmail.com" })).toBe(false);
+    expect(await mainnetBetaGateRequired(t.db, { id: "u-admin" })).toBe(false);
+    // The grandfather rule: a pre-gate mainnet wallet row passes with no grant at all, so no
+    // existing user is ever locked out of mainnet funds they already hold.
+    expect(await mainnetBetaGateRequired(t.db, { id: "u-grand", email: "grand@example.com" })).toBe(false);
+  });
+
+  it("a testnet-only wallet does not pass the mainnet gate", async () => {
+    // Testnet rows exist precisely because the holder never unlocked mainnet: counting them
+    // would make the whole gate meaningless, since testnet provisioning is open to everyone.
+    await insertUser(t.db, "u-testnet-only", "tonly@example.com");
+    await t.db.insert(wallets).values({
+      userId: "u-testnet-only",
+      networkMode: "testnet",
+      circleWalletId: "circle-tonly",
+      circleIdempotencyKey: crypto.randomUUID(),
+      address: "0x" + "cd".repeat(20),
+      blockchain: "ARC-TESTNET",
+    });
+    expect(await mainnetBetaGateRequired(t.db, { id: "u-testnet-only", email: "tonly@example.com" })).toBe(true);
   });
 
   it("is inert while the master switch is off", async () => {
     process.env.PRIVATE_BETA_ENABLED = "false";
     try {
       await insertUser(t.db, "u-open", "open@example.com");
-      expect(await betaGateRequired(t.db, { id: "u-open", email: "open@example.com" })).toBe(false);
+      expect(await mainnetBetaGateRequired(t.db, { id: "u-open", email: "open@example.com" })).toBe(false);
     } finally {
       process.env.PRIVATE_BETA_ENABLED = "true";
     }
@@ -69,13 +85,13 @@ describeDb("private beta access", () => {
 
   it("redeems an env code case-insensitively and persists the grant across reads", async () => {
     await insertUser(t.db, "u-env", "env@example.com");
-    expect(await betaGateRequired(t.db, { id: "u-env", email: "env@example.com" })).toBe(true);
+    expect(await mainnetBetaGateRequired(t.db, { id: "u-env", email: "env@example.com" })).toBe(true);
 
     const result = await redeemBetaCode(t.db, { id: "u-env" }, "  SHARED-INVITE-1  ");
     expect(result).toEqual({ ok: true });
 
     resetBetaAccessCacheForTests();
-    expect(await betaGateRequired(t.db, { id: "u-env", email: "env@example.com" })).toBe(false);
+    expect(await mainnetBetaGateRequired(t.db, { id: "u-env", email: "env@example.com" })).toBe(false);
     const [row] = await t.db.select().from(users).where(eq(users.id, "u-env"));
     expect(row.betaAccessGrantedAt).not.toBeNull();
     // Env codes are multi-use: a second user redeems the same one.
@@ -126,7 +142,7 @@ describeDb("private beta access", () => {
     expect((await redeemBetaCode(t.db, { id: "u-bad" }, "")).ok).toBe(false);
     const [row] = await t.db.select().from(users).where(eq(users.id, "u-bad"));
     expect(row.betaAccessGrantedAt).toBeNull();
-    expect(await betaGateRequired(t.db, { id: "u-bad", email: "bad@example.com" })).toBe(true);
+    expect(await mainnetBetaGateRequired(t.db, { id: "u-bad", email: "bad@example.com" })).toBe(true);
   });
 
   it("a single-use DB code cannot be overspent under concurrent redemption", async () => {

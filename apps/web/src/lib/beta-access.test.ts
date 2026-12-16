@@ -75,27 +75,29 @@ describe("beta invite code normalization", () => {
 });
 
 describe("beta gate wiring pins", () => {
-  it("every onboarding and provisioning API route enforces the beta gate server-side", () => {
-    const enforced = [
-      join("app", "api", "wallet", "provision", "route.ts"),
-      join("app", "api", "wallet", "route.ts"),
+  it("onboarding routes carry no beta enforcement: testnet onboarding is open to everyone", () => {
+    const open = [
       join("app", "api", "pin", "route.ts"),
       join("app", "api", "profile", "route.ts"),
       join("app", "api", "passkey", "grant", "route.ts"),
     ];
-    for (const route of enforced) {
-      expect(read(route), `${route} must require beta access`).toContain("requireBetaAccess");
+    for (const route of open) {
+      const source = read(route);
+      expect(source, `${route} must not gate onboarding`).not.toContain("requireBetaAccess");
+      expect(source, `${route} must not gate onboarding`).not.toContain("requireMainnetBetaAccess");
     }
   });
 
-  it("every outbound transfer route enforces the beta gate server-side", () => {
+  it("every outbound transfer route enforces the beta gate for mainnet only", () => {
     for (const route of ["send", "send/crypto", "send/fazer"]) {
       const source = read(join("app", "api", ...route.split("/"), "route.ts"));
-      expect(source, `${route} must require beta access`).toContain("requireBetaAccess");
+      expect(source, `${route} must require mainnet beta access`).toContain("requireMainnetBetaAccess");
+      // The enforcement must sit behind a mode check - a blanket gate would close testnet too.
+      expect(source, `${route} must scope the gate to mainnet`).toMatch(/=== "mainnet"/);
     }
   });
 
-  it("the wallet creation funnel hard-blocks creation for unapproved users", () => {
+  it("the wallet creation funnel hard-blocks only mainnet creation for unapproved users", () => {
     const wallets = read(join("lib", "wallets.ts"));
     expect(wallets).toContain("assertBetaAllowsWalletCreation");
     // The check must sit after the provider lookup but before createUserWallet.
@@ -103,38 +105,64 @@ describe("beta gate wiring pins", () => {
     expect(callIdx).toBeGreaterThan(-1);
     expect(wallets.indexOf("provider.findUserWallet")).toBeLessThan(callIdx);
     expect(callIdx).toBeLessThan(wallets.indexOf("provider.createUserWallet"));
+    // Mode-aware: testnet creation is open, so the funnel passes the wallet's mode down.
+    expect(wallets).toContain("assertBetaAllowsWalletCreation(db, { id: userId }, mode)");
+    const betaAccess = read(join("lib", "beta-access.ts"));
+    expect(betaAccess).toContain('if (networkMode !== "mainnet") return;');
+  });
+
+  it("the grandfather rule counts only mainnet wallet rows", () => {
+    const betaAccess = read(join("lib", "beta-access.ts"));
+    expect(betaAccess).toContain('eq(wallets.networkMode, "mainnet")');
   });
 
   it("guarded translates the backstop error into the same clean 403", () => {
     const http = read(join("lib", "http.ts"));
-    expect(http).toContain("BetaAccessRequiredError");
-    expect(http).toContain('"BETA_ACCESS_REQUIRED"');
+    expect(http).toContain("MainnetBetaAccessRequiredError");
+    expect(http).toContain('"MAINNET_BETA_ACCESS_REQUIRED"');
   });
 
-  it("the gate UI has no skip, close, or escape control", () => {
-    const gate = read(join("components", "beta-access-gate.tsx"));
-    // No skip affordance as a control: the word may appear in comments documenting the ban.
-    expect(gate).not.toMatch(/>\s*Skip\s*</);
-    expect(gate).not.toMatch(/"Skip"|'Skip'/);
-    expect(gate).not.toContain("onClose");
-    expect(gate).not.toContain("X,");
-    expect(gate).toContain("Private Beta Access");
-    expect(gate).toContain("Enter your invite code to continue setting up your Fazer wallet.");
-    expect(gate).toContain("Sign out / use a different account");
-    // The sign-out control must actually invoke the shell's signOut, not render dead text.
-    expect(gate).toContain("await onSignOut()");
+  it("the network-mode switch endpoint enforces the gate for mainnet selection", () => {
+    const route = read(join("app", "api", "settings", "network-mode", "route.ts"));
+    expect(route).toContain("requireMainnetBetaAccess");
+    expect(route).toMatch(/mode === "mainnet"/);
+  });
+
+  it("the invite-code wizard is a closable sheet, never the retired full-screen wall", () => {
+    const wizard = read(join("components", "beta-access-wizard.tsx"));
+    expect(wizard).toContain("DrawerPortal");
+    expect(wizard).toContain("onClose");
+    // No fullscreen onboarding-canvas takeover: the wizard is contextual, testnet stays usable.
+    expect(wizard).not.toContain("min-h-dvh");
+    expect(wizard).not.toContain('data-palette="purple"');
     // Passing the gate is a server truth refresh, never a client-side state flip.
-    expect(gate).toContain('invalidateSharedFetch("/api/me"');
-    expect(gate).toContain("await onUnlocked()");
+    expect(wizard).toContain("await onUnlocked()");
   });
 
-  it("the session shell mounts the gate over app surfaces but never over setup exemption mistakes", () => {
+  it("the session shell mounts no beta wall over any surface", () => {
     const session = read(join("components", "session.tsx"));
-    expect(session).toContain("BetaAccessGate");
-    expect(session).toContain("betaGated");
-    // /setup must not be in the beta exemption list - holding users before step 1 is the point.
-    const exemptBlock = session.slice(session.indexOf("const betaExempt"), session.indexOf("const betaGated"));
-    expect(exemptBlock).not.toContain('"/setup"');
-    expect(exemptBlock).toContain('"/claim"');
+    expect(session).not.toContain("BetaAccessGate");
+    expect(session).not.toContain("betaGated");
+  });
+
+  it("the settings network toggle intercepts gated mainnet switches with the wizard", () => {
+    const section = read(join("app", "(app)", "settings", "network-mode-section.tsx"));
+    expect(section).toContain("BetaAccessWizard");
+    // The 403 contract code drives the wizard opening - no other error may.
+    expect(section).toContain('"MAINNET_BETA_ACCESS_REQUIRED"');
+    // A known-gated user never fires the doomed PUT: the pre-check reads the session hint.
+    expect(section).toContain("mainnetGated");
+    expect(section).toContain("session.betaRequired === true");
+    // Cancelling must not write anything: the close path only closes.
+    expect(section).toContain("onClose={() => setBetaWizardOpen(false)}");
+    // A successful redeem completes the original switch through the real persist path.
+    expect(section).toContain('await performSwitch("mainnet")');
+  });
+
+  it("onboarding treats a locked mainnet rail as hidden rather than failed", () => {
+    const flow = read(join("app", "setup", "setup-flow.tsx"));
+    expect(flow).toContain("railLocked");
+    // The smart-resume latch must ignore locked rails or beta users never resume cleanly.
+    expect(flow).toContain(".filter((rail) => !railLocked(rail))");
   });
 });
