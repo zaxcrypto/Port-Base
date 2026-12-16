@@ -14,6 +14,7 @@ import { formatUsdc, usdcAddressForMode } from "./chain";
 import { isUsdcPaymentSql } from "./usdc-envelope";
 import { claimToken, isMultiEscrow, recipientKey, refundDelaySeconds } from "./escrow";
 import { escrowTokenAllowed } from "./escrow-allowlist";
+import { DEFAULT_REFUND_DAYS } from "./refund-days";
 import { tokenizedStockSeed } from "./tokenized-stocks";
 import { computeClaimFee, dotsFee, feeWithinContractCap } from "./fees";
 import { sha256 } from "./hash";
@@ -141,6 +142,7 @@ export type SendFailure =
   | "recipient_changed"
   | "username_payment_rules"
   | "claim_password_conflict"
+  | "escrow_options_not_applicable"
   | "asset_not_supported"
   | "escrow_token_not_allowed"
   | "escrow_token_check_failed"
@@ -258,9 +260,13 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
   const recipientAccountId = resolved.user.userId;
   if (input.expectedAccountId !== undefined && recipientAccountId !== input.expectedAccountId) return { ok: false, reason: "recipient_changed" };
 
+  // Linkage is resolved before either recipient rule below: the anti-squatting rules exist to
+  // protect money sitting in escrow, so they only bind a recipient the payment would escrow to.
+  const recipient = await findDotsRecipient(db, input.platform, recipientAccountId);
+
   // A payment bound to an unlinked Telegram @username must follow the anti-squatting rules so the
   // sender's money can't sit in a public, passwordless, long-lived escrow to a name that can change hands.
-  if (isUsernameBoundRecipient(input.platform, resolved.user, recipientAccountId)) {
+  if (!recipient && isUsernameBoundRecipient(input.platform, resolved.user, recipientAccountId)) {
     if (!claimPasswordHash || !isPrivate || input.refundDays !== 1 || input.replyClaim) {
       return { ok: false, reason: "username_payment_rules" };
     }
@@ -271,8 +277,17 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
 
   const settings = await getSettings(db, input.senderId);
   // The sender has a wallet, so their own linked X account resolves to themselves here.
-  const recipient = await findDotsRecipient(db, input.platform, recipientAccountId);
   if (recipient?.userId === input.senderId) return { ok: false, reason: "self_payment" };
+
+  // A linked recipient is paid directly into their wallet, so escrow-only options can never
+  // apply: a password or the private flag would silently divert the payment into a manual
+  // claim, and claim-by-reply or a non-default expiry would be ignored outright.
+  if (
+    recipient &&
+    (claimPasswordHash || isPrivate || input.replyClaim || input.refundDays !== DEFAULT_REFUND_DAYS)
+  ) {
+    return { ok: false, reason: "escrow_options_not_applicable" };
+  }
 
   let balance: bigint;
   try {

@@ -50,6 +50,12 @@ export function sendErrorResponse(refusal: SendRefusal, platform: Platform = "x"
       return apiError(400, "USERNAME_PAYMENT_RULES", "Payments to a Telegram @username that isn't on Fazer yet must be private, password-protected and refundable after 24 hours.");
     case "claim_password_conflict":
       return apiError(400, "BAD_REQUEST", "Send either a claim password or its hash, not both");
+    case "escrow_options_not_applicable":
+      return apiError(
+        400,
+        "ESCROW_OPTIONS_NOT_APPLICABLE_TO_LINKED_RECIPIENT",
+        "That account is on Fazer, so the payment goes directly to their Fazer wallet. Password protection, privacy, expiry and claim by reply only apply to people who have not joined yet - send again without them.",
+      );
     case "outbound_cooldown": {
       const remaining = formatCooldownRemaining(refusal.cooldownUntil);
       return apiError(

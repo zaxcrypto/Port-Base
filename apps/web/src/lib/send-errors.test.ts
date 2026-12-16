@@ -23,6 +23,10 @@ const ALL: SendFailure[] = [
   "recipient_changed",
   "username_payment_rules",
   "claim_password_conflict",
+  "escrow_options_not_applicable",
+  "asset_not_supported",
+  "escrow_token_not_allowed",
+  "escrow_token_check_failed",
   "outbound_cooldown",
 ];
 
@@ -56,6 +60,7 @@ describe("sendErrorResponse", () => {
       recipient_changed: [409, "CONFLICT"],
       username_payment_rules: [400, "USERNAME_PAYMENT_RULES"],
       claim_password_conflict: [400, "BAD_REQUEST"],
+      escrow_options_not_applicable: [400, "ESCROW_OPTIONS_NOT_APPLICABLE_TO_LINKED_RECIPIENT"],
       asset_not_supported: [400, "BAD_REQUEST"],
       escrow_token_not_allowed: [422, "ASSET_NOT_ALLOWED"],
       escrow_token_check_failed: [503, "SERVICE_UNAVAILABLE"],
@@ -79,6 +84,15 @@ describe("sendErrorResponse", () => {
     const conflict = (await sendErrorResponse(refusal("claim_password_conflict"), "google").json()).error.message as string;
     expect(rules).toContain("Telegram @username");
     expect(conflict).not.toMatch(/telegram|username|escrow/i);
+  });
+
+  it("explains the linked-recipient refusal without the word escrow", async () => {
+    const res = sendErrorResponse(refusal("escrow_options_not_applicable"), "x");
+    expect(res.status).toBe(400);
+    const body = apiErrorBody.parse(await res.json());
+    expect(body.error.code).toBe("ESCROW_OPTIONS_NOT_APPLICABLE_TO_LINKED_RECIPIENT");
+    expect(body.error.message).not.toMatch(/escrow/i);
+    expect(body.error.message).toContain("on Fazer");
   });
 
   it("names Farcaster when the recipient is there", async () => {

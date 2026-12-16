@@ -113,6 +113,7 @@ import { cn } from "@/lib/utils";
 import { ChatContactProfileDrawer } from "@/features/chat/chat-contact-profile-drawer";
 import type { SendQuoteResult } from "@/lib/send-quote";
 import { fazerFeeDisplay, networkFeeIsFree } from "@/lib/fee-display";
+import { DEFAULT_REFUND_DAYS } from "@/lib/refund-days";
 import type { useSend } from "./use-send";
 import {
   FazerUserModeLogo,
@@ -946,8 +947,12 @@ export function SendWizard({
 
   // Paying an unlinked Telegram @username: anti-squatting rules lock private + password + 24h refund.
   const isUsernameBound = socialLookup.status === "found" && socialLookup.profile.usernameBound === true;
-  const effectivePasswordProtected = isPasswordProtected || isUsernameBound;
-  const effectivePrivatePayment = isPrivatePayment || isUsernameBound;
+  // A recipient linked on Fazer is paid directly into their wallet: the protection step is
+  // skipped in navigation and every escrow-only control neutralizes here, so nothing anywhere
+  // can offer or submit what a direct transfer cannot honor.
+  const recipientOnDots = selectedMode === "social" && socialLookup.status === "found" && socialLookup.profile.onDots === true;
+  const effectivePasswordProtected = (isPasswordProtected || isUsernameBound) && !recipientOnDots;
+  const effectivePrivatePayment = (isPrivatePayment || isUsernameBound) && !recipientOnDots;
   const effectiveExpiryHours = isUsernameBound ? 24 : expiryHours;
   const passwordInvalid =
     effectivePasswordProtected &&
@@ -1316,9 +1321,9 @@ export function SendWizard({
     if (selectedMode === "social") {
       if (!cleanTypedHandle || isCryptoSending || isCryptoOverDailyLimit || outboundCooldown.active) return;
       const platform = selectedPlatform as Platform;
-      const refundDays = isUsernameBound ? 1 : Math.max(1, Math.min(30, Math.round(effectiveExpiryHours / 24)));
+      const refundDays = recipientOnDots ? DEFAULT_REFUND_DAYS : isUsernameBound ? 1 : Math.max(1, Math.min(30, Math.round(effectiveExpiryHours / 24)));
       const effectiveReplyClaim =
-        platform === "x" && !effectivePasswordProtected && !effectivePrivatePayment && replyClaim;
+        !recipientOnDots && platform === "x" && !effectivePasswordProtected && !effectivePrivatePayment && replyClaim;
       const normalizedAmt = amount.replace(/\.0+$/, "").replace(/(\.\d*?[1-9])0+$/, "$1");
 
       setApprovalSubmitted(false);
@@ -1704,7 +1709,7 @@ export function SendWizard({
         setStep("amount");
         break;
       case "review":
-        if (selectedMode === "social") {
+        if (selectedMode === "social" && !recipientOnDots) {
           setStep("protection");
         } else {
           setStep("amount");
@@ -2242,7 +2247,7 @@ export function SendWizard({
                     }
                     platformIcon={SOCIAL_PLATFORMS.find((p) => p.id === selectedPlatform)?.icon || "/brand/x.svg"}
                     name={socialLookup.profile.name}
-                    verified={!socialLookup.profile.unverified}
+                    onFazer={recipientOnDots}
                     subline={
                       <>
                         {isGoogle ? socialLookup.profile.handle : isNumericAccountId(selectedPlatform, socialLookup.profile.handle) ? socialLookup.profile.handle : `@${socialLookup.profile.handle}`} · {SOCIAL_PLATFORMS.find((p) => p.id === selectedPlatform)?.name}
@@ -2272,6 +2277,12 @@ export function SendWizard({
                   <SocialRecipientSkeleton />
                 )}
               </SocialRecipientCard>
+
+              {isHandleChecked && socialLookup.status === "found" && recipientOnDots ? (
+                <p className="px-1 text-center text-[11.5px] sm:text-[12px] text-muted-foreground leading-relaxed">
+                  Already on Fazer - funds go directly to their Fazer wallet, irreversible once sent.
+                </p>
+              ) : null}
 
               {/* Handle input */}
               <RecipientHandleField
@@ -3376,15 +3387,17 @@ export function SendWizard({
                     {selectedMode === "fazer"
                       ? (EVM_CHAINS.find((c) => c.id === selectedCryptoChain)?.name || primaryChainName).replace(" Network", "")
                       : selectedMode === "social"
-                        ? replyClaim
-                          ? "Claim by X Reply"
-                          : "Payment Link"
+                        ? recipientOnDots
+                          ? "Direct to Fazer Wallet"
+                          : replyClaim
+                            ? "Claim by X Reply"
+                            : "Payment Link"
                         : "Direct Blockchain Transfer"}
                   </span>
                 </SendReviewRow>
 
                 {/* Protection Badges in Review: clean monochromatic subtle pills */}
-                {(effectivePasswordProtected || effectivePrivatePayment || (selectedMode === "social" && effectiveExpiryHours !== 168)) && (
+                {!recipientOnDots && (effectivePasswordProtected || effectivePrivatePayment || (selectedMode === "social" && effectiveExpiryHours !== 168)) && (
                   <SendReviewRow label="Protection">
                     <div className="flex items-center gap-1.5 flex-wrap justify-end">
                       {effectivePasswordProtected && (
@@ -3639,14 +3652,14 @@ export function SendWizard({
                 disabled={amountBlocked}
                 onClick={() => {
                   if (amountBlocked) return;
-                  if (selectedMode === "social") {
+                  if (selectedMode === "social" && !recipientOnDots) {
                     setStep("protection");
                   } else {
                     setStep("review");
                   }
                 }}
               >
-                <span>{selectedMode === "social" ? "Next" : "Review"}</span>
+                <span>{selectedMode === "social" && !recipientOnDots ? "Next" : "Review"}</span>
                 <ChevronRight className="size-4 ml-1" />
               </SendWizardButton>
             )}

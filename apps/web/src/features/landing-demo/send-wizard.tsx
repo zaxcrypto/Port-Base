@@ -165,7 +165,6 @@ export function DemoSendWizard({
                     avatar={<Image src={who.avatar} alt="" width={44} height={44} className="size-full rounded-full object-cover" unoptimized />}
                     platformIcon={platform.icon}
                     name={who.name}
-                    verified
                     subline={<>{recipient} · {platform.name}</>}
                   />
                 ) : (

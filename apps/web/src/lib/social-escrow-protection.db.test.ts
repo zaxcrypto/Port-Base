@@ -84,13 +84,16 @@ describeDb("social escrow protection & cross-chain claims", () => {
     await t?.drop();
   });
 
+  // bob_x is linked to a Fazer wallet; unlinked_x is an X account nobody on Fazer owns, so it
+  // is the one the escrow protection flows below can still exercise end to end.
+  const UNLINKED_X_ID = "666555444";
   const paymentDeps = (): PaymentDeps => ({
     escrow: ESCROW,
     lookup: async (_platform, handle) => ({
       ok: true,
       user: {
         handle,
-        userId: "777888999",
+        userId: handle === "unlinked_x" ? UNLINKED_X_ID : "777888999",
         name: "Bob X",
         avatarUrl: null,
         accountCreatedAt: "2022-01-01T00:00:00.000Z",
@@ -109,11 +112,39 @@ describeDb("social escrow protection & cross-chain claims", () => {
     now: () => NOW,
   });
 
-  it("forces escrow route when password or private mode is enabled even if recipient has a linked Fazer wallet", async () => {
+  it("refuses escrow-only options for a linked recipient, and escrows protected payments to an unlinked one", async () => {
+    // bob_x is linked on Fazer: a password, the private flag, claim by reply, or a non-default
+    // expiry can never apply to a direct wallet transfer, so each is refused rather than
+    // silently diverting the payment into a manual claim or dropping the option.
+    const baseInput = {
+      senderId,
+      platform: "x" as const,
+      handle: "bob_x",
+      totalUnits: 10_000_000n,
+      replyClaim: false,
+      password: SENDER_PW,
+    };
+    for (const over of [
+      { claimPassword: "CorrectPassword123", refundDays: 7 },
+      { isPrivate: true, refundDays: 7 },
+      { replyClaim: true, refundDays: 7 },
+      { refundDays: 1 },
+    ]) {
+      const refused = await createPayment(t.db, paymentDeps(), { ...baseInput, idempotencyKey: randomUUID(), ...over });
+      expect(refused).toMatchObject({ ok: false, reason: "escrow_options_not_applicable" });
+    }
+
+    // Without them the same payment is a plain direct transfer.
+    const directRes = await createPayment(t.db, paymentDeps(), { ...baseInput, idempotencyKey: randomUUID(), refundDays: 7 });
+    expect(directRes.ok).toBe(true);
+    if (!directRes.ok) return;
+    expect(directRes.payment.route).toBe("direct");
+
+    // unlinked_x owns no Fazer account: protection still escrows there, exactly as before.
     const pubRes = await createPayment(t.db, paymentDeps(), {
       senderId,
       platform: "x",
-      handle: "bob_x",
+      handle: "unlinked_x",
       totalUnits: 10_000_000n,
       idempotencyKey: randomUUID(),
       refundDays: 1,
@@ -132,7 +163,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     const privRes = await createPayment(t.db, paymentDeps(), {
       senderId,
       platform: "x",
-      handle: "bob_x",
+      handle: "unlinked_x",
       totalUnits: 20_000_000n,
       idempotencyKey: randomUUID(),
       refundDays: 3,
@@ -152,7 +183,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     await t.db.update(payments).set({ status: "held", escrowDepositId: 102n, txHash: fakeTxHash }).where(eq(payments.id, privRes.payment.id));
 
     // Public search (`includePrivate: false`) shows ONLY public payment, redacts txHash and sender.walletAddress
-    const publicList = await listClaimableEnriched(t.db, { platform: "x", accountId: "777888999" }, { includePrivate: false, now: NOW });
+    const publicList = await listClaimableEnriched(t.db, { platform: "x", accountId: UNLINKED_X_ID }, { includePrivate: false, now: NOW });
     expect(publicList.map((p) => p.id)).toEqual([pubRes.payment.id]);
     expect(publicList[0]?.requiresPassword).toBe(true);
     expect(publicList[0]?.sender?.handle).toBe("alicesender");
@@ -160,7 +191,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     expect(publicList[0]?.sender?.walletAddress).toBeNull();
 
     // Authenticated OAuth view (`includePrivate: true`) reveals BOTH public and private payments plus txHash & walletAddress
-    const authList = await listClaimableEnriched(t.db, { platform: "x", accountId: "777888999" }, { includePrivate: true, now: NOW });
+    const authList = await listClaimableEnriched(t.db, { platform: "x", accountId: UNLINKED_X_ID }, { includePrivate: true, now: NOW });
     expect(authList).toHaveLength(2);
     expect(authList[0]?.txHash).toBe(fakeTxHash);
     expect(authList[0]?.sender?.walletAddress).toBe("0x1111111111111111111111111111111111111111");
@@ -173,7 +204,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     // Missing or wrong password fails and 5 wrong tries lock the payment
     const missingPwd = await requestClaim(t.db, claimDeps(), {
       platform: "x",
-      accountId: "777888999",
+      accountId: UNLINKED_X_ID,
       paymentId: privRes.payment.id,
       to: DEST,
     });
@@ -182,7 +213,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     for (let i = 1; i <= 4; i++) {
       const bad = await verifyClaimPassword(t.db, {
         platform: "x",
-        accountId: "777888999",
+        accountId: UNLINKED_X_ID,
         paymentId: privRes.payment.id,
         password: `wrong_${i}`,
         now: NOW,
@@ -191,7 +222,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     }
     const fifth = await verifyClaimPassword(t.db, {
       platform: "x",
-      accountId: "777888999",
+      accountId: UNLINKED_X_ID,
       paymentId: privRes.payment.id,
       password: "wrong_5",
       now: NOW,
@@ -202,7 +233,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     // Public payment unlocks with correct password and signs cross-chain claim to Solana via relayer
     const okVerify = await verifyClaimPassword(t.db, {
       platform: "x",
-      accountId: "777888999",
+      accountId: UNLINKED_X_ID,
       paymentId: pubRes.payment.id,
       password: "CorrectPassword123",
       now: NOW,
@@ -212,7 +243,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     const solDest = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
     const claimed = await requestClaim(t.db, claimDeps(), {
       platform: "x",
-      accountId: "777888999",
+      accountId: UNLINKED_X_ID,
       paymentId: pubRes.payment.id,
       to: RELAYER,
       password: "CorrectPassword123",
@@ -275,7 +306,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     const noProfPay = await createPayment(t.db, paymentDeps(), {
       senderId: noProfUserId,
       platform: "x",
-      handle: "bob_x",
+      handle: "unlinked_x",
       totalUnits: 5_000_000n,
       idempotencyKey: randomUUID(),
       refundDays: 1,
@@ -297,7 +328,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
         })
         .where(eq(payments.id, noProfPay.payment.id));
     }
-    const listNoProf = await listClaimableEnriched(t.db, { platform: "x", accountId: "777888999" }, { includePrivate: false, now: NOW });
+    const listNoProf = await listClaimableEnriched(t.db, { platform: "x", accountId: UNLINKED_X_ID }, { includePrivate: false, now: NOW });
     const entry = noProfPay.ok ? listNoProf.find((x) => x.id === noProfPay.payment.id) : undefined;
     // Recipient linkedRecipientId has no direct escrow unless password/private or forced, let's check via noProfPriv below
     void entry;
@@ -305,7 +336,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     const noProfPriv = await createPayment(t.db, paymentDeps(), {
       senderId: noProfUserId,
       platform: "x",
-      handle: "bob_x",
+      handle: "unlinked_x",
       totalUnits: 5_000_000n,
       idempotencyKey: randomUUID(),
       refundDays: 1,
@@ -317,7 +348,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     expect(noProfPriv.ok).toBe(true);
     if (!noProfPriv.ok) return;
     await t.db.update(payments).set({ status: "held", escrowDepositId: 202n }).where(eq(payments.id, noProfPriv.payment.id));
-    const listPub = await listClaimableEnriched(t.db, { platform: "x", accountId: "777888999" }, { includePrivate: false, now: NOW });
+    const listPub = await listClaimableEnriched(t.db, { platform: "x", accountId: UNLINKED_X_ID }, { includePrivate: false, now: NOW });
     const leaked = listPub.find((x) => x.id === noProfPriv.payment.id);
     expect(leaked?.sender?.handle).toBe("fazer");
     expect(leaked?.sender?.displayName).toBe("Fazer User");
@@ -327,7 +358,7 @@ describeDb("social escrow protection & cross-chain claims", () => {
     // 3. Failed syncRelays clears claimChain & claimExternalAddress cleanly
     const failedClaimRes = await requestClaim(t.db, claimDeps(), {
       platform: "x",
-      accountId: "777888999",
+      accountId: UNLINKED_X_ID,
       paymentId: noProfPriv.payment.id,
       to: RELAYER,
       password: "Password1234",
@@ -466,13 +497,6 @@ describe.runIf(process.env.RUN_LIVE_E2E === "1")("live E2E backend verification 
         address: `0x${randomUUID().replaceAll("-", "").padEnd(40, "b").slice(0, 40)}`,
       },
     ]);
-    await database.insert(identities).values({
-      userId: linkedId,
-      platform: "x",
-      accountId: syntheticXId,
-      username: "synthetic_x_target",
-      accountCreatedAt: new Date("2020-05-01T00:00:00.000Z"),
-    });
 
     const pDeps: PaymentDeps = {
       escrow: realEscrow,
