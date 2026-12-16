@@ -24,7 +24,7 @@ import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
 import { sendErrorResponse } from "@/lib/send-errors";
 import { recordAppLockActivity, requireAppLockReadAccess } from "@/lib/app-lock";
 import { requireUser } from "@/lib/session";
-import { requireBetaAccess } from "@/lib/beta-access";
+import { requireMainnetBetaAccess } from "@/lib/beta-access";
 import { limitRequest } from "@/lib/rate-limit";
 
 /**
@@ -38,17 +38,21 @@ async function handlePost(request: Request) {
   const mocked = mockMode();
   const user = mocked ? null : await requireUser();
   if (user instanceof Response) return user;
+  const requestMode = networkModeFromRequest(request);
   if (user) {
-    // Outbound transfers are closed during private beta until an invite code passes.
-    const betaBlock = await requireBetaAccess(db(), user);
-    if (betaBlock) return betaBlock;
+    // Mainnet outbound transfers stay closed during private beta until an invite code passes;
+    // testnet sends are open to every signed-in user.
+    if (requestMode === "mainnet") {
+      const betaBlock = await requireMainnetBetaAccess(db(), user);
+      if (betaBlock) return betaBlock;
+    }
     const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
     if (lockBlock) return lockBlock;
     const limited = await limitRequest(`send:${user.id}`, 20);
     if (limited) return limited;
   }
 
-  const mode = networkModeFromRequest(request);
+  const mode = requestMode;
   const parsed = sendRequest.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return badRequest(parsed.error);
   if (mocked || !user) return mockResponse(mockSend(parsed.data));

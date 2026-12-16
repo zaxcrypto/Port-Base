@@ -9,6 +9,7 @@ import { circleWalletProvider } from "@/lib/circle";
 import { getCircleEnvironmentConfig } from "@/lib/env";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
+import { requireMainnetBetaAccess } from "@/lib/beta-access";
 import { parseNetworkMode } from "@/lib/network-mode";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
@@ -72,26 +73,30 @@ export async function PUT(request: Request) {
         telegramDailyLimitUnits: DEFAULT_SETTINGS.telegramDailyLimit ?? 100_000_000n,
         telegramRequireWebApprovalAboveUnits: DEFAULT_SETTINGS.telegramRequireWebApprovalAbove ?? 50_000_000n,
       };
-    if (mode === "testnet") {
-      try {
-        getCircleEnvironmentConfig("testnet");
-      } catch (error) {
-        return apiError(
-          503,
-          "SERVICE_UNAVAILABLE",
-          error instanceof Error
-            ? error.message
-            : "Circle testnet configuration missing CIRCLE_TEST_API_KEY, CIRCLE_TEST_ENTITY_SECRET, CIRCLE_TEST_WALLET_SET_ID",
-        );
-      }
-      // An existing wallet only revalidates against Circle here, so a transient upstream blip
-      // must never wedge the mode toggle itself - validation is best-effort, while first-time
-      // provisioning (no row yet) stays strictly fail-closed.
-      await ensureWallet(database, user.id, circleWalletProvider, {
-        networkMode: "testnet",
-        failOpenValidationOnUpstreamError: true,
-      });
+    if (mode === "mainnet") {
+      // The private beta gate hard-enforces here: testnet is open to everyone, but the mainnet
+      // switch answers 403 until an invite code passes, so the client can open the code wizard.
+      const betaBlock = await requireMainnetBetaAccess(database, user);
+      if (betaBlock) return betaBlock;
     }
+    try {
+      getCircleEnvironmentConfig(mode);
+    } catch (error) {
+      return apiError(
+        503,
+        "SERVICE_UNAVAILABLE",
+        error instanceof Error ? error.message : `Circle ${mode} configuration is missing`,
+      );
+    }
+    // An existing wallet only revalidates against Circle here, so a transient upstream blip
+    // must never wedge the mode toggle itself - validation is best-effort, while first-time
+    // provisioning (no row yet) stays strictly fail-closed. Mainnet provisioning happens here
+    // too: beta users never received a mainnet wallet during onboarding, so the first approved
+    // switch creates it before the mode flips.
+    await ensureWallet(database, user.id, circleWalletProvider, {
+      networkMode: mode,
+      failOpenValidationOnUpstreamError: true,
+    });
     await database
       .insert(settings)
       .values({ userId: user.id, ...values, selectedNetworkMode: mode })

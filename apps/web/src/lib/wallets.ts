@@ -176,9 +176,10 @@ export async function ensureWallet(
     const foundUpstream = await withUpstreamRetry("the wallet service", () => provider.findUserWallet(userId, mode));
     if (!foundUpstream) {
       // The hard private-beta invariant lives at the single creation funnel: whatever route led
-      // here, an unapproved user never triggers wallet creation. Adopting a wallet the provider
-      // already holds for this account stays open - that is a pre-gate user by construction.
-      await assertBetaAllowsWalletCreation(db, { id: userId });
+      // here, an unapproved user never triggers mainnet wallet creation. Testnet creation is open
+      // to everyone, and adopting a wallet the provider already holds for this account stays
+      // open - that is a pre-gate user by construction.
+      await assertBetaAllowsWalletCreation(db, { id: userId }, mode);
     }
     const circleWallet =
       foundUpstream ??

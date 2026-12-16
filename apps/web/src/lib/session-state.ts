@@ -49,7 +49,7 @@ export type Session =
       profile?: SessionProfile | null;
       /** The account's server-persisted network mode preference, when the API carries it. */
       networkMode?: NetworkMode;
-      /** True while the private beta gate holds this user: the shell mounts the invite-code gate. */
+      /** True while the private beta gate holds this user back from mainnet. */
       betaRequired?: boolean;
     }
   | { status: "signed-out" }

@@ -3,7 +3,6 @@
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AppLockGate, type AppLockGateProps } from "@/components/app-lock-gate";
-import { BetaAccessGate } from "@/components/beta-access-gate";
 import { FazerBootScreen } from "@/components/fazer-boot";
 import { MfaLockGate } from "@/components/mfa-lock-gate";
 import { MfaStepUpHost } from "@/components/mfa-step-up-modal";
@@ -533,34 +532,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // The landing page's framed demos render only local demo state.
     isLandingDemoPath(pathname);
 
-  // Private beta gate: the invite-code wall covers every app surface (including /setup and
-  // /panel, so there is no client-side route escape) but never the public money/marketing
-  // surfaces - a recipient claiming a payment they are owed is not part of the beta funnel.
-  // /setup is deliberately NOT exempt here even though it is for App Lock: holding the user
-  // before onboarding step 1 is the whole point of the gate.
-  const betaExempt =
-    pathname === "/" ||
-    pathname === "/sign-in" ||
-    pathname === "/signin" ||
-    pathname === "/login" ||
-    pathname === "/terms" ||
-    pathname === "/privacy" ||
-    pathname === "/acceptable-use" ||
-    pathname === "/risk-disclosure" ||
-    pathname === "/security" ||
-    isPublicDocsPath(pathname) ||
-    pathname === "/claim" ||
-    pathname.startsWith("/claim/") ||
-    pathname === "/instantclaim" ||
-    pathname.startsWith("/instantclaim/") ||
-    pathname === "/panel/auth-complete" ||
-    pathname === "/panel/signed-in" ||
-    pathname.startsWith("/telegram/") ||
-    pathname.startsWith("/@") ||
-    pathname.startsWith("/u/") ||
-    isLandingDemoPath(pathname);
-  const betaGated = !betaExempt && session.status === "signed-in" && session.betaRequired === true;
-
   const cachedSessionUser = useCachedSessionUser();
   const extensionBootstrap = useExtensionBootstrapState();
   const extensionAuthenticatedUserId = extensionBootstrap?.auth.authenticated ? extensionBootstrap.auth.userId : null;
@@ -617,8 +588,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           onUnlocked={handleMfaUnlocked}
           onLogout={signOut}
         />
-      ) : betaGated ? (
-        <BetaAccessGate onUnlocked={refresh} onSignOut={() => void signOut()} />
       ) : waitingForAuthGate ? (
         hydrationStalled ? (
           <SessionRecoveryCard

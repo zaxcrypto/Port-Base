@@ -120,7 +120,7 @@ export const apiErrorCode = z.enum([
   "APP_LOCK_REQUIRED",
   "WALLET_NOT_ACCESSIBLE",
   "ONBOARDING_REQUIRED",
-  "BETA_ACCESS_REQUIRED",
+  "MAINNET_BETA_ACCESS_REQUIRED",
   "BETA_CODE_INVALID",
   "STEP_UP_2FA_REQUIRED",
   "MFA_INVALID_CODE",
@@ -232,7 +232,7 @@ export function configuredWalletOrNull(wallet: Wallet | null): Wallet | null {
 }
 
 export const walletProvisionRailSchema = z.object({
-  status: z.enum(["ready", "failed"]),
+  status: z.enum(["ready", "failed", "locked"]),
   blockchain: z.enum(["ARC", "ARC-TESTNET", "BASE"]),
   alreadyExisted: z.boolean().optional(),
   error: z.string().optional(),

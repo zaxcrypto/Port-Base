@@ -30,7 +30,7 @@ vi.mock("@/lib/api/mocks", () => ({
 }));
 
 vi.mock("@/lib/beta-access", () => ({
-  betaGateRequired: () => gateRequiredMock(),
+  mainnetBetaGateRequired: () => gateRequiredMock(),
   redeemBetaCode: (...args: unknown[]) => redeemMock(...args),
 }));
 

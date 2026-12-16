@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { rateLimits } from "@/db/schema";
 import { mockMode } from "@/lib/api/mocks";
-import { betaGateRequired, redeemBetaCode } from "@/lib/beta-access";
+import { mainnetBetaGateRequired, redeemBetaCode } from "@/lib/beta-access";
 import { apiError, badRequest, guarded, mockResponse } from "@/lib/http";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { requireUserAllowingSetup } from "@/lib/session";
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
 
     // Nothing to verify for users the gate does not hold: admins, granted users, pre-gate
     // accounts, and any user once the beta is public. Idempotent success keeps the client simple.
-    if (!(await betaGateRequired(db(), user))) {
+    if (!(await mainnetBetaGateRequired(db(), user))) {
       return Response.json({ ok: true });
     }
 

@@ -4,7 +4,7 @@ const isConfiguredMock = vi.fn();
 const ensureWalletMock = vi.fn();
 const logWarnMock = vi.fn();
 const requireUserAllowingSetupMock = vi.fn();
-const requireBetaAccessMock = vi.fn();
+const mainnetGateMock = vi.fn();
 let existingRows: { networkMode: "mainnet" | "testnet"; blockchain: string }[] = [];
 
 const dbMock = vi.fn(() => ({
@@ -40,7 +40,7 @@ vi.mock("@/lib/session", () => ({
 }));
 
 vi.mock("@/lib/beta-access", () => ({
-  requireBetaAccess: () => requireBetaAccessMock(),
+  mainnetBetaGateRequired: () => mainnetGateMock(),
 }));
 
 vi.mock("@/lib/app-lock", () => ({
@@ -79,22 +79,10 @@ describe("/api/wallet/provision route", () => {
     isConfiguredMock.mockReturnValue(true);
     ensureWalletMock.mockResolvedValue({ circleWalletId: "cw-1", address: "0xabc" });
     requireUserAllowingSetupMock.mockResolvedValue({ id: "user-1" });
-    requireBetaAccessMock.mockResolvedValue(null);
+    mainnetGateMock.mockResolvedValue(false);
   });
 
-  it("rejects with 403 BETA_ACCESS_REQUIRED before any provisioning when the beta gate holds", async () => {
-    requireBetaAccessMock.mockResolvedValue(
-      Response.json({ error: { code: "BETA_ACCESS_REQUIRED", message: "invite required" } }, { status: 403 }),
-    );
-    const res = await POST(req());
-    expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.error.code).toBe("BETA_ACCESS_REQUIRED");
-    // The hard invariant: not even one wallet creation attempt fires for an unapproved user.
-    expect(ensureWalletMock).not.toHaveBeenCalled();
-  });
-
-  it("provisions both rails idempotently in parallel", async () => {
+  it("provisions both rails idempotently in parallel for a user with mainnet access", async () => {
     const res = await POST(req());
 
     expect(res.status).toBe(200);
@@ -121,6 +109,23 @@ describe("/api/wallet/provision route", () => {
         mainnet: { status: "ready", blockchain: "BASE", alreadyExisted: true },
       },
     });
+  });
+
+  it("provisions only testnet for a gated user: mainnet reports locked, never fails, never blocks readiness", async () => {
+    mainnetGateMock.mockResolvedValue(true);
+    const res = await POST(req());
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      ready: true,
+      rails: {
+        testnet: { status: "ready", blockchain: "ARC-TESTNET", alreadyExisted: false },
+        mainnet: { status: "locked", blockchain: "BASE", alreadyExisted: false },
+      },
+    });
+    // The hard invariant: not even one mainnet wallet creation attempt fires for a gated user.
+    const modes = ensureWalletMock.mock.calls.map((c) => (c[3] as { networkMode: string }).networkMode);
+    expect(modes).toEqual(["testnet"]);
   });
 
   it("returns ready:false with a sanitized error when one rail fails, then retries idempotently", async () => {
