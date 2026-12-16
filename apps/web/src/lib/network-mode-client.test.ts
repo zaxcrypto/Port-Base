@@ -223,6 +223,63 @@ describe("hydrateNetworkModeFromServer", () => {
     setNetworkModeWorkerIntentProvider(null);
     vi.stubGlobal("document", undefined);
   });
+
+  it("applies the server value as an authoritative intent-carrying write", () => {
+    // Regression pin for the extension clobber: the content script arms its staleness guard only
+    // on intent-carrying mode-changed events. A hydration landing as a plain remote write leaves
+    // that guard at zero, where the worker's adoption path accepts any stale push unconditionally
+    // and rewrites localStorage to the worker's outdated mode - the post-setup testnet landing.
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "testnet");
+    const events: Array<{ intent?: unknown; at?: unknown }> = [];
+    vi.stubGlobal("window", {
+      localStorage: ls,
+      dispatchEvent: (event: Event) => {
+        if (event.type === "fazer:network-mode-changed") {
+          events.push((event as CustomEvent<{ intent?: unknown; at?: unknown }>).detail ?? {});
+        }
+        return true;
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    hydrateNetworkModeFromServer("user-1", "mainnet", Date.now());
+    expect(events.length).toBeGreaterThan(0);
+    expect(events[0]?.intent).toBe(true);
+  });
+
+  it("moves the local-write clock so staleness guards treat hydration as the newest write", () => {
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "testnet");
+    expect(lastNetworkModeLocalWriteAt()).toBe(0);
+    const before = Date.now();
+    hydrateNetworkModeFromServer("user-1", "mainnet", Date.now());
+    expect(lastNetworkModeLocalWriteAt()).toBeGreaterThanOrEqual(before);
+  });
+
+  it("reports the hydrated value through the write reporter so the worker converges", () => {
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "testnet");
+    const reported: string[] = [];
+    setNetworkModeWriteReporter((mode) => {
+      reported.push(mode);
+    });
+    hydrateNetworkModeFromServer("user-1", "mainnet", Date.now());
+    expect(reported).toEqual(["mainnet"]);
+    setNetworkModeWriteReporter(null);
+  });
+
+  it("a same-value hydration stays silent: no reporter, no clock movement", () => {
+    // Only a differing hydration may carry intent: re-stamping on a matching preference would
+    // re-arm the worker convergence machinery on every sign-in for nothing.
+    ls.setItem(NETWORK_MODE_STORAGE_KEY, "mainnet");
+    vi.stubEnv("NEXT_PUBLIC_DEFAULT_NETWORK_MODE", "mainnet");
+    const reported: string[] = [];
+    setNetworkModeWriteReporter((mode) => {
+      reported.push(mode);
+    });
+    hydrateNetworkModeFromServer("user-1", "mainnet", Date.now());
+    expect(reported).toEqual([]);
+    expect(lastNetworkModeLocalWriteAt()).toBe(0);
+    setNetworkModeWriteReporter(null);
+  });
 });
 
 describe("writeNetworkMode dedupe and intent reporting", () => {

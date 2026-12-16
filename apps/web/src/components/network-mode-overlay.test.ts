@@ -124,3 +124,16 @@ describe("overlay click-freeze regression (post-dismissal interactivity)", () =>
     expect(src).toContain("pointer-events-none opacity-0");
   });
 });
+
+describe("cold-boot convergence suppression (setup splash regression)", () => {
+  it("never opens the splash before any wallet read has settled this page load", () => {
+    // The setup-splash regression: server-preference hydration flipping the mode seconds after
+    // mount opened the branded splash on /setup, where no live wallet reader exists - so no
+    // resolution signal ever arrived and the splash held for the full 8s cap over a wizard that
+    // was never in the old mode, then vanished to reveal finished provisioning. Boot-time
+    // convergence has no settled wallet on screen to cover, so it must not splash at all.
+    const src = read("components/network-mode-overlay.tsx");
+    const openLogic = src.slice(src.indexOf("if (mode !== observed.mode)"));
+    expect(openLogic.slice(0, 1100)).toContain('if (resolution !== null) setPhase("open");');
+  });
+});
