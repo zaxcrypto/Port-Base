@@ -12,6 +12,7 @@ import { getOwnProfile } from "@/lib/profiles";
 import { requireAuthSessionAllowUnverifiedMfa, toMeResponse } from "@/lib/session";
 import { limitRequest } from "@/lib/rate-limit";
 import { mainnetBetaGateRequired } from "@/lib/beta-access";
+import { resolveRuntimeDefaultNetworkMode } from "@/lib/runtime-config";
 import { getTwoStepStatus } from "@/lib/two-step";
 
 export const maxDuration = 10;
@@ -96,7 +97,7 @@ export async function GET() {
     );
   }
 
-  const [betaRequired, approvals, profile, mfaStatus, twoStep, modeRows] = await Promise.all([
+  const [betaRequired, approvals, profile, mfaStatus, twoStep, modeRows, runtimeDefaultMode] = await Promise.all([
     mainnetBetaGateRequired(db(), user),
     approvalStatus(db(), user.id),
     getOwnProfile(db(), user.id),
@@ -112,13 +113,20 @@ export async function GET() {
       .where(eq(settings.userId, user.id))
       .limit(1)
       .catch(() => null),
+    resolveRuntimeDefaultNetworkMode(db()).catch(() => null),
   ]);
   const body = toMeResponse(user, approvals, profile);
   return Response.json(
     {
       ...body,
       ...(betaRequired ? { betaRequired: true } : {}),
-      ...(modeRows !== null ? { selectedNetworkMode: parseNetworkMode(modeRows[0]?.selectedNetworkMode) } : {}),
+      ...(modeRows !== null
+        ? {
+            selectedNetworkMode: modeRows[0]?.selectedNetworkMode
+              ? parseNetworkMode(modeRows[0].selectedNetworkMode)
+              : (runtimeDefaultMode ?? parseNetworkMode(null)),
+          }
+        : {}),
       security: {
         ...body.security,
         pin: approvals.pin,

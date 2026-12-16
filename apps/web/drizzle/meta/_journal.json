@@ -526,6 +526,13 @@
       "when": 1797350536719,
       "tag": "0074_mixed_puma",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797404053958,
+      "tag": "0075_black_killmonger",
+      "breakpoints": true
     }
   ]
 }

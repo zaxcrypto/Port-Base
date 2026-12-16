@@ -1,10 +1,9 @@
-import { and, desc, eq, gte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddress } from "@solana/spl-token";
 import { formatUnits, type Address } from "viem";
 import { db, type Database } from "@/db/client";
 import {
-  adminAuditLogs,
   bridgeChainRules,
   bridgeDailySpend,
   bridgeSettings,
@@ -713,16 +712,6 @@ export async function updateBridgeChainRule(
     platformFeeBps: updated.platformFeeBps,
     recoverGasFee: updated.recoverGasFee,
   };
-}
-
-export async function listAdminBridgeOps(inputMode: unknown = "mainnet") {
-  const database = db();
-  const mode = parseNetworkMode(inputMode);
-  const [transfers, audits] = await Promise.all([
-    database.select().from(bridgeTransfers).where(eq(bridgeTransfers.networkMode, mode)).orderBy(desc(bridgeTransfers.createdAt)).limit(25),
-    database.select().from(adminAuditLogs).orderBy(desc(adminAuditLogs.createdAt)).limit(20),
-  ]);
-  return { transfers, audits };
 }
 
 /** Resolves the Fazer treasury address that receives source-chain USDC fees (falls back to relayer). */

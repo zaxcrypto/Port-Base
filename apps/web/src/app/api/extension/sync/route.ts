@@ -14,6 +14,7 @@ import {
 import { lazyCircleWalletProvider } from "@/lib/circle-lazy";
 import { respondWithEtag } from "@/lib/etag";
 import { NETWORK_MODE_HEADER, networkModeFromRequest, parseNetworkMode } from "@/lib/network-mode";
+import { resolveRuntimeDefaultNetworkMode } from "@/lib/runtime-config";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireAuthSessionAllowUnverifiedMfa } from "@/lib/session";
 import { usdcReader } from "@/lib/services";
@@ -99,9 +100,13 @@ export async function GET(request: Request) {
   });
   const locked = authGateLocked || (lockArmed && !verdict.unlocked);
 
+  // A missing settings row means the user never chose a network environment: they follow the
+  // runtime default an admin can steer from /admin, exactly as /api/me and getSettings resolve it.
   const effectiveMode = request.headers.has(NETWORK_MODE_HEADER)
     ? networkModeFromRequest(request)
-    : parseNetworkMode(settingsRow?.selectedNetworkMode);
+    : settingsRow?.selectedNetworkMode
+      ? parseNetworkMode(settingsRow.selectedNetworkMode)
+      : await resolveRuntimeDefaultNetworkMode(database);
 
   let wallet: ExtensionSyncWalletSnapshot | null = null;
   if (!locked) {

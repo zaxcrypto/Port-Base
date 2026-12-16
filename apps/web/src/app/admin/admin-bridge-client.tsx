@@ -1,17 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import {
-  Activity,
-  Check,
-  Copy,
-  History,
-  RefreshCw,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Group, Row, RowIcon } from "@/app/(app)/settings/rows";
+import { Group, Row } from "@/app/(app)/settings/rows";
 import { toast } from "@/components/dynamic-island-toast";
 import { Switch } from "@/components/ui/switch";
+import { networkModeHeaders } from "@/lib/network-mode-client";
 
 interface AdminBridgeData {
   dayUtc: string;
@@ -51,28 +46,6 @@ interface AdminBridgeData {
       address: string | null;
     };
   }>;
-  transfers: Array<{
-    id: string;
-    userId: string;
-    burnTxHash: string;
-    sourceChain: string;
-    destChain: string;
-    amountUsdc: string;
-    recipient: string;
-    isManualClaim: boolean;
-    status: "burned" | "minted" | "failed";
-    mintTxHash: string | null;
-    sponsoredGasUsd: string;
-    errorMessage: string | null;
-    createdAt: string;
-  }>;
-  audits: Array<{
-    id: string;
-    adminEmail: string;
-    action: string;
-    details: Record<string, unknown>;
-    createdAt: string;
-  }>;
 }
 
 export function AdminBridgeClient() {
@@ -80,17 +53,6 @@ export function AdminBridgeClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
-
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-
-  function copyText(value: string, key: string, label: string) {
-    void navigator.clipboard?.writeText(value);
-    setCopiedKey(key);
-    toast.success(`${label} copied`);
-    setTimeout(() => {
-      setCopiedKey((prev) => (prev === key ? null : prev));
-    }, 1500);
-  }
 
   const [minAutoMintInput, setMinAutoMintInput] = useState("1");
   const [maxUserMintsInput, setMaxUserMintsInput] = useState("5");
@@ -130,7 +92,7 @@ export function AdminBridgeClient() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/admin/bridge", { cache: "no-store" });
+      const res = await fetch("/api/admin/bridge", { cache: "no-store", headers: networkModeHeaders() });
       const json = await res.json();
       if (!res.ok) {
         setError(json?.error?.message ?? "Failed to load admin bridge policy");
@@ -148,7 +110,7 @@ export function AdminBridgeClient() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/admin/bridge", { cache: "no-store" });
+        const res = await fetch("/api/admin/bridge", { cache: "no-store", headers: networkModeHeaders() });
         const json = await res.json();
         if (cancelled) return;
         if (!res.ok) {
@@ -172,7 +134,7 @@ export function AdminBridgeClient() {
     try {
       const res = await fetch("/api/admin/bridge", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: networkModeHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ type: "settings", ...payload }),
       });
       const json = await res.json();
@@ -197,7 +159,7 @@ export function AdminBridgeClient() {
     try {
       const res = await fetch("/api/admin/bridge", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: networkModeHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ type: "chain", chainId, ...payload }),
       });
       const json = await res.json();
@@ -206,26 +168,6 @@ export function AdminBridgeClient() {
         return;
       }
       toast.success(successLabel);
-      await load();
-    } finally {
-      setSavingKey(null);
-    }
-  }
-
-  async function retryTransfer(burnTxHash: string) {
-    setSavingKey(`retry:${burnTxHash}`);
-    try {
-      const res = await fetch("/api/admin/bridge/retry", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ burnTxHash }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        toast.error(json?.error?.message ?? "Retry mint failed");
-        return;
-      }
-      toast.success("Mint retried and completed");
       await load();
     } finally {
       setSavingKey(null);
@@ -657,135 +599,6 @@ export function AdminBridgeClient() {
         })}
       </Group>
 
-      <Group id="recent-transfers" title="Recent & Stuck Bridge Transfers">
-        {data.transfers.length === 0 ? (
-          <Row
-            icon={<RowIcon icon={Activity} />}
-            label="No bridge transfers yet"
-            hint="New CCTP burns will appear here for monitoring and retry."
-            expandable
-          />
-        ) : (
-          data.transfers.map((tx) => (
-            <Row
-              key={tx.id}
-              icon={<RowIcon icon={Activity} />}
-              label={
-                <span className="truncate">
-                  {tx.amountUsdc} USDC · {tx.sourceChain} → {tx.destChain}
-                </span>
-              }
-              expandable
-              end={
-                <span
-                  className={`text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap ${
-                    tx.status === "minted"
-                      ? "text-success"
-                      : tx.status === "failed"
-                        ? "text-destructive"
-                        : "text-[#0284c7] dark:text-[#38bdf8]"
-                  }`}
-                >
-                  {tx.status}
-                </span>
-              }
-            >
-              <div className="pt-2 text-[12.5px]">
-                <div className="rounded-2xl border border-border bg-background/60 dark:bg-white/[0.03] fazer-divide overflow-hidden">
-                  {[
-                    { key: `burn:${tx.id}`, label: "Burn Tx", value: tx.burnTxHash },
-                    ...(tx.mintTxHash
-                      ? [{ key: `mint:${tx.id}`, label: "Mint Tx", value: tx.mintTxHash }]
-                      : []),
-                    { key: `rcpt:${tx.id}`, label: "Recipient", value: tx.recipient },
-                  ].map((item) => (
-                    <div
-                      key={item.key}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                    >
-                      <span className="text-muted-foreground shrink-0">{item.label}</span>
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="fazer-mono text-[12px] text-foreground truncate">
-                          {item.value.length > 18
-                            ? `${item.value.slice(0, 8)}...${item.value.slice(-6)}`
-                            : item.value}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => copyText(item.value, item.key, item.label)}
-                          aria-label={`Copy ${item.label}`}
-                          className="size-7 rounded-full border border-border bg-card hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
-                        >
-                          {copiedKey === item.key ? (
-                            <Check className="size-3.5 text-success" />
-                          ) : (
-                            <Copy className="size-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                    <span className="text-muted-foreground">Sponsored Gas</span>
-                    <span className="font-semibold text-foreground">${tx.sponsoredGasUsd}</span>
-                  </div>
-                  {tx.errorMessage ? (
-                    <div className="px-3.5 py-2.5 text-destructive break-words">
-                      {tx.errorMessage}
-                    </div>
-                  ) : null}
-                  {tx.status !== "minted" ? (
-                    <div className="px-3.5 py-2.5">
-                      <button
-                        type="button"
-                        disabled={savingKey === `retry:${tx.burnTxHash}`}
-                        onClick={() => void retryTransfer(tx.burnTxHash)}
-                        className="w-full sm:w-auto h-9 px-5 rounded-full bg-theme-btn text-white text-[12.5px] font-semibold cursor-pointer active:scale-95 transition-all"
-                      >
-                        {savingKey === `retry:${tx.burnTxHash}` ? "Retrying..." : "Retry Mint"}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            </Row>
-          ))
-        )}
-      </Group>
-
-      <Group id="audit-logs" title="Admin Audit Log">
-        {data.audits.length === 0 ? (
-          <Row
-            icon={<RowIcon icon={History} />}
-            label="No admin actions yet"
-            hint="Every settings update or retry action is recorded here."
-            expandable
-          />
-        ) : (
-          data.audits.map((log) => (
-            <Row
-              key={log.id}
-              icon={<RowIcon icon={History} />}
-              label={<span className="truncate">{log.action}</span>}
-              expandable
-              end={
-                <span className="text-[12px] text-muted-foreground whitespace-nowrap">
-                  {new Date(log.createdAt).toLocaleDateString()}
-                </span>
-              }
-            >
-              <div className="space-y-1 text-[12.5px] text-muted-foreground">
-                <div>
-                  {log.adminEmail} · {new Date(log.createdAt).toLocaleString()}
-                </div>
-                <pre className="text-[11.5px] whitespace-pre-wrap break-all">
-                  {JSON.stringify(log.details)}
-                </pre>
-              </div>
-            </Row>
-          ))
-        )}
-      </Group>
     </div>
   );
 }

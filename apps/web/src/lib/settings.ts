@@ -3,6 +3,7 @@ import type { Database } from "@/db/client";
 import { identities, settings, settingsAudit } from "@/db/schema";
 import { verifyApproval, type Approval, type ApprovalFailure } from "./approvals";
 import { defaultNetworkMode, parseNetworkMode, type NetworkMode } from "./network-mode";
+import { resolveRuntimeDefaultNetworkMode } from "./runtime-config";
 import { DEFAULT_POLICY } from "./policy";
 import type { StepUpRp } from "./step-up";
 
@@ -80,7 +81,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
 
 export async function getSettings(db: Database, userId: string): Promise<UserSettings> {
   const [row] = await db.select().from(settings).where(eq(settings.userId, userId));
-  if (!row) return { ...DEFAULT_SETTINGS };
+  // No row yet means the user never chose a network environment: they follow the runtime default,
+  // which an admin can steer from /admin without a redeploy (env value when unset).
+  if (!row) return { ...DEFAULT_SETTINGS, selectedNetworkMode: await resolveRuntimeDefaultNetworkMode(db) };
   return {
     dailyLimit: row.dailyLimitUnits,
     passkeyThreshold: row.passkeyThresholdUnits,
