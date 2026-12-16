@@ -14,6 +14,7 @@ import { CapabilityCards } from "./landing/capability-cards";
 import { LandingEligibilityShell } from "./landing/eligibility-flow";
 import { SecuritySection } from "./landing/security-section";
 import { TmaGate } from "./tma-gate";
+import { LandingThemePin } from "./landing/theme-pin";
 
 /** The session check runs before the page, so the route blocks on the request instead of prerendering. */
 export const instant = false;
@@ -56,6 +57,7 @@ export default async function Home() {
   return (
     <TmaGate>
       <div className="relative isolate overflow-x-clip">
+        <LandingThemePin />
         <HeroBackdrop />
         <SiteHeader />
 
