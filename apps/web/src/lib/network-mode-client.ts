@@ -224,7 +224,15 @@ export function hydrateNetworkModeFromServer(userId: string, mode: unknown, fetc
   if (workerIntentAt > fetchStartedAt - SERVER_HYDRATION_INTENT_MARGIN_MS) return;
   const parsed = parseNetworkMode(mode);
   if (parsed !== readNetworkMode()) {
-    writeNetworkMode(parsed, { remote: true });
+    // The server value must land as an authoritative LOCAL write, not a remote application. The
+    // guards above already proved no fresher intent exists anywhere (no newer local write, no
+    // fresh worker intent), so this value is the newest truth in the system - and stamping it as
+    // intent is what defends it: the extension content script arms its staleness guard only on
+    // intent-carrying writes, and a remote application leaves that guard at zero, where the
+    // worker's adoption path accepts ANY stale state push unconditionally and clobbers hydration
+    // with a raw localStorage write no web-side guard can intercept. As intent, the write also
+    // converges the worker itself to server truth instead of fighting its stale echo forever.
+    writeNetworkMode(parsed);
     // The floor rides on the fetch start - the tightest lower bound of the server read - so worker
     // pushes stamped with intents the server value already reflects (or outlived) cannot re-clobber it.
     serverHydrationFloorAt = Math.max(serverHydrationFloorAt, fetchStartedAt);

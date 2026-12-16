@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FazerBootScreen } from "@/components/fazer-boot";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { overlayAllowsPointerEvents, shouldDismissModeOverlay } from "@/lib/mode-overlay-rule";
@@ -24,27 +24,36 @@ export function NetworkModeOverlay() {
   const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
   // Opening only on a value CHANGE keeps cold boots on the regular boot screen instead of
   // double-splashing; a flip-back retimes the window because the newest mode must hydrate.
-  const prevModeRef = useRef(mode);
+  // Render-time adjustment is the idiomatic sync for store-derived state: the mode lives in an
+  // external store, so the flip is observed and recorded here rather than in an effect.
+  const [observed, setObserved] = useState<{ mode: typeof mode }>({ mode });
+  const resolution = useSyncExternalStore(subscribeWalletResolution, getWalletResolutionSnapshot, () => null);
   const openAtRef = useRef(0);
-  const targetModeRef = useRef(mode);
-
-  useEffect(() => {
-    if (mode === prevModeRef.current) return;
-    prevModeRef.current = mode;
-    targetModeRef.current = mode;
-    openAtRef.current = Date.now();
-    setPhase("open");
-  }, [mode]);
+  if (mode !== observed.mode) {
+    // A flip with no settled wallet read behind it is boot-time convergence, not a transition:
+    // server-preference hydration landing moments after mount, or cross-surface sync catching up
+    // before any wallet surface rendered. Nothing stale is on screen to cover, surfaces render
+    // their own loading states, and on routes without a live wallet reader (setup, signing in)
+    // no resolution signal ever arrives - so the splash would hold for the full hard cap over a
+    // wizard that was never in the old mode at all. Only genuine mid-session switches - where a
+    // settled wallet is visibly rehydrating - earn the splash.
+    setObserved({ mode });
+    if (resolution !== null) setPhase("open");
+  }
 
   useEffect(() => {
     if (phase !== "open") return;
+    // The window times from the commit that opened (or retimed) the splash: the flip-to-commit
+    // gap is single-digit milliseconds, negligible against the 650ms minimum frame, and effects
+    // are the only lint-clean place a timestamp may be captured.
+    openAtRef.current = Date.now();
 
     const evaluate = () => {
       if (
         shouldDismissModeOverlay({
           openAt: openAtRef.current,
           now: Date.now(),
-          targetMode: targetModeRef.current,
+          targetMode: observed.mode,
           resolution: getWalletResolutionSnapshot(),
         })
       ) {
@@ -59,7 +68,7 @@ export function NetworkModeOverlay() {
       unsubscribe();
       clearInterval(tick);
     };
-  }, [phase]);
+  }, [phase, observed]);
 
   useEffect(() => {
     // Deterministic unmount, keyed on the closing phase itself: the timer must live in its own
