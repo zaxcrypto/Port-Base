@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BASE_USDC_ADDRESS, baseSwapAssets, buildReferenceSwapQuote, decimalAmount, defaultSwapSlippageBps, routeDisplay, isSwapAssetSymbol } from "./swap";
+import { BASE_USDC_ADDRESS, baseSwapAssets, buildReferenceSwapQuote, decimalAmount, defaultSwapSlippageBps, routeDisplay } from "./swap";
+import { isSwapAssetSymbol, swapAssetMeta } from "./swap-asset-server";
 import { signSwapQuotePayload, verifySwapQuoteToken } from "./swap-quote-token";
 
 const TEST_QUOTE_SECRET = "test-swap-quote-secret-32chars!!";
@@ -15,11 +16,39 @@ afterEach(() => {
 });
 
 describe("swap asset registry", () => {
-  it("supports USDC and the 12 tokenized stocks", () => {
-    for (const symbol of ["USDC", "NFLX", "META", "COIN", "AMZN", "NVDA", "AAPL", "MCD", "MSFT", "TSLA", "SPACEX", "GOOGL", "CRCL"]) {
+  it("supports USDC, primaries, secondary stocks and brand aliases across the live catalog", () => {
+    for (const symbol of ["USDC", "NFLX", "META", "AMZN", "NVDA", "AAPL", "MCD", "MSFT", "TSLA", "SPACEX", "GOOGL", "CRCL"]) {
       expect(isSwapAssetSymbol(symbol)).toBe(true);
     }
+    // Secondary positive-supply stocks resolve too - the catalog is no longer seed-scoped.
+    expect(isSwapAssetSymbol("RKT")).toBe(true);
+    expect(isSwapAssetSymbol("RKTc")).toBe(true);
     expect(isSwapAssetSymbol("SOL")).toBe(false);
+    // COIN was a placeholder seed with no deployed contract - it never resolves.
+    expect(isSwapAssetSymbol("COIN")).toBe(false);
+  });
+
+  it("resolves a secondary B20 pair with exact chain identity and null-safe NAV", () => {
+    const meta = swapAssetMeta("RKT");
+    expect(meta).not.toBeNull();
+    // The canonical B20 contract - an impostor sharing only the ticker can never resolve,
+    // because resolution runs through the validated catalog itself.
+    expect(meta!.address).toBe("0xb200000000000000000000000D3176ee4af1102d");
+    expect(meta!.address!.toLowerCase().startsWith("0xb200000000000000000000")).toBe(true);
+    expect(meta!.decimals).toBe(8);
+    expect(meta!.symbol).toBe("RKT");
+    // RKTc carries no issuer NAV: the price stays null and is never coerced to a fabricated 0.
+    expect(meta!.price).toBeNull();
+    // Every resolvable stock contract is prefix-pinned - the impostor rejection is structural.
+    const tsla = swapAssetMeta("TSLA");
+    expect(tsla!.address!.toLowerCase().startsWith("0xb200000000000000000000")).toBe(true);
+    expect(typeof tsla!.price).toBe("number");
+    expect(tsla!.price).toBeGreaterThan(0);
+  });
+
+  it("keeps USDC pinned and rejects unknown symbols without a contract", () => {
+    expect(swapAssetMeta("USDC")).toMatchObject({ decimals: 6, price: 1 });
+    expect(swapAssetMeta("DEFINITELY_NOT_A_TOKEN")).toBeNull();
   });
 });
 

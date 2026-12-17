@@ -16,25 +16,30 @@ const exists = (rel: string) => {
 const LIST = "src/features/vaults/components/vault-activity-list.tsx";
 
 describe("vault activity list source guards", () => {
-  it("the collapsed row has no CompletedTick and no tx hash; the tick only lives in expanded details", () => {
+  it("the collapsed row has no CompletedTick and no tx hash; the tick only lives in the details sheet", () => {
     const src = read(LIST);
-    // The collapsed row is the <button> block; expanded details are the <dl> block.
-    const collapsed = src.slice(src.indexOf("aria-expanded={expanded}"), src.indexOf("<dl"));
+    // The collapsed row is the stacked-deck <button> inside VaultActivityList; the details
+    // (<dl> with the tick and explorer link) live in VaultTxDetailsSheet inside DrawerPortal.
+    const sheet = src.slice(0, src.indexOf("export function VaultActivityList"));
+    const list = src.slice(src.indexOf("export function VaultActivityList"));
+    const collapsed = list.slice(list.indexOf("<button"), list.indexOf("Show more"));
     expect(collapsed).not.toContain("CompletedTick");
     expect(collapsed).not.toContain("demoRef");
     expect(collapsed).not.toContain("txHash");
     expect(collapsed).toContain("{tx.vaultName}</p>");
-    // Status row inside expanded details keeps the tick and the Transaction row/explorer link.
-    const details = src.slice(src.indexOf("<dl"));
-    expect(details).toContain("CompletedTick");
-    expect(details).toContain("hashLink");
+    expect(collapsed).not.toContain("ChevronDown");
+    // Status row inside the sheet keeps the tick and the Transaction row/explorer link.
+    expect(sheet).toContain("<dl");
+    expect(sheet).toContain("CompletedTick");
+    expect(sheet).toContain("hashLink");
+    expect(sheet).toContain("DrawerPortal");
     expect(src).toContain("basescan.org/tx/");
   });
 
   it("borrow and repay pair the collateral stock logo with USDC", () => {
     const src = read(LIST);
     expect(src).toMatch(/case "borrow"[^}]*case "repay"[^}]*collateralLogoFor\(tx\.vaultName\)[^}]*front: usdc/s);
-    expect(src).toContain('tokenizedStockSeed(symbol)');
+    expect(src).toContain('registryEntryBySymbol(symbol)');
     expect(src).toContain('/^([A-Za-z0-9]+)\\s+Collateral/i');
   });
 

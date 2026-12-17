@@ -133,7 +133,8 @@ describe("vault UX source guards", () => {
 
   it("state route serves borrow positions from on-chain Morpho reads and fails closed", () => {
     const route = read("src/app/api/vaults/state/route.ts");
-    expect(route).toContain("readMorphoBlueBorrowPositions(address, borrowMarkets)");
+    expect(route).toContain("readMorphoBlueBorrowPositions(");
+    expect(route).toContain("canonicalBorrowMarketRefs().map((ref) => borrowMarkets.find((m) => m.id === ref.id) ?? ref)");
     expect(route).toContain("borrowPositions,");
     expect(route).not.toContain("borrowPositions: [],");
     expect(route).toContain('apiError(503, "SERVICE_UNAVAILABLE"');

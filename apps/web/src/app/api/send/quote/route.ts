@@ -3,8 +3,8 @@ import { formatFeeUnitsExact } from "@/lib/fee-display";
 import { fazerSendFeeBps, splitSendAmount } from "@/lib/fees";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { formatUnits, parseUnits } from "viem";
-import { readBaseEthBalance, readBaseTokenizedStockBalances, resolveUserBaseAddress } from "@/lib/base-balances";
+import { formatUnits, parseUnits, type Address } from "viem";
+import { readBaseCatalogStockBalances, readBaseEthBalance, resolveUserBaseAddress } from "@/lib/base-balances";
 import { parseUsdc, primaryChainIdForMode } from "@/lib/chain";
 import {
   cctpChainsForMode,
@@ -19,7 +19,7 @@ import { sendAmountOk } from "@/lib/send-amount";
 import { evaluateSendQuote, sendQuoteResponse } from "@/lib/send-quote";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { requireUser } from "@/lib/session";
-import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
+import { catalogSeedShape, liveTransferPausedEntry } from "@/lib/tokenized-stock-catalog-server";
 import { ensureWallet } from "@/lib/wallets";
 import { limitRequest } from "@/lib/rate-limit";
 
@@ -133,17 +133,23 @@ async function handleGet(request: Request) {
         await baseAssetQuote({ userId: user.id, mode: parsed.data.mode, amount: parsed.data.amount, symbol: "ETH", decimals: 18, readBalance: readBaseEthBalance, gasBuffer: "0.00005" }),
       );
     }
-    const seed = tokenizedStockSeed(requestedToken);
-    if (!seed) return apiError(400, "BAD_REQUEST", "Unsupported asset");
-    if (!seed.contractAddress) return apiError(400, "BAD_REQUEST", `${seed.symbol} has no live Base contract yet`);
+    // Catalog-driven resolution: all 246 live positive-supply B20 stocks are quotable, with the
+    // issuer pause check enforced per-token and the balance read scoped to exactly this contract.
+    const shape = catalogSeedShape(requestedToken);
+    if (!shape) return apiError(400, "BAD_REQUEST", "Unsupported asset");
+    const pausedEntry = await liveTransferPausedEntry(shape.apiSymbol);
+    if (pausedEntry) {
+      return apiError(409, "TRANSFER_PAUSED", `${pausedEntry.name} transfers are currently paused by the issuer. Try again later.`);
+    }
     return Response.json(
       await baseAssetQuote({
         userId: user.id,
         mode: parsed.data.mode,
         amount: parsed.data.amount,
-        symbol: seed.symbol,
-        decimals: seed.decimals,
-        readBalance: async (address) => (await readBaseTokenizedStockBalances(address))[seed.symbol] ?? 0,
+        symbol: shape.symbol,
+        decimals: shape.decimals,
+        readBalance: async (address) =>
+          (await readBaseCatalogStockBalances(address, [{ symbol: shape.symbol, contractAddress: shape.contractAddress as Address, decimals: shape.decimals }]))[shape.symbol] ?? 0,
       }),
     );
   }

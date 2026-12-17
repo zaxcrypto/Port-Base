@@ -1,6 +1,6 @@
 "use client";
 
-import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
+import { tokenizedStockIcon } from "@/lib/tokenized-stock-icons";
 import { cn } from "@/lib/utils";
 
 export const LINKED_CLAIMS_CHANGED_EVENT = "fazer:linked-claims-changed";
@@ -48,7 +48,9 @@ export function claimAssetIcon(token?: string): string | null {
   const t = (token ?? "USDC").toUpperCase();
   if (t === "USDC") return "/brand/usdc-token.svg";
   if (t === "ETH") return "/tokens/eth.svg";
-  return tokenizedStockSeed(t)?.icon ?? null;
+  // Full-catalog resolution: every positive-supply B20 stock has a locally stored icon, and
+  // unknown symbols still fall through to null so callers render the neutral monogram.
+  return tokenizedStockIcon(t);
 }
 
 /** Compact relative past time: `45m ago`, `2h ago`, `1d ago`. */

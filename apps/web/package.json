@@ -17,7 +17,8 @@
     "telegram:webhook": "node scripts/telegram-webhook.mjs",
     "instagram:id-check": "node scripts/instagram-id-check.mjs",
     "test:e2e": "playwright test",
-    "test:e2e:app-lock": "node scripts/verify-app-lock-chromium.mjs"
+    "test:e2e:app-lock": "node scripts/verify-app-lock-chromium.mjs",
+    "sync:tokenized-stocks": "node scripts/sync-tokenized-stocks.mjs"
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.7",

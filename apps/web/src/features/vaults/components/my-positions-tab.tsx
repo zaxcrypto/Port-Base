@@ -205,9 +205,12 @@ export function MyPositionsTab({
 
       {activeBorrows.map((pos) => {
         const market = borrowMarkets.find((m) => m.id === pos.marketId);
-        const priceUsd = market?.priceUsd ?? 0;
-        const collateralUsd = pos.collateralShares * priceUsd;
-        const hf = healthFactor(pos, priceUsd);
+        // Null-NAV honesty: when the issuer publishes no price, the collateral's USD value and
+        // the health factor are simply unknown - never displayed as $0.00, never a fake red
+        // High Risk reading. The debt itself is always exact regardless.
+        const priceUsd = market?.priceUsd ?? null;
+        const collateralUsd = priceUsd !== null ? pos.collateralShares * priceUsd : null;
+        const hf = priceUsd !== null ? healthFactor(pos, priceUsd) : null;
 
         return (
           <div
@@ -227,9 +230,11 @@ export function MyPositionsTab({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-[15px] text-foreground">{pos.collateralSymbol}</span>
-                    <span className={cn("inline-flex items-center text-[11px] font-semibold fazer-num", hfClass(hf))}>
-                      {hfLabel(hf)} {hf === Infinity ? "" : hf.toFixed(2)}
-                    </span>
+                    {hf !== null ? (
+                      <span className={cn("inline-flex items-center text-[11px] font-semibold fazer-num", hfClass(hf))}>
+                        {hfLabel(hf)} {hf === Infinity ? "" : hf.toFixed(2)}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-1.5 fazer-meta mt-0.5">
                     <span className="truncate">{pos.collateralName}</span>
@@ -264,7 +269,7 @@ export function MyPositionsTab({
               </div>
               <div>
                 <span className="text-muted-foreground text-[11px]">Collateral Value</span>
-                <p className="font-semibold text-foreground mt-0.5 fazer-num">${collateralUsd.toFixed(2)}</p>
+                <p className="font-semibold text-foreground mt-0.5 fazer-num">{collateralUsd !== null ? `$${collateralUsd.toFixed(2)}` : "-"}</p>
               </div>
               <div>
                 <span className="text-muted-foreground text-[11px]">Borrow APY</span>

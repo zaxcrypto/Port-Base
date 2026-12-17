@@ -16,7 +16,7 @@ import { sha256 } from "./hash";
 import { PLATFORM_INFO, type Platform } from "./platforms";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
 import { isTelegramUsernameAccountId } from "./telegram";
-import { TOKENIZED_STOCK_SEEDS } from "./tokenized-stocks";
+import { getTokenizedStockCatalogSync } from "./tokenized-stock-catalog-server";
 
 /**
  * Claiming escrowed funds. The caller has proven control of an account on its platform: with a claim
@@ -362,8 +362,12 @@ function blockedDestinations(escrow: Address): Set<string> {
       // That mode isn't configured on this deployment.
     }
   }
-  for (const stock of TOKENIZED_STOCK_SEEDS) {
-    if (stock.contractAddress) blocked.add(stock.contractAddress.toLowerCase());
+  // Every live B20 contract in the validated catalog is a blocked destination - a claim that
+  // pays "to" any tokenized-stock contract burns the money inside the token itself. Driven by
+  // the full 246-asset stored catalog rather than the legacy seed list, so newly enabled
+  // secondary stocks can never become money-burning destinations either.
+  for (const entry of getTokenizedStockCatalogSync()) {
+    blocked.add(entry.contractAddress.toLowerCase());
   }
   return blocked;
 }

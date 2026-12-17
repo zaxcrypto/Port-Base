@@ -18,13 +18,13 @@ describe("resolveMirrorPaletteAdoption", () => {
     expect(resolveMirrorPaletteAdoption("purple", "mainnet", "purple")).toBeNull();
   });
 
-  it("rejects mirror palettes that are invalid for the active mode", () => {
-    // base-blue is not a valid testnet palette: a mirror carrying it is by construction a
-    // cross-mode leftover and must never enter the testnet resolution.
-    expect(resolveMirrorPaletteAdoption("base-blue", "testnet", "cyan")).toBeNull();
+  it("adopts base-blue on testnet too, since every palette is valid in both modes", () => {
+    // Cross-mode leftovers are filtered by the mode-agreement check upstream, not by palette
+    // validity: when the worker and frame agree on the mode, the mirror is a genuine pick.
+    expect(resolveMirrorPaletteAdoption("base-blue", "testnet", "cyan")).toBe("base-blue");
   });
 
-  it("accepts any non-base-blue palette on testnet", () => {
+  it("accepts any valid palette on testnet", () => {
     expect(resolveMirrorPaletteAdoption("purple", "testnet", "cyan")).toBe("purple");
   });
 

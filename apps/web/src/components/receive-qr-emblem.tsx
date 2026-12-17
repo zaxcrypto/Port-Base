@@ -5,12 +5,16 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { FazerMark } from "@/components/wordmark";
-import { TOKENIZED_STOCK_SEEDS as ALL_STOCK_SEEDS } from "@/lib/tokenized-stocks";
+import { tokenizedStockIcon } from "@/lib/tokenized-stock-icons";
+import { TIER1_SYMBOLS } from "@/lib/tokenized-stock-catalog";
 
-// Only assets with a live Base contract can actually be received.
-const TOKENIZED_STOCK_SEEDS = ALL_STOCK_SEEDS.filter((seed) => seed.contractAddress !== null);
+// The rotation shows the primary (default-enabled) stocks - catalog-driven local icons for
+// every live B20 contract, never the seed-era hardcoded list.
+const PRIMARY_ROTATION = [...TIER1_SYMBOLS]
+  .map((symbol) => ({ symbol, icon: tokenizedStockIcon(symbol) }))
+  .filter((entry): entry is { symbol: string; icon: string } => entry.icon !== null);
 
-const EMBLEM_COUNT = 2 + TOKENIZED_STOCK_SEEDS.length;
+const EMBLEM_COUNT = 2 + PRIMARY_ROTATION.length;
 
 function FazerEmblem() {
   return (
@@ -34,11 +38,11 @@ function UsdcEmblem() {
 }
 
 function StockEmblem({ index }: { index: number }) {
-  const seed = TOKENIZED_STOCK_SEEDS[index];
+  const entry = PRIMARY_ROTATION[index];
   return (
     <Image
-      src={seed.icon}
-      alt={seed.symbol}
+      src={entry.icon}
+      alt={entry.symbol}
       width={40}
       height={40}
       unoptimized
@@ -47,19 +51,36 @@ function StockEmblem({ index }: { index: number }) {
   );
 }
 
-export function ReceiveQrEmblem() {
+export function ReceiveQrEmblem({ fixedIcon, fixedAlt }: { fixedIcon?: string | null; fixedAlt?: string }) {
   const prefersReducedMotion = useReducedMotion();
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
-    if (prefersReducedMotion) return;
+    if (prefersReducedMotion || fixedIcon) return;
     const timer = setInterval(() => {
       setIndex((current) => (current + 1) % EMBLEM_COUNT);
     }, 1100);
     return () => clearInterval(timer);
-  }, [prefersReducedMotion]);
+  }, [prefersReducedMotion, fixedIcon]);
 
   const active = prefersReducedMotion ? 0 : index;
+
+  // Swipe-to-receive pins the row's asset artwork in the QR centre instead of the cycling
+  // brand rotation, so the code reads as belonging to the asset the user swiped.
+  if (fixedIcon) {
+    return (
+      <div className="absolute inset-0 m-auto size-10 sm:size-11 rounded-full border-2 border-white shadow-lg overflow-hidden bg-white flex items-center justify-center">
+        <Image
+          src={fixedIcon}
+          alt={fixedAlt ?? "Asset"}
+          width={40}
+          height={40}
+          unoptimized
+          className="size-full rounded-full object-cover"
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="absolute inset-0 m-auto size-10 sm:size-11 rounded-full border-2 border-white shadow-lg overflow-hidden bg-white flex items-center justify-center [perspective:400px]">

@@ -11,6 +11,22 @@ import { useEffect } from "react";
 export default function ErrorBoundary({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error("[fazer] route error boundary", error);
+    // Ring buffer of the last few boundary errors in localStorage, so recurring failures can be
+    // diagnosed from any browser session after the fact (read `fazer_error_log` in devtools).
+    try {
+      const key = "fazer_error_log";
+      const prior = JSON.parse(localStorage.getItem(key) || "[]");
+      prior.push({
+        at: new Date().toISOString(),
+        message: String(error && error.message || error).slice(0, 300),
+        digest: error && error.digest || null,
+        stack: String(error && error.stack || "").slice(0, 600),
+        path: location.pathname,
+      });
+      localStorage.setItem(key, JSON.stringify(prior.slice(-8)));
+    } catch {
+      // storage full or blocked - the console report above is enough
+    }
   }, [error]);
 
   return (

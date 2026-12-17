@@ -1,5 +1,5 @@
 import { formatUnits, zeroAddress, type Address } from "viem";
-import { tokenizedStockSeed } from "./tokenized-stocks";
+import { registryEntryBySymbol } from "./tokenized-stock-registry";
 
 /**
  * A non-USDC asset a social payment can hold: native ETH (zero token address) or a live
@@ -24,9 +24,10 @@ export function sendAssetForSymbol(symbol: string | null | undefined): SendAsset
   const sym = symbol?.trim().toUpperCase();
   if (!sym || sym === "USDC") return null;
   if (sym === "ETH") return { symbol: "ETH", tokenAddress: zeroAddress as Address, decimals: 18 };
-  const seed = tokenizedStockSeed(sym);
-  return seed?.contractAddress
-    ? { symbol: sym, tokenAddress: seed.contractAddress as Address, decimals: seed.decimals }
+  // Registry-driven: every live positive-supply B20 stock resolves, never just the seeds.
+  const entry = registryEntryBySymbol(sym);
+  return entry
+    ? { symbol: sym, tokenAddress: entry.contractAddress as Address, decimals: entry.decimals }
     : null;
 }
 

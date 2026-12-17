@@ -6,6 +6,7 @@ import { lazyCircleWalletProvider } from "@/lib/circle-lazy";
 import { apiError } from "@/lib/http";
 import { log } from "@/lib/log";
 import { networkModeFromRequest } from "@/lib/network-mode";
+import { mockMode } from "@/lib/mock-mode";
 import { countUnreadNotifications } from "@/lib/notifications";
 import { usdcReader } from "@/lib/services";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
@@ -58,6 +59,10 @@ function withTimeoutMs<T>(promise: Promise<T>, ms: number, label: string): Promi
 export async function GET(request: Request) {
   await connection();
   const mode = networkModeFromRequest(request);
+  if (mockMode()) {
+    const { mockWalletStreamResponse } = await import("@/lib/api/mocks");
+    return mockWalletStreamResponse(request, mode);
+  }
   const user = await requireUser();
   if (user instanceof Response) return user;
   const limited = await limitRequest(`wallet-stream:${user.id}`, 30);

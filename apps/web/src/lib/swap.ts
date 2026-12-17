@@ -1,4 +1,3 @@
-import { TOKENIZED_STOCK_SEEDS, tokenizedStockSeed } from "@/lib/tokenized-stocks";
 import { BASE_MAINNET_USDC_ADDRESS } from "@/lib/chain";
 
 export const BASE_USDC_ADDRESS = BASE_MAINNET_USDC_ADDRESS;
@@ -17,6 +16,35 @@ export function defaultSwapSlippageBps(sellToken: string | null | undefined, buy
   return 50;
 }
 export const MIN_SWAP_AMOUNT_USD = 0.10;
+
+/** Deviation vs reference NAV at which the review screen warns (amber) or escalates (red). */
+export const NAV_DEVIATION_WARN_PCT = 3;
+export const NAV_DEVIATION_HIGH_PCT = 5;
+
+/**
+ * Percent deviation of the quoted buy amount from NAV-implied parity:
+ * (actual - expected) / expected * 100. Returns null when either leg's NAV or amounts are
+ * missing or non-positive - never fabricated.
+ */
+export function computeNavDeviationPct(params: {
+  sellAmount: number;
+  buyAmount: number;
+  sellNavPrice: number | null;
+  buyNavPrice: number | null;
+}): number | null {
+  const { sellAmount, buyAmount, sellNavPrice, buyNavPrice } = params;
+  if (
+    !Number.isFinite(sellAmount) || sellAmount <= 0 ||
+    !Number.isFinite(buyAmount) || buyAmount <= 0 ||
+    sellNavPrice == null || buyNavPrice == null ||
+    !Number.isFinite(sellNavPrice) || sellNavPrice <= 0 ||
+    !Number.isFinite(buyNavPrice) || buyNavPrice <= 0
+  ) {
+    return null;
+  }
+  const expectedBuy = (sellAmount * sellNavPrice) / buyNavPrice;
+  return Number((((buyAmount - expectedBuy) / expectedBuy) * 100).toFixed(2));
+}
 
 export interface SwapAsset {
   symbol: string;
@@ -42,6 +70,12 @@ export interface SwapQuote {
   sponsored: boolean;
   provider?: string;
   estimatedGasUsd?: string;
+  /** Live USD valuation of the sell leg when a venue publishes it (fallback: NAV-derived). */
+  sellUsd?: string | null;
+  /** Live USD valuation of the buy leg when a venue publishes it (fallback: NAV-derived). */
+  buyUsd?: string | null;
+  /** Signed percent deviation of the quoted buy amount vs NAV-implied parity, or null. */
+  navDeviationPct?: number | null;
   route: {
     display: string;
     sources: string[];
@@ -72,42 +106,6 @@ export function baseSwapAssets(stocks: Array<{ symbol: string; name: string; ico
       balance: stock.balance,
     })),
   ];
-}
-
-export function seedSwapAssets(): SwapAsset[] {
-  return baseSwapAssets(
-    TOKENIZED_STOCK_SEEDS.map((stock) => ({
-      symbol: stock.symbol,
-      name: stock.name,
-      icon: stock.icon,
-      price: stock.fallbackPrice,
-      balance: 0,
-      decimals: stock.decimals,
-      contractAddress: stock.contractAddress,
-    })),
-    0,
-  );
-}
-
-export function swapAssetMeta(symbol: string) {
-  const clean = symbol.trim().toUpperCase();
-  if (clean === "USDC") {
-    return { symbol: "USDC", name: "USD Coin", address: BASE_USDC_ADDRESS, decimals: 6, price: 1, icon: "/brand/usdc-token.svg" };
-  }
-  const stock = tokenizedStockSeed(clean);
-  if (!stock) return null;
-  return {
-    symbol: stock.symbol,
-    name: stock.name,
-    address: stock.contractAddress,
-    decimals: stock.decimals,
-    price: stock.fallbackPrice,
-    icon: stock.icon,
-  };
-}
-
-export function isSwapAssetSymbol(symbol: string): boolean {
-  return Boolean(swapAssetMeta(symbol));
 }
 
 export function decimalAmount(symbol: string, amount: number): string {

@@ -8,7 +8,6 @@ import {
   ArrowLeftRight,
   Bell,
   CheckCheck,
-  ChevronDown,
   Loader2,
   MessageCircle,
   Phone,
@@ -26,6 +25,7 @@ import { formatNotificationTime, useNotifications } from "@/lib/use-notification
 import { CCTP_CHAIN_LIST } from "@/lib/cctp-chains";
 import { swapAssetIcon, swapPairFromNotification } from "@/lib/notification-swap";
 import { notificationAssetLabel, notificationAssetSymbol, notificationChain } from "@/lib/notification-assets";
+import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
 import type {
   NotificationFilter,
   NotificationItemDto,
@@ -246,7 +246,7 @@ function expandedDetails(item: NotificationItemDto) {
   });
 
   return (
-    <div className="border-t fazer-hairline px-4 pt-3 pb-3.5 space-y-2.5 text-[12.5px] sm:text-[13px] bg-slate-50/50 dark:bg-white/[0.02]">
+    <div className="space-y-2.5 text-[12.5px] sm:text-[13px]">
       <DetailRow label="Status">
         <span className={cn(metadata?.status === "Completed" && "text-success")}>
           {metadata?.status ?? (item.readAt ? "Read" : "Unread")}
@@ -296,6 +296,34 @@ function expandedDetails(item: NotificationItemDto) {
   );
 }
 
+/** The deep link a notification's action button navigates to, by category. */
+function notificationAction(item: NotificationItemDto): { url: string; label: string } {
+  const category = notificationCategory(item);
+  const url =
+    item.metadata?.actionUrl ??
+    (category === "payment"
+      ? "/activity"
+      : category === "bridge"
+        ? "/bridge?tab=history"
+        : category === "gateway"
+          ? "/gateway?tab=history"
+          : category === "security"
+            ? "/profile?section=security"
+            : "/chat");
+  const label =
+    item.metadata?.actionLabel ??
+    (category === "call"
+      ? "Call Back"
+      : category === "chat"
+        ? "Open Chat"
+        : category === "bridge"
+          ? "View Bridge"
+          : category === "payment"
+            ? "View Activity"
+            : "Open");
+  return { url, label };
+}
+
 const FILTER_TABS: readonly { id: NotificationFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "payments", label: "Payments" },
@@ -316,7 +344,7 @@ export function NotificationsDrawer({
   const { setActiveConversationId } = useChat();
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const [page, setPage] = useState<number>(1);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedItem, setSelectedItem] = useState<NotificationItemDto | null>(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState<boolean>(false);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -342,14 +370,14 @@ export function NotificationsDrawer({
     if (nextFilter === filter) return;
     setFilter(nextFilter);
     setPage(1);
-    setExpandedId(null);
+    setSelectedItem(null);
     scrollListToTop();
   };
 
   const handlePageChange = (nextPage: number) => {
     if (nextPage === page || nextPage < 1 || (totalPages > 0 && nextPage > totalPages)) return;
     setPage(nextPage);
-    setExpandedId(null);
+    setSelectedItem(null);
     scrollListToTop();
   };
 
@@ -357,7 +385,7 @@ export function NotificationsDrawer({
     const ok = await clearAll();
     if (ok) {
       setPage(1);
-      setExpandedId(null);
+      setSelectedItem(null);
       setConfirmClearOpen(false);
     }
   };
@@ -459,7 +487,7 @@ export function NotificationsDrawer({
 
         <div
           ref={listRef}
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain thin-scrollbar p-4 space-y-2"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain thin-scrollbar p-4"
         >
           {isLoading ? (
             [0, 1, 2, 3, 4].map((idx) => (
@@ -485,53 +513,22 @@ export function NotificationsDrawer({
               <p className="fazer-meta mt-0.5">You are all caught up.</p>
             </div>
           ) : (
-            items.map((item) => {
-              const isExpanded = expandedId === item.id;
+            <div className="flex flex-col">
+            {items.map((item, index) => {
               const unread = item.readAt === null;
-              const category = notificationCategory(item);
-              const actionUrl =
-                item.metadata?.actionUrl ??
-                (category === "payment"
-                  ? "/activity"
-                  : category === "bridge"
-                    ? "/bridge?tab=history"
-                    : category === "gateway"
-                      ? "/gateway?tab=history"
-                      : category === "security"
-                        ? "/profile?section=security"
-                        : "/chat");
-              const actionLabel =
-                item.metadata?.actionLabel ??
-                (category === "call"
-                  ? "Call Back"
-                  : category === "chat"
-                    ? "Open Chat"
-                    : category === "bridge"
-                      ? "View Bridge"
-                      : category === "payment"
-                        ? "View Activity"
-                        : "Open");
 
               return (
                 <div
                   key={item.id}
-                  className={cn(
-                    "rounded-[22px] transition-colors duration-150 overflow-hidden border",
-                    isExpanded
-                      ? "bg-slate-50/80 dark:bg-secondary/60 border-border/90 shadow-xs"
-                      : unread
-                        ? "bg-card border-border/90 dark:border-white/15 hover:bg-muted/30"
-                        : "bg-muted/20 hover:bg-muted/40 border-border/40"
-                  )}
+                  className={cn(STACKED_CARD_CLASS, index > 0 && STACKED_CARD_OVERLAP)}
                 >
                   <button
                     type="button"
                     onClick={() => {
-                      setExpandedId(isExpanded ? null : item.id);
+                      setSelectedItem(item);
                       if (unread) void markRead(item.id);
                     }}
-                    aria-expanded={isExpanded}
-                    className="flex w-full min-h-[64px] items-center justify-between gap-3 px-3.5 py-3 text-left cursor-pointer select-none transition-colors"
+                    className="flex w-full min-h-[64px] items-center justify-between gap-3 px-[18px] py-4 sm:px-5 sm:py-[18px] text-left cursor-pointer select-none transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <NotificationIcon item={item} />
@@ -555,47 +552,12 @@ export function NotificationsDrawer({
                       <span className="fazer-meta font-medium whitespace-nowrap">
                         {formatNotificationTime(item.createdAt)}
                       </span>
-                      <ChevronDown
-                        className={cn(
-                          "size-4 text-muted-foreground/60 transition-transform duration-200 shrink-0",
-                          isExpanded && "rotate-180 text-foreground"
-                        )}
-                      />
                     </div>
                   </button>
-
-                  <AnimatePresence initial={false}>
-                    {isExpanded ? (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.22, ease: "easeOut" }}
-                        className="overflow-hidden"
-                      >
-                        {expandedDetails(item)}
-                        {actionUrl ? (
-                          <div className="flex justify-center px-4 pb-3.5 bg-slate-50/50 dark:bg-white/[0.02]">
-                            <button
-                              type="button"
-                              onClick={() => navigate(actionUrl)}
-                              className="h-9 min-w-[118px] px-5 rounded-full bg-theme-btn text-white text-[12.5px] font-semibold tracking-tight shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
-                            >
-                              {category === "call" ? (
-                                <Phone className="size-3.5" />
-                              ) : category === "chat" ? (
-                                <MessageCircle className="size-3.5" />
-                              ) : null}
-                              {actionLabel}
-                            </button>
-                          </div>
-                        ) : null}
-                      </motion.div>
-                    ) : null}
-                  </AnimatePresence>
                 </div>
               );
-            })
+            })}
+            </div>
           )}
         </div>
 
@@ -662,6 +624,69 @@ export function NotificationsDrawer({
           ) : null}
         </AnimatePresence>
       </motion.div>
+
+      {/* Nested detail sheet: the tapped notification's full content + primary action. */}
+      <DrawerPortal isOpen={selectedItem != null} onClose={() => setSelectedItem(null)}>
+        {selectedItem ? (
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Notification"
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[90dvh] transform-gpu"
+          >
+            <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 shrink-0" />
+
+            <div className="relative flex items-center justify-between px-5 sm:px-6 pt-3.5 pb-3 border-b border-border/40 shrink-0">
+              <span className="size-8 shrink-0" aria-hidden="true" />
+              <h2 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-foreground text-center px-2">
+                Notification
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSelectedItem(null)}
+                className="size-8 rounded-full bg-muted/60 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+                aria-label="Close"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-5 sm:px-6 pt-5 pb-6 space-y-5">
+              <div className="flex flex-col items-center text-center">
+                <NotificationIcon item={selectedItem} />
+                <h3 className="mt-3 text-[15px] font-bold tracking-tight text-foreground">{selectedItem.title}</h3>
+                <p className="mt-1 text-[12.5px] text-muted-foreground">{formatNotificationTime(selectedItem.createdAt)}</p>
+              </div>
+
+              <div className="rounded-[22px] bg-muted/40 dark:bg-muted/20 border border-border/60 px-4 py-3">
+                {expandedDetails(selectedItem)}
+              </div>
+
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedItem(null);
+                    navigate(notificationAction(selectedItem).url);
+                  }}
+                  className="h-9 min-w-[118px] px-5 rounded-full bg-theme-btn text-white text-[12.5px] font-semibold tracking-tight shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  {notificationCategory(selectedItem) === "call" ? (
+                    <Phone className="size-3.5" />
+                  ) : notificationCategory(selectedItem) === "chat" ? (
+                    <MessageCircle className="size-3.5" />
+                  ) : null}
+                  {notificationAction(selectedItem).label}
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        ) : null}
+      </DrawerPortal>
     </DrawerPortal>
   );
 }

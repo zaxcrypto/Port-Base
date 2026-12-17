@@ -20,6 +20,8 @@ import {
   subscribeNetworkMode,
   useNetworkMode,
 } from "@/lib/network-mode-client";
+import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
+import { cn } from "@/lib/utils";
 
 export type { UserBridgeTransfer } from "@/lib/bridge-history";
 
@@ -626,9 +628,9 @@ export function BridgeHistoryDrawer({
           </div>
 
           {!hasLoaded || loading ? (
-            <ul className="surface fazer-divide overflow-hidden rounded-[24px]">
+            <ul className="flex flex-col">
               {Array.from({ length: 4 }).map((_, idx) => (
-                <li key={idx} className="px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3">
+                <li key={idx} className={cn("px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3", STACKED_CARD_CLASS, idx > 0 && STACKED_CARD_OVERLAP)}>
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="flex items-center -space-x-2 shrink-0">
                       <Skeleton className="size-[26px] rounded-full bg-muted" />
@@ -665,9 +667,9 @@ export function BridgeHistoryDrawer({
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: pageDirection * -24 }}
                 transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                className="surface fazer-divide overflow-hidden rounded-[24px]"
+                className="flex flex-col"
               >
-                {transfers.map((tx) => {
+                {transfers.map((tx, idx) => {
                 const src = CHAIN_BY_ID[tx.sourceChain];
                 const dst = CHAIN_BY_ID[tx.destChain];
                 const isExpanded = expandedId === tx.id;
@@ -685,7 +687,7 @@ export function BridgeHistoryDrawer({
                           : "Attesting";
 
                 return (
-                  <li key={tx.id} className="px-4 py-3.5 sm:px-5 transition-colors">
+                  <li key={tx.id} className={cn("px-4 py-3.5 sm:px-5 transition-colors", STACKED_CARD_CLASS, idx > 0 && STACKED_CARD_OVERLAP)}>
                     <button
                       type="button"
                       onClick={() => setExpandedId(isExpanded ? null : tx.id)}

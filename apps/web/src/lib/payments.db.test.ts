@@ -392,6 +392,171 @@ describeDb("payments", () => {
     });
   });
 
+  // --- Phase 2 routing policy: direct-only secondaries, allowlist-gated escrow primaries ------------
+
+  // RKTc: a live positive-supply SECONDARY stock (never default-enabled, never escrowed).
+  const RKT = "0xb200000000000000000000000D3176ee4af1102d" as Address;
+  const RKT_ASSET = { symbol: "RKT", tokenAddress: RKT, decimals: 8 };
+  // TSLAc: a PRIMARY stock - escrow-eligible exactly when the onchain owner allowlist covers it.
+  const TSLA = "0xb2000000000000000000001e800a7f5189430cD0" as Address;
+  const TSLA_ASSET = { symbol: "TSLA", tokenAddress: TSLA, decimals: 8 };
+
+  it("refuses a secondary stock for an unlinked handle with secondary_stock_direct_only, never consulting the allowlist", async () => {
+    await withV2(async () => {
+      const sender = await account();
+      let allowlistConsulted = false;
+      const d = deps({
+        escrow: V2,
+        people: { newuser: profile("newuser", "7101") },
+        balanceOfAsset: async () => 10n ** 22n,
+        balance: 10n ** 22n,
+        escrowTokenAllowed: async () => {
+          allowlistConsulted = true;
+          return true;
+        },
+      });
+      const res = await createPayment(t.db, d, {
+        ...send(sender.id, "newuser", 100_000_000n),
+        networkMode: "mainnet",
+        asset: RKT_ASSET,
+        spendEnvelopeUnits: 10_000_000n,
+      });
+      expect(res).toEqual({ ok: false, reason: "secondary_stock_direct_only" });
+      // The rejection happens before any row exists - nothing may enter the escrow pipeline.
+      expect(await t.db.select().from(payments).where(eq(payments.senderUserId, sender.id))).toHaveLength(0);
+      expect(allowlistConsulted).toBe(false);
+    });
+  });
+
+  it("pays a linked Fazer user a secondary stock directly, bypassing every escrow gate", async () => {
+    await withV2(async () => {
+      const sender = await account();
+      const recipient = await account({ xUserId: "7102" });
+      const d = deps({
+        escrow: V2,
+        people: { friend: profile("friend", "7102") },
+        balanceOfAsset: async () => 10n ** 22n,
+        balance: 10n ** 22n,
+        // Direct deliveries never touch the escrow: if the allowlist is even consulted here, the
+        // routing regressed back to escrow-coupled delivery.
+        escrowTokenAllowed: async () => {
+          throw new Error("allowlist must not be consulted for direct deliveries");
+        },
+      });
+      const res = await createPayment(t.db, d, {
+        ...send(sender.id, "friend", 123_456_789n),
+        networkMode: "mainnet",
+        asset: RKT_ASSET,
+        spendEnvelopeUnits: 10_000_000n,
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.payment).toMatchObject({
+        route: "direct",
+        tokenSymbol: "RKT",
+        tokenDecimals: 8,
+        tokenAddress: RKT.toLowerCase(),
+        amountUnits: 123_456_789n,
+        recipientUserId: recipient.id,
+      });
+    });
+  });
+
+  it("refuses a primary stock escrow deposit the onchain allowlist does not cover", async () => {
+    await withV2(async () => {
+      const sender = await account();
+      const d = deps({
+        escrow: V2,
+        people: { newuser: profile("newuser", "7103") },
+        balanceOfAsset: async () => 10n ** 22n,
+        balance: 10n ** 22n,
+        // Simulates the 7 not-yet-allowlisted primaries (AMDc, ANTc, MSTRc, NOWc, ORCLc, PLTRc,
+        // SNDKc): the deposit would revert TokenNotAllowed onchain, so it refuses here instead.
+        escrowTokenAllowed: async () => false,
+      });
+      const res = await createPayment(t.db, d, {
+        ...send(sender.id, "newuser", 100_000_000n),
+        networkMode: "mainnet",
+        asset: TSLA_ASSET,
+        spendEnvelopeUnits: 10_000_000n,
+      });
+      expect(res).toEqual({ ok: false, reason: "escrow_token_not_allowed" });
+      expect(await t.db.select().from(payments).where(eq(payments.senderUserId, sender.id))).toHaveLength(0);
+    });
+  });
+
+  it("escrows a primary stock for an unlinked handle when the allowlist covers it", async () => {
+    await withV2(async () => {
+      const sender = await account();
+      const d = deps({
+        escrow: V2,
+        people: { newuser: profile("newuser", "7104") },
+        balanceOfAsset: async () => 10n ** 22n,
+        balance: 10n ** 22n,
+        escrowTokenAllowed: async () => true,
+      });
+      const res = await createPayment(t.db, d, {
+        ...send(sender.id, "newuser", 50_000_000n),
+        networkMode: "mainnet",
+        asset: TSLA_ASSET,
+        spendEnvelopeUnits: 10_000_000n,
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.payment).toMatchObject({
+        route: "escrow",
+        tokenSymbol: "TSLA",
+        tokenDecimals: 8,
+        tokenAddress: TSLA.toLowerCase(),
+        escrowAddress: V2.toLowerCase(),
+      });
+    });
+  });
+
+  it("refuses a paused asset on every route with asset_transfer_paused", async () => {
+    await withV2(async () => {
+      const sender = await account();
+      const recipient = await account({ xUserId: "7105" });
+      const d = deps({
+        escrow: V2,
+        people: { friend: profile("friend", "7105") },
+        balanceOfAsset: async () => 10n ** 22n,
+        balance: 10n ** 22n,
+        // The injected live feed reports a transfer pause - even a linked direct delivery stops.
+        livePausedEntry: async () => ({ symbol: "TSLAc", pausedFeatures: [0] }),
+      });
+      const res = await createPayment(t.db, d, {
+        ...send(sender.id, "friend", 100_000_000n),
+        networkMode: "mainnet",
+        asset: TSLA_ASSET,
+        spendEnvelopeUnits: 10_000_000n,
+      });
+      expect(res).toEqual({ ok: false, reason: "asset_transfer_paused" });
+      expect(await t.db.select().from(payments).where(eq(payments.senderUserId, sender.id))).toHaveLength(0);
+    });
+  });
+
+  it("rejects escrow-only flags on a linked secondary-stock direct send", async () => {
+    await withV2(async () => {
+      const sender = await account();
+      await account({ xUserId: "7106" });
+      const d = deps({
+        escrow: V2,
+        people: { friend: profile("friend", "7106") },
+        balanceOfAsset: async () => 10n ** 22n,
+        balance: 10n ** 22n,
+      });
+      const res = await createPayment(t.db, d, {
+        ...send(sender.id, "friend", 100_000_000n, { password: undefined }),
+        networkMode: "mainnet",
+        asset: RKT_ASSET,
+        spendEnvelopeUnits: 10_000_000n,
+        claimPassword: "a secret claim password",
+      } as Parameters<typeof createPayment>[2]);
+      expect(res).toEqual({ ok: false, reason: "escrow_options_not_applicable" });
+    });
+  });
+
   // --- refusals --------------------------------------------------------------------------------------
 
   it("refuses unknown handles and X outages without recording anything", async () => {
@@ -545,6 +710,46 @@ describeDb("payments", () => {
     });
     const [row] = await t.db.select().from(payments).where(eq(payments.id, created.payment.id));
     expect(row.circleTxId).toBe("circle-tx-pay");
+  });
+
+  it("submits a secondary-stock direct payment through pay() with exact raw units and token", async () => {
+    await withV2(async () => {
+      const sender = await account();
+      const recipient = await account({ xUserId: "7107" });
+      const RKT_DIRECT = "0xb200000000000000000000000D3176ee4af1102d" as Address;
+      const created = await createPayment(
+        t.db,
+        deps({
+          escrow: V2,
+          people: { friend: profile("friend", "7107") },
+          balanceOfAsset: async () => 10n ** 22n,
+          balance: 10n ** 22n,
+          escrowTokenAllowed: async () => {
+            throw new Error("allowlist must not be consulted for direct deliveries");
+          },
+        }),
+        {
+          ...send(sender.id, "friend", 123_456_789n),
+          networkMode: "mainnet",
+          asset: { symbol: "RKT", tokenAddress: RKT_DIRECT, decimals: 8 },
+          spendEnvelopeUnits: 10_000_000n,
+        },
+      );
+      if (!created.ok) throw new Error(created.reason);
+      const { r, calls } = rail();
+      await processPayment(t.db, created.payment.id, r);
+      expect(calls).toHaveLength(1);
+      // Raw ERC-20 units flow through untouched - no decimal round-trip anywhere.
+      expect(calls[0]).toMatchObject({
+        kind: "pay",
+        args: {
+          walletId: sender.circleWalletId,
+          to: recipient.address,
+          totalUnits: 123_456_789n,
+          tokenAddress: RKT_DIRECT.toLowerCase(),
+        },
+      });
+    });
   });
 
   it("submits an escrow payment through deposit() under its recipient key", async () => {

@@ -20,7 +20,8 @@ import { isPlatformClaimConfigured } from "@/lib/platform-services";
 import { isPlatformTemporarilyDisabled, PLATFORM_NAMES } from "@/lib/platforms";
 import { paymentView, sendDeps } from "@/lib/send-deps";
 import { envelopeUnitPriceUsd, PriceUnavailableError } from "@/lib/spend-pricing";
-import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
+
+import { catalogSeedShape } from "@/lib/tokenized-stock-catalog-server";
 import { sendErrorResponse } from "@/lib/send-errors";
 import { recordAppLockActivity, requireAppLockReadAccess } from "@/lib/app-lock";
 import { requireUser } from "@/lib/session";
@@ -89,12 +90,15 @@ async function handlePost(request: Request) {
     typedTotalUnits = parseUsdc(parsed.data.amount);
   } else {
     if (mode !== "mainnet") return apiError(400, "BAD_REQUEST", "Only USDC is available here.");
-    const seed = tokenSymbol === "ETH" ? null : tokenizedStockSeed(tokenSymbol);
+    // Catalog-driven resolution: every live positive-supply B20 stock, not just the legacy seeds.
+    // The createPayment layer re-validates identity and enforces issuer pause + routing policy,
+    // so this layer only shapes decimals and the spend envelope.
+    const shape = tokenSymbol === "ETH" ? null : catalogSeedShape(tokenSymbol);
     const live =
       tokenSymbol === "ETH"
         ? { tokenAddress: zeroAddress as Address, decimals: 18 }
-        : seed?.contractAddress
-          ? { tokenAddress: seed.contractAddress as Address, decimals: seed.decimals }
+        : shape
+          ? { tokenAddress: shape.contractAddress as Address, decimals: shape.decimals }
           : null;
     if (!live) return apiError(400, "BAD_REQUEST", "Unsupported token");
     try {

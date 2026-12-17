@@ -5,7 +5,7 @@ import { getBaseMainnetClient } from "@/lib/cdp";
 import { parseHexPrivateKey } from "./hot-keys";
 import { readBasePortfolioBalances } from "@/lib/base-balances";
 import { log } from "@/lib/log";
-import { swapAssetMeta } from "@/lib/swap";
+import { swapAssetMeta } from "@/lib/swap-asset-server";
 import { mainnetTreasuryAddress } from "@/lib/treasury";
 
 export type GasRoute = "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH" | "INSUFFICIENT_GAS";

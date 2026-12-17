@@ -43,15 +43,19 @@ export async function GET() {
       }));
     }
     // "setup" = just signed in with the dummy Google step, so the existing /setup flow (wallet ->
-    // password -> passkey) runs. "ready" = setup finished.
+    // password -> passkey) runs. "ready" = setup finished. The network mode rides the mock cookie
+    // the settings toggle writes, so hydration converges on the demo user's actual pick.
+    const modeCookie = cookieStore.get("fazer_mock_network_mode")?.value;
+    const mockNetworkMode = modeCookie === "mainnet" || modeCookie === "testnet" ? modeCookie : MOCK.me.selectedNetworkMode;
     if (sessionCookie === "setup") {
-      return noStore(mockResponse({ status: 200, body: { ...MOCK.me, security: { password: false, resetAfter: null } } }));
+      return noStore(mockResponse({ status: 200, body: { ...MOCK.me, security: { password: false, resetAfter: null }, selectedNetworkMode: mockNetworkMode } }));
     }
     if (sessionCookie === "ready") {
       return noStore(mockResponse({
         status: 200,
         body: {
           ...MOCK.me,
+          selectedNetworkMode: mockNetworkMode,
           profile: {
             username: "tester",
             displayName: "Test User",
@@ -63,7 +67,7 @@ export async function GET() {
         },
       }));
     }
-    return noStore(mockResponse({ status: 200, body: MOCK.me }));
+    return noStore(mockResponse({ status: 200, body: { ...MOCK.me, selectedNetworkMode: mockNetworkMode } }));
   }
 
   const authSession = await requireAuthSessionAllowUnverifiedMfa();

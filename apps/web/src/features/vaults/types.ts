@@ -92,7 +92,9 @@ export interface BorrowMarket {
   name: string;
   icon: string;
   network: VaultNetwork;
-  priceUsd: number;
+  // Null when neither the issuer feed nor the snapshot publishes a NAV: display-only anyway,
+  // since Morpho execution prices through the market's own oracle. Never coerced to zero.
+  priceUsd: number | null;
   lltv: number; // e.g. 0.75 (75%)
   borrowApy: number; // percentage e.g. 5.2
   utilization: number; // 0..1

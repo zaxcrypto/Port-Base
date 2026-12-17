@@ -19,6 +19,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { parseHexPrivateKey } from "./hot-keys";
 import { publicClientForViemChain } from "./cctp";
 import { encodeErc20Approve, encodeErc20Transfer, getBaseMainnetClient, getOrCreateCdpSmartAccount, sendCdpSponsoredCalls } from "./cdp";
+import { escrowTokenAllowed } from "./escrow-allowlist";
+import { mainnetTreasuryAddress } from "./treasury";
 import { baseMainnetRpcEndpoints, chainForMode, circleBlockchainForMode, USDC_ADDRESS, usdcAddressForMode } from "./chain";
 import { escrowAbi } from "./escrow";
 import { evmFallbackTransport } from "./rpc";
@@ -616,6 +618,36 @@ export async function payThroughEscrow(p: {
   const escrow = getEscrowEnvironmentConfig(mode).address as Address;
   if (mode === "mainnet") {
     const userId = await userIdForCdpWalletId(p.walletId);
+    // Direct deliveries of a token the escrow's owner allowlist does not cover can never use the
+    // contract's pay function - it reverts TokenNotAllowed. Per the locked routing policy they
+    // move as plain transfers instead (recipient amount plus treasury fee in one atomic batch),
+    // bypassing the escrow contract entirely. An unreadable allowlist also takes this path: a
+    // plain transfer always settles correctly, so it is the fail-safe direction.
+    const nonNative = token.toLowerCase() !== NATIVE_TOKEN;
+    const allowlisted =
+      token.toLowerCase() === usdc.toLowerCase()
+        ? true
+        : await escrowTokenAllowed(escrow, token).catch(() => false);
+    if (!allowlisted) {
+      const calls: Array<{ to: Address; data?: Hex; value?: bigint }> = [];
+      const recipientUnits = p.totalUnits - p.feeUnits;
+      let treasury: Address | null = null;
+      if (p.feeUnits > 0n) {
+        treasury = mainnetTreasuryAddress();
+        if (!treasury) {
+          throw new EnvironmentConfigError("mainnet", "Mainnet fees are not configured (TREASURY_ADDRESS)");
+        }
+      }
+      if (nonNative) {
+        calls.push({ to: token, data: encodeErc20Transfer(p.to, recipientUnits) });
+        if (treasury) calls.push({ to: token, data: encodeErc20Transfer(treasury, p.feeUnits) });
+      } else {
+        calls.push({ to: p.to, value: recipientUnits });
+        if (treasury) calls.push({ to: treasury, value: p.feeUnits });
+      }
+      const { txHash } = await sendCdpSponsoredCalls({ userId, calls });
+      return txHash;
+    }
     const { calls, gasRoute } = await escrowAssetCalls({
       userId,
       escrow,

@@ -1,4 +1,5 @@
 import { toNextJsHandler } from "better-auth/next-js";
+import { cookies } from "next/headers";
 import { ensureDbWarm } from "@/db/client";
 import { MOCK, mockMode, resetDynamicMockWallet } from "@/lib/api/mocks";
 import { auth } from "@/lib/auth";
@@ -56,8 +57,9 @@ export async function POST(request: Request) {
    * TEMPORARY DUMMY GOOGLE SIGN-IN & LOGOUT HANDLER FOR LOCAL DEVELOPMENT:
    * When in mock mode, intercept Better Auth's social sign-in and sign-out routes so that
    * local UI development does not fail with "Couldn't start Google sign-in" or require live Google OAuth keys.
-   * - Social sign-in sets `fazer_mock_session=signed-in`
-   * - Sign-out clears `fazer_mock_session`
+   * - Social sign-in sets `fazer_mock_session` to `setup` on a first-ever sign-in, or `ready` when this
+   *   browser already carries the `fazer_mock_onboarded` completion marker
+   * - Sign-out clears `fazer_mock_session` but keeps the onboarded marker
    */
   if (mockMode()) {
     if (url.pathname === "/api/auth/sign-in/social") {
@@ -65,10 +67,15 @@ export async function POST(request: Request) {
       const body = (await request.json().catch(() => ({}))) as { callbackURL?: string };
       const next = body.callbackURL || "/wallet";
       const response = Response.json({ url: next, status: true });
+      // TEMPORARY DUMMY: a first-ever sign-in starts the existing /setup flow (wallet, password,
+      // passkey). Once onboarding completes, the pin/password/profile routes stamp
+      // `fazer_mock_onboarded`, which sign-out deliberately keeps: later sign-ins on this browser
+      // skip straight to the wallet so local UI iteration stays fast. Clearing cookies (or using a
+      // fresh browser profile) brings back the full setup flow for onboarding testing.
+      const onboarded = (await cookies()).get("fazer_mock_onboarded")?.value === "1";
       response.headers.append(
         "Set-Cookie",
-        // TEMPORARY DUMMY: a fresh sign-in always starts the existing /setup flow (wallet, password, passkey).
-        "fazer_mock_session=setup; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+        `fazer_mock_session=${onboarded ? "ready" : "setup"}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`
       );
       response.headers.append(
         "Set-Cookie",

@@ -8,7 +8,7 @@ import type { NetworkMode } from "./network-mode";
 import type { stepUpRequest } from "./api/contract";
 import { parseUsdc } from "./chain";
 import { parseAssetUnits } from "./parse-asset-units";
-import { tokenizedStockSeed } from "./tokenized-stocks";
+import { registryEntryBySymbol } from "./tokenized-stock-registry";
 import type { Platform } from "./platforms";
 
 /**
@@ -78,7 +78,7 @@ export function stepUpActionFromRequest(body: z.infer<typeof stepUpRequest>, mod
       // The approval must bind the exact asset typed: a non-USDC token hashes its own base units
       // and symbol, while USDC keeps the historical 6-decimal parse.
       const token = body.token?.trim().toUpperCase();
-      const decimals = !token || token === "USDC" ? 6 : token === "ETH" ? 18 : (tokenizedStockSeed(token)?.decimals ?? 6);
+      const decimals = !token || token === "USDC" ? 6 : token === "ETH" ? 18 : (registryEntryBySymbol(token)?.decimals ?? 6);
       return {
         type: "payment",
         platform: body.platform,
@@ -94,7 +94,7 @@ export function stepUpActionFromRequest(body: z.infer<typeof stepUpRequest>, mod
       // a tokenised action (a swap's sell asset) must hash the exact asset precision the executing
       // route reconstructs, or the approval never matches - and rounded input never silently signs.
       const token = body.token?.trim().toUpperCase();
-      const decimals = !token || token === "USDC" ? 6 : token === "ETH" ? 18 : (tokenizedStockSeed(token)?.decimals ?? 6);
+      const decimals = !token || token === "USDC" ? 6 : token === "ETH" ? 18 : (registryEntryBySymbol(token)?.decimals ?? 6);
       return {
         type: "transfer",
         kind: body.kind,

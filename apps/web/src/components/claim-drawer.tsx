@@ -757,7 +757,7 @@ export function ClaimDrawer({
             </Suspense>
           ) : (
             <Suspense fallback={<ClaimSkeleton />}>
-              <ClaimInbox onClaimed={onClose} onCheckRefunds={() => setView("refunds")} />
+              <ClaimInbox onClaimed={onClose} />
             </Suspense>
           )}
         </div>

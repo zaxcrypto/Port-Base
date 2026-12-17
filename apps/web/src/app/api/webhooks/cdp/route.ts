@@ -10,16 +10,19 @@ import { MAX_WEBHOOK_BODY_BYTES, readBodyCapped } from "@/lib/request-body";
 import { BASE_USDC_ADDRESS } from "@/lib/swap";
 import { notifyUserEmail, renderIncomingDepositEmail } from "@/lib/transactional-emails";
 import { emitWalletBalanceEvent } from "@/lib/wallet-events";
-import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
+import { getTokenizedStockCatalogSync } from "@/lib/tokenized-stock-catalog-server";
+import { registryEntryByContract } from "@/lib/tokenized-stock-registry";
 
 export const maxDuration = 15;
 
 type CdpWebhookPayload = CdpTransferEvent & { events?: CdpTransferEvent[]; eventType?: string; data?: CdpTransferEvent };
 
+// Every live positive-supply B20 contract is tracked, not just the legacy seeds - an incoming
+// secondary-stock transfer must wake the recipient's stream exactly like a primary one does.
 const TRACKED_CONTRACTS = new Set(
   [
     BASE_USDC_ADDRESS,
-    ...TOKENIZED_STOCK_SEEDS.filter((seed) => seed.contractAddress !== null).map((seed) => seed.contractAddress as string),
+    ...getTokenizedStockCatalogSync().map((entry) => entry.contractAddress),
   ].map((address) => address.toLowerCase()),
 );
 
@@ -80,9 +83,11 @@ export async function POST(request: Request) {
       matched += 1;
       void emitWalletBalanceEvent(row.userId).catch(() => {});
 
-      const seed = TOKENIZED_STOCK_SEEDS.find((s) => s.contractAddress?.toLowerCase() === contract);
-      const tokenSymbol = contract === BASE_USDC_ADDRESS.toLowerCase() ? "USDC" : (seed?.symbol ?? "TOKEN");
-      const decimals = contract === BASE_USDC_ADDRESS.toLowerCase() ? 6 : 8;
+      // Registry-driven identity: any live B20 contract resolves to its canonical bare ticker
+      // and exact decimals, never the seed-era fixed 8.
+      const stock = registryEntryByContract(contract);
+      const tokenSymbol = contract === BASE_USDC_ADDRESS.toLowerCase() ? "USDC" : (stock?.bareTicker ?? "TOKEN");
+      const decimals = contract === BASE_USDC_ADDRESS.toLowerCase() ? 6 : (stock?.decimals ?? 8);
       const rawAmount = event.amount;
       let displayAmount = rawAmount;
       if (/^\d+$/.test(rawAmount)) {

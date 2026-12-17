@@ -21,7 +21,7 @@ import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { mockMode } from "@/lib/api/mocks";
 import { notifySafe } from "@/lib/notifications";
 import { emitWalletBalanceEvent } from "@/lib/wallet-events";
-import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
+import { catalogSeedShape, liveTransferPausedEntry } from "@/lib/tokenized-stock-catalog-server";
 import { invalidateVaultStateCache } from "@/lib/vault-state-cache";
 import {
   bufferedVaultCallGasLimit,
@@ -48,7 +48,7 @@ const marketSchema = z.object({
   name: z.string().min(1),
   icon: z.string(),
   network: z.literal("Base"),
-  priceUsd: z.number().positive(),
+  priceUsd: z.number().positive().nullable(),
   lltv: z.number().positive().max(1),
   borrowApy: z.number().min(0),
   utilization: z.number().min(0),
@@ -117,19 +117,17 @@ const bodySchema = z.discriminatedUnion("action", [
 export async function POST(request: Request) {
   return guarded("vaults/action", async () => {
     await connection();
-    const user = await requireUser();
-    if (user instanceof Response) return user;
-    const limited = await limitRequest(`vault-action:${user.id}`, 20);
-    if (limited) return limited;
-    if (!mockMode()) {
-      const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
-      if (lockBlock) return lockBlock;
-    }
     const raw = await request.json().catch(() => null);
     const parsed = bodySchema.safeParse(raw);
     if (!parsed.success) return badRequest(parsed.error);
 
     if (!mockMode()) {
+      const user = await requireUser();
+      if (user instanceof Response) return user;
+      const limited = await limitRequest(`vault-action:${user.id}`, 20);
+      if (limited) return limited;
+      const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+      if (lockBlock) return lockBlock;
       // Vault deposits/withdrawals move real funds on-chain: fresh Passkey/PIN step-up is
       // mandatory for every action regardless of amount, exactly like sends and swaps.
       const stepUp = await verifyTwoFactorStepUp(request, { userId: user.id, actionScope: "vault", database: db() });
@@ -557,9 +555,14 @@ function vaultActionError(err: unknown, action: string): Response {
   return apiError(502, "UPSTREAM", message);
 }
 
+/**
+ * Catalog-driven collateral resolution (Phase 3): any live positive-supply B20 stock resolves
+ * here by bare or canonical ticker, but the borrow path still hard-gates on the 8 canonical
+ * curated markets below - resolution existing is what lets a repay unwind a position whose
+ * market later leaves the curated list.
+ */
 function stockSeedForSymbol(symbol: string) {
-  const clean = symbol.trim().toUpperCase();
-  return TOKENIZED_STOCK_SEEDS.find((stock) => stock.symbol === clean || stock.apiSymbol.toUpperCase() === clean) ?? null;
+  return catalogSeedShape(symbol);
 }
 
 type VaultActionBody = import("zod").infer<typeof bodySchema>;
@@ -1009,8 +1012,16 @@ async function executeLiveMorphoBorrow(
   // with a hostile oracle would win simply by out-funding the curated one.
   const marketId = data.market.id.toLowerCase() as Hex;
   const canonical = canonicalTokenizedMarket(marketId);
-  if (!canonical || canonical.symbol !== seed.symbol) {
+  // Canonical entries are keyed by the catalog canonical ticker (SPCXc); the resolved shape's
+  // apiSymbol is exactly that form, so this comparison is contract-true, not display-label-true.
+  if (!canonical || canonical.symbol !== seed.apiSymbol) {
     return apiError(422, "MARKET_NOT_ALLOWED", "This borrow market is not one of Fazer's curated Morpho Blue markets. No transaction was sent.");
+  }
+  // Issuer transfer-pause enforcement: supplyCollateral pulls the collateral token, so a paused
+  // asset would revert onchain - refused here with a clean answer instead.
+  const pausedCollateral = await liveTransferPausedEntry(seed.apiSymbol).catch(() => null);
+  if (pausedCollateral) {
+    return apiError(409, "TRANSFER_PAUSED", `${pausedCollateral.name} transfers are currently paused by the issuer, so it cannot be supplied as collateral right now. No transaction was sent.`);
   }
   const verified = await readVerifiedMorphoMarket(marketId, collateralToken);
   if (!verified.ok) {
@@ -1159,6 +1170,16 @@ async function executeLiveMorphoRepay(
     const repayUnits = data.isFull || data.repayUsdc === undefined ? 0n : parseUnits(decimalString(data.repayUsdc, 6), 6);
     const repayShares = data.isFull || data.repayUsdc === undefined ? borrowShares : 0n;
     if (repayUnits <= 0n && repayShares <= 0n) return apiError(400, "BAD_REQUEST", "Enter an amount above zero");
+
+    // A full repay withdraws the collateral in the same batch, and a paused collateral token
+    // reverts that transfer - which would revert the repay leg too. Refuse the combined unwind
+    // up front instead; a partial repay (no withdrawal) stays available either way.
+    if (repayShares > 0n && collateralUnitsOnChain > 0n) {
+      const pausedCollateral = await liveTransferPausedEntry(seed.apiSymbol).catch(() => null);
+      if (pausedCollateral) {
+        return apiError(409, "TRANSFER_PAUSED", `${pausedCollateral.name} transfers are currently paused by the issuer, so the collateral cannot be withdrawn right now. Repay partially instead, or retry once transfers resume. No transaction was sent.`);
+      }
+    }
 
     await preTopUpGasIfNeeded({ userId, smartAccountAddress, route: preflight.route, preflight });
     const [allowance, walletUsdcUnits] = await Promise.all([

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronDown, ArrowUpRight, ShieldCheck } from "lucide-react";
+import { ChevronDown, ArrowUpRight } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useVaults } from "@/features/vaults/vault-context";
 import { useNetworkMode } from "@/lib/network-mode-client";
@@ -107,9 +107,6 @@ export function DefiPositionList({
   if (filteredPositions.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center p-8 text-center rounded-[24px] bg-card border border-border/80 shadow-[0_2px_8px_rgba(0,0,0,0.02)] my-2">
-        <div className="size-12 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground mb-3">
-          <ShieldCheck className="size-6 text-primary/80" />
-        </div>
         <h3 className="text-[16px] font-bold text-foreground tracking-tight">
           No Active DeFi Positions
         </h3>

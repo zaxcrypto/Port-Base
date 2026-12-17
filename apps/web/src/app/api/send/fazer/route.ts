@@ -100,6 +100,16 @@ export async function POST(request: Request) {
     if (limited) return limited;
 
     const raw = await request.json().catch(() => null);
+    // Direct sends carry no escrow-only controls: a password/privacy/expiry flag the sender
+    // believes is set but this rail cannot honor must never be silently stripped by the schema.
+    if (raw && typeof raw === "object") {
+      const escrowOnly = ["claimPassword", "claimPasswordHash", "isPrivate", "replyClaim", "refundDays"].find(
+        (key) => (raw as Record<string, unknown>)[key] !== undefined,
+      );
+      if (escrowOnly) {
+        return apiError(400, "BAD_REQUEST", `${escrowOnly} does not apply to direct sends - they are always immediate wallet-to-wallet transfers.`);
+      }
+    }
     const parsed = bodySchema.safeParse(raw);
     if (!parsed.success) return badRequest(parsed.error);
 

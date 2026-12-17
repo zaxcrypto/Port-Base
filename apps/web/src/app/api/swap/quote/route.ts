@@ -12,9 +12,11 @@ import { db } from "@/db/client";
 import { wallets } from "@/db/schema";
 import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
-import { buildReferenceSwapQuote, defaultSwapSlippageBps, isSwapAssetSymbol, MIN_SWAP_AMOUNT_USD, swapAssetMeta } from "@/lib/swap";
+import { buildReferenceSwapQuote, computeNavDeviationPct, defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD } from "@/lib/swap";
+import { isSwapAssetSymbol, swapAssetMeta } from "@/lib/swap-asset-server";
+import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
 import { signSwapQuotePayload } from "@/lib/swap-quote-token";
-import { coinbaseTokenizedStocks, hydrateTokenizedStock, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
+import { coinbaseTokenizedStocks, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
 import { mockMode } from "@/lib/api/mocks";
 import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
 
@@ -80,6 +82,14 @@ async function zeroXQuote(params: {
   const buyAmount = formatUnits(buyAmountRaw, buy.decimals);
   const sellAmountNumber = Number(params.sellAmount);
   const buyAmountNumber = Number(buyAmount);
+  const sellUsd = sell.price != null ? (sellAmountNumber * sell.price).toFixed(2) : null;
+  const buyUsd = buy.price != null ? (buyAmountNumber * buy.price).toFixed(2) : null;
+  const navDeviationPct = computeNavDeviationPct({
+    sellAmount: sellAmountNumber,
+    buyAmount: buyAmountNumber,
+    sellNavPrice: sell.price,
+    buyNavPrice: buy.price,
+  });
   const route = zeroXRouteDisplay(body, sell.symbol, buy.symbol);
   const now = Date.now();
   const payload = {
@@ -100,9 +110,12 @@ async function zeroXQuote(params: {
     rate: sellAmountNumber > 0 ? String(Number((buyAmountNumber / sellAmountNumber).toFixed(8))) : "0",
     priceImpactPct: typeof body.priceImpactPct === "string" ? body.priceImpactPct : "0.15",
     fazerFeeBps: 5,
-    fazerFeeUsd: ((sellAmountNumber * sell.price) * 0.0005).toFixed(4),
+    fazerFeeUsd: sellUsd != null ? (Number(sellUsd) * 0.0005).toFixed(4) : "0.0000",
     networkFeeUsd: "0",
     sponsored: true,
+    sellUsd,
+    buyUsd,
+    navDeviationPct,
     route,
     quoteToken: signSwapQuotePayload(payload),
     expiresAt: new Date(payload.exp).toISOString(),
@@ -145,6 +158,15 @@ async function lifiQuoteCandidate(params: {
   const buyAmount = formatUnits(lifi.buyAmountRaw, buy.decimals);
   const sellAmountNumber = Number(params.sellAmount);
   const buyAmountNumber = Number(buyAmount);
+  const sellUsd = lifi.fromAmountUsd != null ? lifi.fromAmountUsd.toFixed(2) : sell.price != null ? (sellAmountNumber * sell.price).toFixed(2) : null;
+  const buyUsd = lifi.toAmountUsd != null ? lifi.toAmountUsd.toFixed(2) : buy.price != null ? (buyAmountNumber * buy.price).toFixed(2) : null;
+  const navDeviationPct = computeNavDeviationPct({
+    sellAmount: sellAmountNumber,
+    buyAmount: buyAmountNumber,
+    sellNavPrice: sell.price,
+    buyNavPrice: buy.price,
+  });
+  const fazerFeeBase = sellUsd != null ? Number(sellUsd) : sell.price != null ? sellAmountNumber * sell.price : 0;
   const now = Date.now();
   const payload = {
     v: 1,
@@ -169,9 +191,12 @@ async function lifiQuoteCandidate(params: {
       rate: sellAmountNumber > 0 ? String(Number((buyAmountNumber / sellAmountNumber).toFixed(8))) : "0",
       priceImpactPct: lifi.priceImpactPct ?? "0.15",
       fazerFeeBps: 5,
-      fazerFeeUsd: ((sellAmountNumber * sell.price) * 0.0005).toFixed(4),
+      fazerFeeUsd: (fazerFeeBase * 0.0005).toFixed(4),
       networkFeeUsd: "0",
       sponsored: true,
+      sellUsd,
+      buyUsd,
+      navDeviationPct,
       provider: "Jumper / LI.FI",
       ...(lifi.estimatedGasUsd ? { estimatedGasUsd: lifi.estimatedGasUsd } : {}),
       route: { display: lifi.routeDisplay, sources: lifi.sources, path: lifi.path },
@@ -221,12 +246,17 @@ export async function GET(request: Request) {
       // Below the minimum the answer is a structured 422 the client renders as a clean CTA
       // state, never a 503 and never even an upstream call.
       const sellMeta = swapAssetMeta(sellToken);
-      const sellUsd = Number(parsed.data.sellAmount) * (sellMeta?.price ?? 0);
-      if (sellUsd < MIN_SWAP_AMOUNT_USD) {
-        return Response.json(
-          { error: { code: "BELOW_MIN_SWAP", message: "Minimum swap is $0.10" }, minAmountUsd: MIN_SWAP_AMOUNT_USD },
-          { status: 422 },
-        );
+      // The dust floor only applies when the NAV is actually known: most secondary stocks carry
+      // no published NAV and coercing that to zero would block them entirely. Venue liquidity is
+      // the real gate for an unpriced asset.
+      if (sellMeta?.price != null) {
+        const sellUsd = Number(parsed.data.sellAmount) * sellMeta.price;
+        if (sellUsd < MIN_SWAP_AMOUNT_USD) {
+          return Response.json(
+            { error: { code: "BELOW_MIN_SWAP", message: "Minimum swap is $0.10" }, minAmountUsd: MIN_SWAP_AMOUNT_USD },
+            { status: 422 },
+          );
+        }
       }
       const buyMeta = swapAssetMeta(buyToken);
       if (!sellMeta?.address || !buyMeta?.address) {
@@ -289,19 +319,27 @@ export async function GET(request: Request) {
     if (!sell || !buy) return apiError(400, "BAD_REQUEST", "Unsupported swap asset");
     const feedTokens = await coinbaseTokenizedStocks();
     const marketPrices = await tokenizedStockMarketPrices(TOKENIZED_STOCK_SEEDS, feedTokens);
-    const priceFor = (symbol: string, fallback: number) => {
+    // Catalog-driven pricing for the reference quote: live feed NAV first, then the stored
+    // snapshot NAV. A genuinely unpriced asset stays null - never a fabricated zero.
+    const priceFor = (symbol: string): number | null => {
       if (symbol === "USDC") return 1;
-      const seed = TOKENIZED_STOCK_SEEDS.find((item) => item.symbol === symbol);
-      if (!seed) return fallback;
-      const apiToken = feedTokens.find((token) => token.symbol?.toUpperCase() === seed.apiSymbol.toUpperCase());
-      return hydrateTokenizedStock(seed, apiToken, 0, marketPrices.get(symbol) ?? null).price;
+      const entry = catalogEntryFor(symbol);
+      if (!entry) return null;
+      const apiToken = feedTokens.find((token) => token.symbol?.toUpperCase() === entry.symbol.toUpperCase());
+      const liveNav = apiToken && typeof apiToken.nav_price === "number" && apiToken.nav_price > 0 ? apiToken.nav_price : null;
+      return marketPrices.get(entry.bareSymbol) ?? liveNav ?? entry.navPrice;
     };
+    const sellPrice = priceFor(sellToken);
+    const buyPrice = priceFor(buyToken);
+    if (sellPrice == null || buyPrice == null) {
+      return apiError(422, "NO_ROUTE", "Pricing is unavailable for this pair right now. Try again later.");
+    }
     const quote = buildReferenceSwapQuote({
       sellToken,
       buyToken,
       sellAmount: parsed.data.sellAmount,
-      sellPrice: priceFor(sellToken, sell.price),
-      buyPrice: priceFor(buyToken, buy.price),
+      sellPrice,
+      buyPrice,
       slippageBps,
     }, signSwapQuotePayload);
     if (!quote) return apiError(400, "BAD_REQUEST", "Enter a valid swap amount");

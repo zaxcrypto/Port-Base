@@ -1,5 +1,7 @@
-import type { BorrowMarket, ClaimableReward, UserBorrowPosition, UserVaultPosition, VaultTransaction } from "@/features/vaults/types";
+import type { BorrowMarket, ClaimableReward, UserBorrowPosition, UserVaultPosition, Vault, VaultTransaction } from "@/features/vaults/types";
+import { matchesVaultTxAsset, type AssetFilter } from "@/lib/asset-activity";
 import { formatUsdc } from "@/lib/chain";
+import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
 import {
   creditMockBalance,
   creditMockTokenizedStock,
@@ -99,6 +101,100 @@ function recordTx(type: VaultTransaction["type"], vaultId: string, vaultName: st
   store.transactions[0]!.txHash = store.transactions[0]!.demoRef;
 }
 
+
+/**
+ * The 8 verified canonical Base mainnet markets with their real ids, LLTVs and roughly their
+ * real dust-level liquidity, so local UI iteration shows exactly what production shows:
+ * liquidity caps, dust warnings and collateral-only copy included. Meta resolves through the
+ * stored catalog - never a seed, never a fabricated contract.
+ */
+const MOCK_CANONICAL_MARKETS: Array<{ symbol: string; marketId: string; lltv: number; borrowApy: number; utilization: number; liquidityUsd: number }> = [
+  { symbol: "SPCXc", marketId: "0xce983b9ee6344e16ebbcc66812f23caafc63ae83fcc14fa29b66c7e69e9cecf6", lltv: 0.625, borrowApy: 6.0, utilization: 0.9, liquidityUsd: 1_435 },
+  { symbol: "AAPLc", marketId: "0xae1a30486234bf7e7ac166c7c03d9bc5f2cd8a39be2c48e73c665ac7148c3c28", lltv: 0.625, borrowApy: 2.9, utilization: 0.42, liquidityUsd: 4_293 },
+  { symbol: "GOOGLc", marketId: "0xa3913d896b7e9c0e0a84f1be27d376cf2065616101cb7c44674af8a154e684cc", lltv: 0.77, borrowApy: 6.0, utilization: 0.91, liquidityUsd: 517 },
+  { symbol: "NVDAc", marketId: "0xb4b42dd66cef25614b94510a910d54b2c148e7621d22b4271566724beda63d13", lltv: 0.625, borrowApy: 6.0, utilization: 0.9, liquidityUsd: 71 },
+  { symbol: "METAc", marketId: "0x44b343b5087c0bd34207cb5c199f12030777bf6b8c0a128438246f1212f37ca5", lltv: 0.625, borrowApy: 6.0, utilization: 0.9, liquidityUsd: 36 },
+  { symbol: "MSFTc", marketId: "0x4f9329a87a70e722cdab07b3647ef705671b25079d4f3bae559be5cfe12a7318", lltv: 0.625, borrowApy: 1.6, utilization: 0.7, liquidityUsd: 10 },
+  { symbol: "AMZNc", marketId: "0xcca091ada0a486dd74743ab5f1b1b972adefaad357e2634fd7362a0d798dcd42", lltv: 0.625, borrowApy: 6.5, utilization: 0.93, liquidityUsd: 2.9 },
+  { symbol: "TSLAc", marketId: "0xc819df1685193012fc1d189e4ae22f6658442805f121303aebb04c81bd6d55d5", lltv: 0.625, borrowApy: 0.03, utilization: 0.05, liquidityUsd: 10 },
+];
+
+function mockBorrowMarkets(): BorrowMarket[] {
+  return MOCK_CANONICAL_MARKETS.flatMap((market) => {
+    const entry = catalogEntryFor(market.symbol);
+    if (!entry) return [];
+    return [{
+      id: market.marketId,
+      symbol: entry.bareSymbol,
+      name: entry.name,
+      icon: entry.localIcon ?? "",
+      network: "Base" as const,
+      priceUsd: entry.navPrice ?? null,
+      lltv: market.lltv,
+      borrowApy: market.borrowApy,
+      utilization: market.utilization,
+      liquidityUsd: market.liquidityUsd,
+      live: true,
+    }];
+  });
+}
+
+function mockEarnVaults(): Vault[] {
+  const hist = (apy: number) => [
+    { date: "Day -5", apy: Number((apy - 0.06).toFixed(2)) },
+    { date: "Today", apy },
+  ];
+  return [
+    {
+      id: "steakhouse-usdc-base",
+      name: "Steakhouse USDC",
+      symbol: "USDC",
+      network: "Base",
+      curator: { name: "Steakhouse Financial", avatarText: "SF", verified: true, description: "Steakhouse Financial curated USDC vault on Morpho on Base." },
+      apy: 3.18,
+      baseApy: 3.18,
+      rewardsApy: 0,
+      tvl: 148_200_000,
+      liquidity: 21_400_000,
+      managementFee: 0,
+      performanceFee: 0.25,
+      status: "active",
+      exposure: [{ symbol: "cbBTC", name: "Coinbase Wrapped BTC", allocationPercent: 100 }],
+      description: "Steakhouse Financial curated USDC vault on Morpho on Base, allocating to prime overcollateralized markets.",
+      strategy: "Allocates USDC across prime overcollateralized markets with conservative risk selection.",
+      riskTier: "Low Risk",
+      morphoUrl: "https://app.morpho.org/base/vault/0xbeeF010f9cb27031ad51e3333f9aF9C6B1228183/steakhouse-usdc",
+      historicalApy: hist(3.18),
+    },
+    {
+      id: "gauntlet-usdc-prime-base",
+      name: "Gauntlet USDC Prime",
+      symbol: "USDC",
+      network: "Base",
+      curator: { name: "Gauntlet", avatarText: "GT", verified: true, description: "Gauntlet curated prime USDC vault on Morpho on Base." },
+      apy: 4.27,
+      baseApy: 4.27,
+      rewardsApy: 0,
+      tvl: 96_800_000,
+      liquidity: 12_300_000,
+      managementFee: 0,
+      performanceFee: 0,
+      status: "active",
+      exposure: [{ symbol: "WETH", name: "Wrapped Ether", allocationPercent: 100 }],
+      description: "Gauntlet curated prime USDC vault on Morpho on Base with conservative collateral selection.",
+      strategy: "Prime USDC lending against blue-chip collateral with dynamic risk management.",
+      riskTier: "Low Risk",
+      morphoUrl: "https://app.morpho.org/base/vault/0xeE8F4eC5672F09119b96Ab6fB59C27E1b7e44b61/gauntlet-usdc-prime",
+      historicalApy: hist(4.27),
+    },
+  ];
+}
+
+/** The `/api/vaults/markets` answer in mock mode: realistic canonical markets, zero RPC or upstream calls. */
+export function mockVaultMarkets(): { vaults: Vault[]; borrowMarkets: BorrowMarket[]; source: "mock" } {
+  return { vaults: mockEarnVaults(), borrowMarkets: mockBorrowMarkets(), source: "mock" };
+}
+
 export function getMockVaultState() {
   return {
     positions: store.positions,
@@ -166,6 +262,7 @@ export function mockVaultBorrow(params: { market: BorrowMarket; collateralShares
   const { market, collateralShares, borrowUsdc } = params;
   if (!Number.isFinite(collateralShares) || collateralShares <= 0) return { ok: false, error: "Collateral must be above zero" };
   if (!Number.isFinite(borrowUsdc) || borrowUsdc <= 0) return { ok: false, error: "Borrow amount must be above zero" };
+  if (market.priceUsd === null) return { ok: false, error: `${market.symbol} has no live issuer price right now` };
   const maxBorrow = collateralShares * market.priceUsd * market.lltv;
   if (borrowUsdc > maxBorrow + 1e-9) return { ok: false, error: "Borrow amount exceeds the LLTV limit for this collateral" };
   if (!debitMockTokenizedStock(market.symbol, collateralShares.toFixed(6))) {
@@ -193,7 +290,7 @@ export function mockVaultBorrow(params: { market: BorrowMarket; collateralShares
       openedAt: new Date().toISOString(),
     });
   }
-  recordTx("borrow", market.id, market.name, borrowUsdc, "USDC");
+  recordTx("borrow", market.id, `${market.symbol} Collateral`, borrowUsdc, "USDC");
   return { ok: true };
 }
 
@@ -218,7 +315,7 @@ export function mockVaultRepay(params: { positionId: string; repayUsdc?: number;
     position.borrowedUsdc = Number((position.borrowedUsdc - actualRepay).toFixed(6));
     position.collateralShares = Number((position.collateralShares - unlockedShares).toFixed(6));
   }
-  recordTx("repay", position.marketId, position.collateralName, actualRepay, "USDC");
+  recordTx("repay", position.marketId, `${position.collateralSymbol} Collateral`, actualRepay, "USDC");
   return { ok: true };
 }
 
@@ -254,12 +351,13 @@ export function resetMockVaultState(): void {
 
 export type VaultHistoryFilter = "all" | "earn" | "borrow" | "rewards";
 
-export function getMockVaultHistory(params: { page?: number; limit?: number; filter?: VaultHistoryFilter }) {
+export function getMockVaultHistory(params: { page?: number; limit?: number; filter?: VaultHistoryFilter; asset?: AssetFilter }) {
   const filter: VaultHistoryFilter = params.filter ?? "all";
   const page = Math.max(1, params.page ?? 1);
   const limit = Math.min(50, Math.max(1, params.limit ?? 10));
 
   const filtered = store.transactions.filter((tx) => {
+    if (params.asset && !matchesVaultTxAsset(tx, params.asset)) return false;
     if (filter === "earn") return tx.type === "deposit" || tx.type === "withdraw";
     if (filter === "borrow") return tx.type === "borrow" || tx.type === "repay";
     if (filter === "rewards") return tx.type === "claim";

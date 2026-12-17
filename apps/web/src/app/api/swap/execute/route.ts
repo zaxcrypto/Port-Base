@@ -24,9 +24,11 @@ import { envelopeUnitPriceUsd, PriceUnavailableError } from "@/lib/spend-pricing
 import { stepUpRp } from "@/lib/step-up";
 import { assertSwapVenueAllowed } from "@/lib/swap-allowlist";
 import { emitWalletBalanceEvent } from "@/lib/wallet-events";
+import { invalidateBaseBalanceCache } from "@/lib/base-balances";
 import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
-import { BASE_USDC_ADDRESS, swapAssetMeta } from "@/lib/swap";
+import { BASE_USDC_ADDRESS } from "@/lib/swap";
+import { swapAssetMeta } from "@/lib/swap-asset-server";
 import { verifySwapQuoteToken } from "@/lib/swap-quote-token";
 import { swapErrorCleanup, swapGateDecision } from "@/lib/swap-gate";
 import { mockMode } from "@/lib/api/mocks";
@@ -886,6 +888,10 @@ export async function POST(request: Request) {
         return releaseSpend(swapExecutionFailureResponse(error));
       }
     }
+
+    // The swap just settled: drop this wallet's cached balanceOf reads so the very next
+    // back-to-back swap sees the fresh on-chain balance instead of a 15s-stale snapshot.
+    if (fundsMoved) invalidateBaseBalanceCache(smartAccountAddress);
 
     const database = db();
     if (database) {

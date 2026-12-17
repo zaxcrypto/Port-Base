@@ -10,6 +10,7 @@ import { WizardFooter } from "@/components/wizard-footer";
 import { motion } from "motion/react";
 import { X } from "lucide-react";
 import { useVaults } from "../vault-context";
+import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { formatStockAmount } from "@/lib/tokenized-stocks";
 import { useOnAnotherSite } from "@/lib/on-another-site";
 import { useInPlainView } from "@/lib/use-in-plain-view";
@@ -106,6 +107,7 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
     try {
       const res = await repay(position.id, actualRepay, isFull, gasPreflight?.route);
       setRepaidTx({ amount: actualRepay, unlocked: unlockedShares, txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
+      notifyAssetActivityChanged();
       setStep("success");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Repay failed";

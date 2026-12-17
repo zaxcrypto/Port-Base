@@ -5,7 +5,7 @@ import type { Platform } from "@/lib/platforms";
 import type { ParsedPaymentQr } from "@/lib/qr-parser";
 import { useOnAnotherSite } from "@/lib/on-another-site";
 import { useSend } from "./use-send";
-import { SendWizard } from "./send-wizard";
+import { SendWizard, type EvmChainId } from "./send-wizard";
 import { cn } from "@/lib/utils";
 
 /** The send page & drawer: interactive step-by-step wizard */
@@ -17,6 +17,8 @@ export function SendForm({
   onStateChange,
   initialQrScan,
   initialRecipient,
+  initialAsset,
+  initialChain,
   focusedPay = false,
   reportReady = false,
 }: {
@@ -27,6 +29,8 @@ export function SendForm({
   onStateChange?: (state: { platform: Platform; handle: string; amount: string }) => void;
   initialQrScan?: ParsedPaymentQr | null;
   initialRecipient?: { platform: Platform; handle: string } | null;
+  initialAsset?: string | null;
+  initialChain?: EvmChainId | "solana" | null;
   focusedPay?: boolean;
   reportReady?: boolean;
 }) {
@@ -61,6 +65,8 @@ export function SendForm({
         onDone={onDone}
         initialQrScan={initialQrScan}
         initialRecipient={initialRecipient}
+        initialAsset={initialAsset}
+        initialChain={initialChain}
         focusedPay={focusedPay}
         reportReady={reportReady}
       />
