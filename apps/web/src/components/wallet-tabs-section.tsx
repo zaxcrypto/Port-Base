@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import { ActivityList } from "@/components/activity";
-import { TokenChainList } from "@/components/token-chain-list";
+import { TokenChainList, type TokenRowSwipeHandler } from "@/components/token-chain-list";
+import type { AssetDetailTarget } from "@/components/asset-detail-sheet";
 import { DefiPositionList } from "@/components/defi-position-list";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { resolveChainBalanceDisplay } from "@/lib/wallet-display-state";
 import { GlassTabs } from "@/components/glass-tabs";
+import { ManageAssetsDrawer } from "@/components/manage-assets-drawer";
 
 export type WalletTab = "tokens" | "defi" | "activity";
 
@@ -19,19 +21,37 @@ const WALLET_TABS: { id: WalletTab; label: string }[] = [
 ];
 
 /** Tokens, DeFi & Activity tabs above the wallet list. */
-export function WalletTabsHeader({ activeTab, onChange }: { activeTab: WalletTab; onChange?: (tab: WalletTab) => void }) {
+export function WalletTabsHeader({
+  activeTab,
+  onChange,
+}: {
+  activeTab: WalletTab;
+  onChange?: (tab: WalletTab) => void;
+}) {
   return (
-    <GlassTabs
-      tabs={WALLET_TABS.map((tab) => ({ key: tab.id, label: tab.label }))}
-      active={activeTab}
-      onChange={onChange}
-      className="mb-3"
-      ariaLabel="Wallet sections"
-    />
+    <div className="mb-1 xl:mb-3">
+      <GlassTabs
+        tabs={WALLET_TABS.map((tab) => ({ key: tab.id, label: tab.label }))}
+        active={activeTab}
+        onChange={onChange}
+        ariaLabel="Wallet sections"
+        fluid
+      />
+    </div>
   );
 }
 
-export function WalletTabsSection({ walletBalance }: { walletBalance?: number }) {
+export function WalletTabsSection({
+  walletBalance,
+  onSwipeSend,
+  onSwipeReceive,
+  onRowTap,
+}: {
+  walletBalance?: number;
+  onSwipeSend?: TokenRowSwipeHandler;
+  onSwipeReceive?: TokenRowSwipeHandler;
+  onRowTap?: (target: AssetDetailTarget) => void;
+}) {
   const { remote, multiChainBalances, isMultiChainLoading, persistedSnapshot } = useLiveWallet();
   const [networkMode] = useNetworkMode();
   const primaryChain = primaryChainIdForMode(networkMode);
@@ -53,11 +73,14 @@ export function WalletTabsSection({ walletBalance }: { walletBalance?: number })
       : (persistedSnapshot?.multichain ?? multiChainBalances);
   const liveWallet = remote.status === "ready" ? remote.data.wallet : null;
   const [activeTab, setActiveTab] = useState<WalletTab>("tokens");
+  const [manageOpen, setManageOpen] = useState(false);
 
   return (
     <div className="flex flex-col">
       {/* Top Header: Tokens, DeFi & Activity Tabs */}
       <WalletTabsHeader activeTab={activeTab} onChange={setActiveTab} />
+
+      <ManageAssetsDrawer isOpen={manageOpen} onClose={() => setManageOpen(false)} networkMode={networkMode} />
 
       {/* Tab Content */}
       <div>
@@ -71,6 +94,10 @@ export function WalletTabsSection({ walletBalance }: { walletBalance?: number })
             networkMode={networkMode}
             ethBalance={liveWallet?.ethBalance !== undefined ? Number(liveWallet.ethBalance) : undefined}
             ethPrice={liveWallet?.ethPrice}
+            onSwipeSend={onSwipeSend}
+            onSwipeReceive={onSwipeReceive}
+            onRowTap={onRowTap}
+            onManageAssets={() => setManageOpen(true)}
           />
         ) : activeTab === "defi" ? (
           <DefiPositionList selectedWalletFilter="All Wallets" />

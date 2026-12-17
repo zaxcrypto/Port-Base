@@ -3,16 +3,17 @@
 import {
   ArrowUpRight,
   Check,
-  ChevronDown,
   Copy,
   EyeOff,
   Lock,
   RotateCw,
+  X,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BlockedUserBadge } from "@/components/blocked-user-badge";
+import { DrawerPortal } from "@/components/drawer-shell";
 import { toast } from "@/components/dynamic-island-toast";
 import { PlatformAvatar } from "@/components/platform-avatar";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { afterFee } from "@/lib/amount";
 import { paymentResponse, paymentsResponse, type Payment } from "@/lib/api/contract";
 import { apiRequest } from "@/lib/api/client";
+import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { errorMessage } from "@/lib/api/messages";
 import { useApi } from "@/lib/api/use-api";
 import { chainInfo, explorerName, txUrl } from "@/lib/explorer";
@@ -28,6 +30,7 @@ import { useNetworkMode } from "@/lib/network-mode-client";
 import { CompactPagination } from "@/components/ui/compact-pagination";
 import { comesBack, describePayment, refundReady } from "@/lib/payment-labels";
 import { atHandle, handleLabel } from "@/lib/platforms";
+import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 10;
@@ -112,20 +115,19 @@ function DetailLinkHashRow({
   );
 }
 
-/** One payment: collapsed into a single clean line (Direction + Who & Amount), expanding down to show full transaction details. */
+/** One payment: a clean stacked card that opens the canonical Transaction details sheet. */
 function PaymentRow({
   payment,
-  expanded,
-  onToggle,
+  index,
   onChanged,
 }: {
   payment: Payment;
-  expanded: boolean;
-  onToggle: () => void;
+  index: number;
   onChanged: () => void;
 }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [refunding, setRefunding] = useState(false);
+  const [open, setOpen] = useState(false);
   const [networkMode] = useNetworkMode();
   const primaryChain = primaryChainIdForMode(networkMode);
   const label = describePayment(payment);
@@ -207,6 +209,7 @@ function PaymentRow({
     try {
       await apiRequest(`/api/payments/${payment.id}/refund`, paymentResponse, { method: "POST" });
       toast.success("Refund on its way back to you");
+      notifyAssetActivityChanged();
       onChanged();
     } catch (error) {
       toast.error(errorMessage(error, "Couldn't start the refund. Try again."));
@@ -216,20 +219,13 @@ function PaymentRow({
   };
 
   return (
-    <li
-      className={cn(
-        "rounded-[20px] transition-all duration-200 overflow-hidden border",
-        expanded
-          ? "bg-slate-50/80 dark:bg-secondary/60 border-border/90 shadow-xs"
-          : "bg-muted/30 hover:bg-muted/50 border-border/60 hover:border-border/80",
-      )}
-    >
-      {/* Clean 2-line collapsed row (mirrors Notifications): handle stays readable at a glance */}
+    <>
+    <li className={cn(STACKED_CARD_CLASS, index > 0 && STACKED_CARD_OVERLAP)}>
+      {/* Clean 2-line collapsed row: the whole card opens the Transaction details sheet. */}
       <button
         type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer select-none"
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center justify-between gap-2.5 px-[18px] py-4 sm:px-5 sm:py-[18px] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer select-none"
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           {avatar}
@@ -263,27 +259,63 @@ function PaymentRow({
             {usdc.format(Number(amount))}{" "}
             <span className="text-[11.5px] font-semibold text-muted-foreground">{payment.token ?? "USDC"}</span>
           </span>
-          <ChevronDown
-            className={cn(
-              "size-4 text-muted-foreground/60 transition-transform duration-200 shrink-0",
-              expanded && "rotate-180 text-foreground",
-            )}
-            aria-hidden="true"
-          />
         </div>
       </button>
+    </li>
 
-      {/* Smooth downside expand accordion */}
-      <AnimatePresence initial={false}>
-        {expanded ? (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
-            className="overflow-hidden"
+    <DrawerPortal isOpen={open} onClose={() => setOpen(false)}>
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Transaction details"
+        initial={{ y: "100%" }}
+        animate={{ y: 0 }}
+        exit={{ y: "100%" }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[90dvh] transform-gpu"
+      >
+        <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 shrink-0" />
+
+        <div className="relative flex items-center justify-between px-5 sm:px-6 pt-3.5 pb-3 border-b border-border/40 shrink-0">
+          <span className="size-8 shrink-0" aria-hidden="true" />
+          <h2 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-foreground text-center px-2">
+            Transaction details
+          </h2>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="size-8 rounded-full bg-muted/60 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+            aria-label="Close"
           >
-            <div className="border-t fazer-hairline px-4 pt-3 pb-3.5 space-y-2.5 text-[12.5px] sm:text-[13px] bg-slate-50/50 dark:bg-white/[0.02]">
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-5 sm:px-6 pt-5 pb-6 space-y-5">
+          {/* Hero: who moved, the signed amount, and the current status. */}
+          <div className="flex flex-col items-center text-center">
+            {avatar}
+            <span className="mt-2.5 text-[15px] font-bold tracking-tight text-foreground">{whoDetail}</span>
+            <span
+              className={cn(
+                "mt-1 text-[26px] font-bold tracking-tight fazer-num",
+                label.tone === "failed"
+                  ? "text-muted-foreground line-through"
+                  : label.tone === "muted"
+                    ? "text-muted-foreground"
+                    : isSent
+                      ? "text-foreground"
+                      : "text-success",
+              )}
+            >
+              {label.sign}
+              {usdc.format(Number(amount))}{" "}
+              <span className="text-[15px] font-semibold text-muted-foreground">{payment.token ?? "USDC"}</span>
+            </span>
+            <span className="mt-1.5 text-[12.5px] font-medium text-muted-foreground">{label.status}</span>
+          </div>
+
+          <div className="rounded-[22px] bg-muted/40 dark:bg-muted/20 border border-border/60 px-4 py-3 space-y-2.5 text-[12.5px] sm:text-[13px]">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Status</span>
                 <span className="font-semibold text-foreground flex items-center gap-1">
@@ -300,6 +332,23 @@ function PaymentRow({
                   )}
                 </span>
               </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Amount</span>
+                <span className="font-semibold text-foreground fazer-num">
+                  {label.sign}
+                  {usdc.format(Number(payment.amount))} {payment.token ?? "USDC"}
+                </span>
+              </div>
+
+              {Number(payment.fee) > 0 ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Fee</span>
+                  <span className="font-medium text-foreground fazer-num">
+                    {usdc.format(Number(payment.fee))} {payment.token ?? "USDC"}
+                  </span>
+                </div>
+              ) : null}
 
               {whoCopy ? (
                 <div className="flex items-center justify-between gap-3">
@@ -441,8 +490,8 @@ function PaymentRow({
               {/* Bottom notice & quick claim link copy when funds haven't been claimed yet; once the
                   claim window closes, a reclaim action the sender can fire right away instead. */}
               {back && (returnTimeText || refundable) ? (
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-muted/80 dark:bg-white/10 px-3.5 py-2.5 text-[12px] font-medium text-foreground dark:text-white">
-                  <span>{refundable ? "Claim window ended · Funds come back to you" : `User not claimed yet · Funds return in ${returnTimeText}`}</span>
+                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl bg-muted/80 dark:bg-white/10 px-3.5 py-2.5 text-[12px] font-medium text-foreground dark:text-white">
+                  <MarqueeText text={refundable ? "Claim window ended · Funds come back to you" : `User not claimed yet · Funds return in ${returnTimeText}`} />
                   {refundable ? (
                     <button
                       type="button"
@@ -480,11 +529,11 @@ function PaymentRow({
                   ) : null}
                 </div>
               ) : null}
-            </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </li>
+          </div>
+        </div>
+      </motion.div>
+    </DrawerPortal>
+    </>
   );
 }
 
@@ -507,6 +556,40 @@ function Empty() {
  * Sent and received payments from `GET /api/payments`, newest first. With `limit`, shows the latest few
  * and links to the full list, in a new tab with `newTab` (from the extension's side panel).
  */
+/**
+ * iOS-style marquee for a single-line label that can overflow its row: when the text fits it
+ * renders still; when it clips, it glides out and back like a long music-player title, so the
+ * action on the right never gets pushed onto a second line.
+ */
+function MarqueeText({ text, className }: { text: string; className?: string }) {
+  const outerRef = useRef<HTMLSpanElement>(null);
+  const innerRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+    const update = () => {
+      const shift = inner.scrollWidth - outer.clientWidth;
+      if (shift > 1) {
+        inner.style.setProperty("--marquee-shift", `${-shift}px`);
+        inner.classList.add("fazer-marquee");
+      } else {
+        inner.classList.remove("fazer-marquee");
+        inner.style.removeProperty("--marquee-shift");
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(outer);
+    return () => observer.disconnect();
+  }, [text]);
+  return (
+    <span ref={outerRef} className={cn("block min-w-0 flex-1 overflow-hidden whitespace-nowrap", className)}>
+      <span ref={innerRef} className="inline-block whitespace-nowrap">{text}</span>
+    </span>
+  );
+}
+
 export function ActivityList({ limit, newTab = false, inDrawer = false }: { limit?: number; newTab?: boolean; inDrawer?: boolean }) {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = limit ?? PAGE_SIZE;
@@ -543,7 +626,6 @@ function PaymentPage({
   goToPage: (next: number) => void;
 }) {
   const { remote, reload } = useApi(path, paymentsResponse);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const skeletonRows = (
     <ul aria-busy="true" className={cn("space-y-2", !inDrawer && "mt-2")}>
@@ -592,13 +674,12 @@ function PaymentPage({
           {total} transaction{total === 1 ? "" : "s"}
         </p>
       ) : null}
-      <ul className={cn("space-y-2", !inDrawer && "mt-2")}>
-        {shown.map((payment) => (
+      <ul className={cn("flex flex-col", !inDrawer && "mt-2")}>
+        {shown.map((payment, index) => (
           <PaymentRow
             key={payment.id}
             payment={payment}
-            expanded={expandedId === payment.id}
-            onToggle={() => setExpandedId((prev) => (prev === payment.id ? null : payment.id))}
+            index={index}
             onChanged={reload}
           />
         ))}

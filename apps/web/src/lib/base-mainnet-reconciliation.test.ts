@@ -20,8 +20,10 @@ describe("base mainnet send", () => {
   it("quotes ETH and live B20 stocks on mainnet only, from the Base portfolio", () => {
     expect(quote).toContain('networkMode !== "mainnet"');
     expect(quote).toContain("readBaseEthBalance");
-    expect(quote).toContain("readBaseTokenizedStockBalances");
-    expect(quote).toContain("has no live Base contract yet");
+    expect(quote).toContain("readBaseCatalogStockBalances");
+    // Catalog entries always carry their live contract; anything unresolvable (unknown
+    // symbol, the contractless COINc placeholder) is a clean validation error, never a quote.
+    expect(quote).toContain('apiError(400, "BAD_REQUEST", "Unsupported asset")');
     // Social quotes and the home wallet follow the mode's primary chain, never a hardcoded Arc.
     expect(quote).toContain("primaryChainIdForMode(networkMode)");
   });
@@ -33,8 +35,12 @@ describe("base mainnet send", () => {
     expect(assetSend).toContain("sendCdpSponsoredCalls");
     expect(assetSend).toContain("tokenSymbol: symbol");
     expect(assetSend).toContain("tokenDecimals: decimals");
-    // Live stocks move only between Fazer users; external Base addresses take USDC or ETH.
-    expect(assetSend).toContain("Tokenized stocks can only be sent to Fazer users");
+    // Phase 2 locked routing: every live positive-supply B20 stock is catalog-resolved and
+    // moves directly to raw 0x addresses exactly as to Fazer users, with issuer transfer
+    // pauses enforced on the rail itself.
+    expect(assetSend).toContain("catalogSeedShape(symbol)");
+    expect(assetSend).toContain('apiError(409, "TRANSFER_PAUSED"');
+    expect(assetSend).not.toContain("Tokenized stocks can only be sent to Fazer users");
     expect(read("app", "api", "send", "fazer", "route.ts")).toContain("executeBaseAssetSend");
     expect(read("app", "api", "send", "crypto", "route.ts")).toContain("executeBaseAssetSend");
   });

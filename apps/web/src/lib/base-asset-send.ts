@@ -20,7 +20,7 @@ import { parseAssetUnits } from "@/lib/parse-asset-units";
 import { canExposeWalletAddress, getOwnProfile, getPublicProfileByUsername, resolveUserChainWallet } from "@/lib/profiles";
 import { stepUpRp } from "@/lib/step-up";
 import { envelopeUnitPriceUsd, PriceUnavailableError } from "@/lib/spend-pricing";
-import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
+import { catalogSeedShape, liveTransferPausedEntry } from "@/lib/tokenized-stock-catalog-server";
 import { notifyUserEmail, renderIncomingDepositEmail, renderPaymentSentEmail } from "@/lib/transactional-emails";
 import { emitWalletBalanceEvent } from "@/lib/wallet-events";
 
@@ -77,17 +77,23 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
   }
   const symbol = params.tokenSymbol.toUpperCase();
   const isEth = symbol === "ETH";
-  const seed = isEth ? null : tokenizedStockSeed(symbol);
-  if (!isEth && !seed) return apiError(400, "BAD_REQUEST", "Unsupported asset");
-  if (seed && !seed.contractAddress) return apiError(400, "BAD_REQUEST", `${seed.symbol} has no live Base contract yet`);
-  if (!isEth && params.target.kind === "crypto") {
-    return apiError(400, "BAD_REQUEST", "Tokenized stocks can only be sent to Fazer users");
+  // Catalog-driven resolution: every live positive-supply B20 stock is directly sendable, to a
+  // raw 0x address exactly as to a Fazer user - the locked direct-routing policy. Seed-era
+  // restrictions (seed-only lists, stocks-blocked-from-crypto-targets) are gone.
+  const shape = isEth ? null : catalogSeedShape(symbol);
+  if (!isEth && !shape) return apiError(400, "BAD_REQUEST", "Unsupported asset");
+  if (shape) {
+    // Issuer pause enforcement on the direct rail: a paused asset never moves.
+    const pausedEntry = await liveTransferPausedEntry(shape.apiSymbol).catch(() => null);
+    if (pausedEntry) {
+      return apiError(409, "TRANSFER_PAUSED", `${pausedEntry.name} transfers are currently paused by the issuer. Try again later.`);
+    }
   }
   if (!isCdpConfigured()) {
     return apiError(503, "SERVICE_UNAVAILABLE", `Live ${symbol} sends are not configured on this deployment yet.`);
   }
 
-  const decimals = isEth ? 18 : seed!.decimals;
+  const decimals = isEth ? 18 : shape!.decimals;
   let amountUnits: bigint;
   try {
     // parseUnits silently rounds excess decimals; parseAssetUnits refuses them outright.
@@ -173,7 +179,7 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
     const client = getBaseMainnetClient();
     const balance = await (isEth
       ? client.getBalance({ address: senderAddress })
-      : client.readContract({ address: seed!.contractAddress as Address, abi: erc20Abi, functionName: "balanceOf", args: [senderAddress] })
+      : client.readContract({ address: shape!.contractAddress as Address, abi: erc20Abi, functionName: "balanceOf", args: [senderAddress] })
     ).catch(() => null);
     if (balance !== null) {
       const split = splitSendAmount(amountUnits, balance, params.networkMode, "base");
@@ -184,12 +190,12 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
   }
   const calls: Array<{ to: Address; data?: Hex; value?: bigint }> = isEth
     ? [{ to: destAddress, value: recipientUnits }]
-    : [{ to: seed!.contractAddress as Address, data: encodeErc20Transfer(destAddress, recipientUnits) }];
+    : [{ to: shape!.contractAddress as Address, data: encodeErc20Transfer(destAddress, recipientUnits) }];
   if (platformFeeUnits > 0n && feeTreasury) {
     calls.push(
       isEth
         ? { to: feeTreasury, value: platformFeeUnits }
-        : { to: seed!.contractAddress as Address, data: encodeErc20Transfer(feeTreasury, platformFeeUnits) },
+        : { to: shape!.contractAddress as Address, data: encodeErc20Transfer(feeTreasury, platformFeeUnits) },
     );
   }
   if (
@@ -201,7 +207,7 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
   ) {
     // The pre-flight decides which token the gas deduction is collected in: the spent token
     // itself, or USDC when the user is sending 100% of the spent token.
-    const feeTokenAddr = preflight.gasFeeTokenSymbol === "USDC" ? BASE_MAINNET_USDC_ADDRESS : seed!.contractAddress;
+    const feeTokenAddr = preflight.gasFeeTokenSymbol === "USDC" ? BASE_MAINNET_USDC_ADDRESS : shape!.contractAddress;
     calls.push({
       to: feeTokenAddr as Address,
       data: encodeErc20Transfer(preflight.treasuryAddress, BigInt(preflight.gasFeeTokenUnits)),

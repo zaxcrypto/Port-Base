@@ -27,7 +27,7 @@ function isAllowedExtensionOrigin(origin: string | null): boolean {
 }
 
 /** API routes a signed-in user may call before finishing /setup (wallet, password, passkey). */
-const SETUP_ALLOWED = ["/api/me", "/api/auth/", "/api/wallet", "/api/password", "/api/passkey/", "/api/approvals", "/api/profile"];
+const SETUP_ALLOWED = ["/api/me", "/api/auth/", "/api/wallet", "/api/password", "/api/pin", "/api/passkey/", "/api/approvals", "/api/profile"];
 
 /** Every API route refuses requests that another site starts (fetch-metadata.ts), before any route runs. */
 export function proxy(request: NextRequest) {

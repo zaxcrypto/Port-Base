@@ -96,7 +96,7 @@ export function PanelCompactHome({
   // portfolio and the gas ETH position on top of stablecoin rows. The hook hydrates from the
   // persisted per-user snapshot synchronously and shares the TokenChainList fetch through the
   // dedupe cache, so this never flashes low and never costs an extra request.
-  const { totalUsdValue: tokenizedStockTotal } = useTokenizedStocks(networkMode === "mainnet");
+  const { totalUsdValue: tokenizedStockTotal } = useTokenizedStocks(networkMode === "mainnet", true);
   const ethUsdValue = networkMode === "mainnet" ? (wallet?.ethUsdValue ?? 0) : 0;
   const totalPortfolio = portfolioHeroTotal({
     stablecoinTotal: arcBalance + otherChains,

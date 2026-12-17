@@ -6,7 +6,29 @@ import { randomBytes } from "node:crypto";
  * so repeated mock calls stay consistent within a dev server process.
  */
 const mockUsdcBalance: { value: number } = ((globalThis as { __fazerMockLedgerUsdc?: { value: number } }).__fazerMockLedgerUsdc ??= { value: 25 });
-const mockStockBalances: Record<string, number> = ((globalThis as { __fazerMockLedgerStocks?: Record<string, number> }).__fazerMockLedgerStocks ??= { NVDA: 0.5, AAPL: 0.25 });
+// Seeded with the same fractional blue-chip spread /api/tokenized-stocks advertises, keyed by
+// bare ticker; lookups normalize canonical symbols ("NVDAc") down to the bare key so swap and
+// vault debits/credits and the portfolio read all share ONE mutable map.
+const mockStockBalances: Record<string, number> = ((globalThis as { __fazerMockLedgerStocks?: Record<string, number> }).__fazerMockLedgerStocks ??= {
+  NVDA: 0.5, AAPL: 0.25, META: 0.18, TSLA: 0.32, AMZN: 0.21, GOOGL: 0.45,
+  MSFT: 0.12, NFLX: 0.35, ORCL: 0.4, PLTR: 1.2, AMD: 0.6, NOW: 0.08, MSTR: 0.9, ANT: 0.15,
+  CRCL: 1.4, MCD: 0.22, SPCX: 0.75, SNDK: 0.1,
+});
+
+/** Resolves a canonical ("METAc") or bare ("META") ticker to the seeded ledger key. */
+function mockStockKey(symbol: string): string {
+  if (symbol in mockStockBalances) return symbol;
+  const bare = symbol.replace(/c$/i, "");
+  if (bare in mockStockBalances) return bare;
+  const canonical = `${symbol}c`;
+  if (canonical in mockStockBalances) return canonical;
+  return bare;
+}
+
+/** Balance read for one symbol under the same canonical-or-bare normalization. */
+export function mockTokenizedStockBalance(symbol: string): number {
+  return mockStockBalances[mockStockKey(symbol)] ?? 0;
+}
 
 export function mockBalanceUnits(): bigint {
   return BigInt(Math.round(mockUsdcBalance.value * 1_000_000));
@@ -32,16 +54,18 @@ export function creditMockBalance(amount: string): void {
 
 export function debitMockTokenizedStock(symbol: string, amount: string): boolean {
   const numeric = Number(amount);
-  const available = mockStockBalances[symbol] ?? 0;
+  const key = mockStockKey(symbol);
+  const available = mockStockBalances[key] ?? 0;
   if (!Number.isFinite(numeric) || numeric <= 0 || numeric > available + 1e-9) return false;
-  mockStockBalances[symbol] = Number((available - numeric).toFixed(6));
+  mockStockBalances[key] = Number((available - numeric).toFixed(6));
   return true;
 }
 
 export function creditMockTokenizedStock(symbol: string, amount: string): boolean {
   const numeric = Number(amount);
   if (!Number.isFinite(numeric) || numeric <= 0) return false;
-  mockStockBalances[symbol] = Number(((mockStockBalances[symbol] ?? 0) + numeric).toFixed(6));
+  const key = mockStockKey(symbol);
+  mockStockBalances[key] = Number(((mockStockBalances[key] ?? 0) + numeric).toFixed(6));
   return true;
 }
 

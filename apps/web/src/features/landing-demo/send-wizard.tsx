@@ -126,7 +126,6 @@ export function DemoSendWizard({
         <AnimatePresence mode="wait" initial={step === "status"}>
           {step === "mode" && (
             <motion.div key="step-mode" {...STEP_MOTION} initial={{ opacity: 0, x: -8 }} className="space-y-3 pt-1 flex flex-col flex-1 min-h-0">
-              <p className="text-center text-[13px] font-medium text-muted-foreground pb-0.5 xl:hidden">Select recipient</p>
               <SendModeGrid>
                 <SendModeOption label="Fazer User">
                   <FazerUserModeLogo />

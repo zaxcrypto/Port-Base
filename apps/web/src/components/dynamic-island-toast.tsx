@@ -378,7 +378,7 @@ function DynamicIslandContainer({
                 duration: 0.2,
               },
             }}
-            className="pointer-events-auto relative flex items-center gap-3 pl-3 pr-4 py-2.5 rounded-full select-none cursor-default max-w-[92vw] sm:max-w-[460px] backdrop-blur-2xl backdrop-saturate-[180%] bg-white/[0.86] dark:bg-[#121217]/75 border border-white/75 dark:border-white/[0.14] shadow-[0_10px_30px_-6px_rgba(15,23,42,0.16),0_0_0_1px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_24px_50px_-12px_rgba(0,0,0,0.7),0_8px_20px_-4px_rgba(0,0,0,0.5),inset_0_1px_1px_0_rgba(255,255,255,0.22),inset_0_-1px_1px_0_rgba(0,0,0,0.3)] transition-colors duration-200"
+            className="pointer-events-auto relative flex items-center gap-3 pl-3 pr-4 py-2.5 rounded-full select-none cursor-default max-w-[92vw] sm:max-w-[460px] backdrop-blur-2xl backdrop-saturate-[180%] bg-white/[0.86] dark:bg-[#121217]/75 border border-white/75 dark:border-white/[0.14] transition-colors duration-200"
           >
             {/* Apple Vibrant Leading Badge */}
             <motion.div

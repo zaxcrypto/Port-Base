@@ -3,12 +3,10 @@
 import { Check, ChevronLeft, ChevronRight, Copy, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { DrawerPortal } from "@/components/drawer-shell";
-import { QrCode } from "@/components/qr-code";
+import { DottedQrCode } from "@/components/qr-code";
 import { ReceiveQrEmblem } from "@/components/receive-qr-emblem";
-import { UsdcCoin } from "@/components/usdc";
-import { FazerMark } from "@/components/wordmark";
 import { CCTP_CHAIN_LIST } from "@/lib/cctp-chains";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { useLiveWallet } from "@/lib/use-live-wallet";
@@ -19,18 +17,113 @@ const SUPPORTED_EVM_CHAINS = CCTP_CHAIN_LIST.filter((c) => !c.isSolana);
 
 const emptySubscribe = () => () => {};
 
+
+function shortWalletAddress(value: string) {
+  return value.length > 12 ? `${value.slice(0, 4)}...${value.slice(-4)}` : value;
+}
+
+function ReceiveQrPanel({
+  address,
+  copied,
+  onCopy,
+  icons,
+  caption,
+  toggle,
+  emblemIcon,
+  emblemAlt,
+}: {
+  address: string | null;
+  copied: boolean;
+  onCopy: () => void;
+  icons: ReactNode;
+  caption?: string;
+  toggle?: ReactNode;
+  emblemIcon?: string | null;
+  emblemAlt?: string;
+}) {
+  return (
+    <div className="flex flex-col items-center text-center pt-0.5">
+      {toggle}
+      <div className="mt-3 w-full max-w-[340px] rounded-[32px] bg-white dark:bg-[#12151c] border border-slate-200/80 dark:border-white/10 shadow-sm px-5 pt-5 pb-4 flex flex-col items-center">
+        {address ? (
+          <div className="relative w-full aspect-square text-[#0f1419] dark:text-white/95">
+            <DottedQrCode value={address} label="Wallet QR code" className="size-full" active={copied} />
+            <ReceiveQrEmblem fixedIcon={emblemIcon} fixedAlt={emblemAlt} />
+          </div>
+        ) : (
+          <div className="w-full aspect-square rounded-2xl bg-slate-100 dark:bg-white/5 animate-pulse" />
+        )}
+        <button
+          type="button"
+          onClick={onCopy}
+          disabled={!address}
+          aria-label="Copy wallet address"
+          title="Copy address"
+          className="mt-3 fazer-mono text-[10px] sm:text-[11px] font-medium text-neutral-500 dark:text-white/55 tracking-tighter whitespace-nowrap hover:text-neutral-800 dark:hover:text-white/85 active:scale-[0.98] transition-all cursor-pointer"
+        >
+          {address ? (
+            <span
+              className="relative inline-flex items-center overflow-hidden transition-[width] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+              style={{
+                width: copied
+                  ? `${address.length + 0.5}ch`
+                  : `${shortWalletAddress(address).length + 0.5}ch`,
+              }}
+            >
+              <span
+                aria-hidden={copied}
+                className={`whitespace-nowrap transition-opacity duration-300 ${copied ? "opacity-0" : "opacity-100"}`}
+              >
+                {shortWalletAddress(address)}
+              </span>
+              <span
+                aria-hidden={!copied}
+                className={`absolute inset-x-0 top-0 whitespace-nowrap transition-opacity duration-300 ${copied ? "opacity-100" : "opacity-0"}`}
+              >
+                {address}
+              </span>
+            </span>
+          ) : (
+            "Provisioning address..."
+          )}
+        </button>
+      </div>
+
+      <div className="mt-4 flex items-center justify-center gap-1.5">{icons}</div>
+      {caption ? (
+        <p className="mt-2 whitespace-nowrap text-[11.5px] leading-snug text-muted-foreground">{caption}</p>
+      ) : null}
+
+      <button
+        type="button"
+        disabled={!address}
+        onClick={onCopy}
+        className="mt-4 w-full max-w-[340px] h-12 rounded-full bg-theme-btn text-white font-semibold text-[15px] tracking-[-0.01em] shadow-sm hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer select-none disabled:opacity-50"
+      >
+        {copied ? <Check className="size-4.5 text-white stroke-[2.5]" /> : <Copy className="size-4.5 stroke-[2]" />}
+        <span>{copied ? "Copied" : "Copy Address"}</span>
+      </button>
+    </div>
+  );
+}
+
 export function ReceiveDrawer({
   isOpen,
   onClose,
   address,
   solanaAddress: propSolanaAddress,
   zIndex = "z-50",
+  emblemIcon = null,
+  emblemAlt,
 }: {
   isOpen: boolean;
   onClose: () => void;
   address?: string | null;
   solanaAddress?: string | null;
   zIndex?: string;
+  /** Swipe-to-receive pins the swiped asset's artwork in the QR centre. */
+  emblemIcon?: string | null;
+  emblemAlt?: string;
 }) {
   const { remote: liveRemote, reload } = useLiveWallet({
     enabled: isOpen,
@@ -75,7 +168,7 @@ export function ReceiveDrawer({
 
   useEffect(() => {
     if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
+    const timer = setTimeout(() => setCopied(false), 3000);
     return () => clearTimeout(timer);
   }, [copied]);
 
@@ -132,44 +225,24 @@ export function ReceiveDrawer({
           </div>
 
           <div className="flex-1 min-h-0 px-5 sm:px-6 pb-6 pt-1 overflow-y-auto overscroll-contain thin-scrollbar">
-            <div className="flex flex-col items-center text-center pt-0.5">
-              <div className="mt-2 inline-flex items-center justify-center gap-2 rounded-full bg-muted/70 border border-border/70 px-4 py-1.5 text-[14px] font-semibold text-foreground">
-                <Image src="/brand/base.svg" alt="Base" width={22} height={22} className="size-5.5 rounded-full object-contain shrink-0" />
-                <span>Base</span>
-              </div>
-
-              <p className="mt-2 max-w-[300px] text-center text-xs text-muted-foreground">
-                Send only USDC, ETH, or supported tokenized stocks on Base.
-              </p>
-
-              <div className="relative mt-4 p-3.5 sm:p-4 rounded-[26px] bg-white shadow-sm border border-slate-200/80 dark:border-white/10">
-                {evmAddress ? (
-                  <div className="relative size-[176px] sm:size-[204px] flex items-center justify-center">
-                    <QrCode value={evmAddress} label="Base wallet QR code" className="size-full rounded-xl" />
-                    <ReceiveQrEmblem />
-                  </div>
-                ) : (
-                  <div className="size-[176px] sm:size-[204px] bg-slate-100 dark:bg-slate-800 rounded-xl animate-pulse" />
-                )}
-              </div>
-
-              <div className="mt-4 w-full rounded-2xl bg-muted/50 px-2.5 sm:px-3.5 py-3 border border-border/60 flex flex-col items-center text-center">
-                <span className="text-[11px] font-medium text-muted-foreground block mb-0.5">Wallet Address</span>
-                <span className="fazer-mono text-[10.5px] sm:text-[12.5px] text-foreground font-medium whitespace-nowrap select-all tracking-tighter sm:tracking-tight block" title={evmAddress ?? undefined}>
-                  {evmAddress || "Provisioning address..."}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                disabled={!evmAddress}
-                onClick={handleCopy}
-                className="mt-4 px-8 h-10 min-w-[160px] rounded-full bg-theme-btn text-white font-semibold text-[14px] shadow-sm hover:opacity-90 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer select-none disabled:opacity-50"
-              >
-                {copied ? <Check className="size-4 text-white stroke-[2.5]" /> : <Copy className="size-4 stroke-[2]" />}
-                <span>{copied ? "Copied" : "Copy Address"}</span>
-              </button>
-            </div>
+            <ReceiveQrPanel
+              emblemIcon={emblemIcon}
+              emblemAlt={emblemAlt}
+              address={evmAddress}
+              copied={copied}
+              onCopy={handleCopy}
+              icons={
+                <Image
+                  src="/brand/base.svg"
+                  alt="Base"
+                  title="Base"
+                  width={26}
+                  height={26}
+                  className="size-6.5 rounded-full object-contain"
+                />
+              }
+              caption="Send only USDC, ETH, or tokenized stocks on Base."
+            />
           </div>
         </motion.div>
       </DrawerPortal>
@@ -189,24 +262,6 @@ export function ReceiveDrawer({
         transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[92dvh] transform-gpu"
       >
-      <AnimatePresence>
-        {copied ? (
-          <div className="absolute inset-x-0 bottom-24 z-20 flex justify-center pointer-events-none px-4">
-          <motion.div
-            initial={{ y: 60, opacity: 0, scale: 0.95 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 60, opacity: 0, scale: 0.95 }}
-            transition={{ type: "spring", stiffness: 450, damping: 30 }}
-          >
-            <div className="flex items-center justify-center rounded-full bg-white/95 dark:bg-secondary/95 text-foreground dark:text-white backdrop-blur-2xl border border-black/10 dark:border-white/20 shadow-[0_16px_36px_rgba(0,0,0,0.12),0_4px_16px_rgba(0,0,0,0.06)] px-6 py-2.5 text-[14px] font-semibold">
-              <span>
-                {selectedNetwork === "solana" ? "Solana Address Copied" : "EVM Address Copied"}
-              </span>
-            </div>
-          </motion.div>
-          </div>
-        ) : null}
-      </AnimatePresence>
 
         <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 shrink-0" />
 
@@ -320,115 +375,78 @@ export function ReceiveDrawer({
                 transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
                 className="flex flex-col items-center text-center pt-0.5"
               >
-                <div className="flex items-center justify-center">
-                  <UsdcCoin size={36} />
-                </div>
-
-                <div
-                  className="mt-2 inline-flex items-center justify-center gap-2 rounded-full bg-muted/60 border border-border/60 px-3 py-1 text-xs font-medium text-muted-foreground"
-                  aria-label={selectedNetwork === "solana" ? "Solana network" : "EVM networks"}
-                >
-                  {selectedNetwork === "solana" ? (
-                    <>
+                <ReceiveQrPanel
+              emblemIcon={emblemIcon}
+              emblemAlt={emblemAlt}
+                  address={activeAddress}
+                  copied={copied}
+                  onCopy={handleCopy}
+                  icons={
+                    selectedNetwork === "solana" ? (
                       <Image
                         src="/brand/solana.svg"
                         alt="Solana Devnet"
                         title="Solana Devnet"
-                        width={16}
-                        height={16}
-                        className="size-4 rounded-full object-contain shrink-0"
+                        width={24}
+                        height={24}
+                        className="size-6 rounded-full object-contain"
                       />
-                      <span>Solana Devnet</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>EVM Networks</span>
-                      <div className="flex items-center gap-1 shrink-0">
+                    ) : (
+                      <>
                         {SUPPORTED_EVM_CHAINS.map((chain) => (
                           <Image
                             key={chain.id}
                             src={chain.icon}
                             alt={chain.shortName}
                             title={chain.shortName}
-                            width={16}
-                            height={16}
-                            className="size-4 rounded-full bg-background object-contain"
+                            width={24}
+                            height={24}
+                            className="size-6 rounded-full bg-background object-contain"
                           />
                         ))}
+                      </>
+                    )
+                  }
+                  caption={
+                    selectedNetwork === "solana"
+                      ? "This address supports assets on Solana Devnet."
+                      : "One address across all supported EVM test networks."
+                  }
+                  toggle={
+                    selectedNetwork === "evm" && hasSeparateEvmAddress ? (
+                      <div className="mt-1 inline-flex items-center gap-1 p-1 rounded-full bg-muted/70 border border-border/60">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEvmScope("arc");
+                            setCopied(false);
+                          }}
+                          className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                            evmScope === "arc"
+                              ? "bg-theme-btn text-white shadow-xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          Arc
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEvmScope("other");
+                            setCopied(false);
+                          }}
+                          className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                            evmScope === "other"
+                              ? "bg-theme-btn text-white shadow-xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          Base / Eth / Arb / OP
+                        </button>
                       </div>
-                    </>
-                  )}
-                </div>
-
-                {selectedNetwork === "evm" && hasSeparateEvmAddress ? (
-                  <div className="mt-2.5 inline-flex items-center gap-1 p-1 rounded-full bg-muted/70 border border-border/60">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEvmScope("arc");
-                        setCopied(false);
-                      }}
-                      className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                        evmScope === "arc"
-                          ? "bg-theme-btn text-white shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      Arc
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEvmScope("other");
-                        setCopied(false);
-                      }}
-                      className={`px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                        evmScope === "other"
-                          ? "bg-theme-btn text-white shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      Base / Eth / Arb / OP
-                    </button>
-                  </div>
-                ) : null}
-
-                <div className="relative mt-3 p-3.5 sm:p-4 rounded-[26px] bg-white shadow-sm border border-slate-200/80 dark:border-white/10">
-                  {activeAddress ? (
-                    <div className="relative size-[148px] sm:size-[176px] flex items-center justify-center">
-                      <QrCode value={activeAddress} label="Wallet QR Code" className="size-full rounded-xl" />
-                      <div className="absolute inset-0 m-auto size-9 sm:size-10 rounded-xl bg-theme-badge p-1.5 sm:p-2 flex items-center justify-center shadow-lg border-2 border-white">
-                        <FazerMark className="size-full text-white" />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="size-[148px] sm:size-[176px] bg-slate-100 dark:bg-slate-800 rounded-xl animate-pulse" />
-                  )}
-                </div>
-
-                <div className="mt-3 w-full rounded-2xl bg-muted/50 px-3.5 py-2.5 border border-border/60 text-left">
-                  <span className="text-[11px] font-medium text-muted-foreground block mb-0.5">
-                    Wallet Address
-                  </span>
-                  <span
-                    className="fazer-mono text-xs sm:text-[13px] text-foreground font-medium truncate block select-all tracking-tight"
-                    title={activeAddress ?? undefined}
-                  >
-                    {activeAddress || "Provisioning address..."}
-                  </span>
-                </div>
-
-                <div className="mt-3 flex justify-center w-full">
-                  <button
-                    type="button"
-                    disabled={!activeAddress}
-                    onClick={handleCopy}
-                    className="px-8 h-10 min-w-[160px] rounded-full bg-theme-btn text-white font-semibold text-[14px] shadow-sm hover:opacity-90 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer select-none disabled:opacity-50"
-                  >
-                    {copied ? <Check className="size-4 text-white stroke-[2.5]" /> : <Copy className="size-4 stroke-[2]" />}
-                    <span>{copied ? "Copied" : "Copy Address"}</span>
-                  </button>
-                </div>
+                    ) : null
+                  }
+                />
               </motion.div>
             )}
           </AnimatePresence>

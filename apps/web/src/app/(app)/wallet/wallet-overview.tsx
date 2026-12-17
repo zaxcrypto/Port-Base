@@ -10,6 +10,8 @@ import { NotificationsDrawer } from "@/components/notifications-drawer";
 import { QrScannerOverlay } from "@/components/qr-scanner-overlay";
 import { ReceiveDrawer } from "@/components/receive-drawer";
 import { SendDrawer } from "@/components/send-drawer";
+import type { TokenRowSwipe } from "@/components/token-chain-list";
+import type { EvmChainId } from "@/app/(app)/send/send-wizard";
 import { UserProfileDrawer } from "@/components/user-profile-drawer";
 import type { ParsedPaymentQr } from "@/lib/qr-parser";
 import { useSession } from "@/components/session";
@@ -17,14 +19,16 @@ import { meResponse } from "@/lib/api/contract";
 import { useApi } from "@/lib/api/use-api";
 import { useSelfProfileData } from "@/features/profile/use-self-profile";
 import { useLiveWallet } from "@/lib/use-live-wallet";
+import { assetVisibilityKeyForAsset, assetVisibilityKeyForChain, useAssetVisibility } from "@/lib/asset-visibility";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { portfolioHeroTotal, resolveWalletDisplay, resolveWalletLiveTotal } from "@/lib/wallet-display-state";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { usePullToRefresh } from "@/lib/use-pull-to-refresh";
-import { FAUCET_URL } from "./address-card";
 import { WalletHeroCard } from "./wallet-hero-card";
 
+
+const FAUCET_URL = "https://faucet.circle.com";
 
 /**
  * The balance and address, from `GET /api/wallet` + live SSE stream on Arc Testnet.
@@ -39,9 +43,15 @@ import { WalletHeroCard } from "./wallet-hero-card";
 export function WalletOverview({
   scrollRef,
   rootRef,
+  swipeSend = null,
+  swipeReceive = null,
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   rootRef?: RefObject<HTMLDivElement | null>;
+  /** iPhone-style row swipe intents, owned by the shell because the rows live in the sibling
+   * tabs subtree: a fresh object identity opens the matching drawer exactly once, preselected. */
+  swipeSend?: TokenRowSwipe | null;
+  swipeReceive?: TokenRowSwipe | null;
 }) {
   const { remote, reload, forceReload, isAutoRetrying, refreshBalances, isRefreshing, multiChainBalances, isMultiChainLoading, unreadNotifications, persistedSnapshot } =
     useLiveWallet({
@@ -55,6 +65,34 @@ export function WalletOverview({
   const [isReceiveOpen, setIsReceiveOpen] = useState(false);
   const [isScanOpen, setIsScanOpen] = useState(false);
   const [scannedQr, setScannedQr] = useState<ParsedPaymentQr | null>(null);
+  const [sendPreset, setSendPreset] = useState<{
+    asset: string | null;
+    chain: EvmChainId | "solana" | null;
+  } | null>(null);
+  const [receiveEmblem, setReceiveEmblem] = useState<{ icon: string; alt: string } | null>(null);
+
+  // Consume exactly-once swipe intents from the shell with React's adjust-state-during-render
+  // pattern: every swipe creates a fresh object identity, so comparing against the last consumed
+  // intent fires exactly once per swipe and repeated swipes of the same row still re-fire.
+  // Mainnet rows carry an asset symbol (USDC/ETH/a live stock); testnet rows carry the
+  // settlement chain (every row is USDC, so the chain is the meaningful preselection).
+  const [consumedSwipeSend, setConsumedSwipeSend] = useState<TokenRowSwipe | null>(null);
+  if (swipeSend && swipeSend !== consumedSwipeSend) {
+    setConsumedSwipeSend(swipeSend);
+    setScannedQr(null);
+    setSendPreset({
+      asset: swipeSend.chain === null ? swipeSend.symbol : null,
+      chain: (swipeSend.chain as EvmChainId | "solana" | null) ?? null,
+    });
+    setIsSendOpen(true);
+  }
+
+  const [consumedSwipeReceive, setConsumedSwipeReceive] = useState<TokenRowSwipe | null>(null);
+  if (swipeReceive && swipeReceive !== consumedSwipeReceive) {
+    setConsumedSwipeReceive(swipeReceive);
+    setReceiveEmblem({ icon: swipeReceive.icon, alt: swipeReceive.symbol });
+    setIsReceiveOpen(true);
+  }
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const selfProfile = useSelfProfileData(isProfileOpen);
@@ -109,15 +147,40 @@ export function WalletOverview({
   // the hero settles at zero plus any resolved chain values instead of skeletoning forever.
   const [networkMode] = useNetworkMode();
   const primaryChain = primaryChainIdForMode(networkMode);
-  const { totalUsdValue: tokenizedStockTotal } = useTokenizedStocks(networkMode === "mainnet");
-  const ethUsdValue = networkMode === "mainnet" ? (wallet?.ethUsdValue ?? 0) : 0;
-  const usdcTotal = resolveWalletLiveTotal({
+  const { totalUsdValue: tokenizedStockTotalRaw } = useTokenizedStocks(networkMode === "mainnet", true);
+  const { isHidden: isAssetHidden } = useAssetVisibility();
+  const tokenizedStockTotal = tokenizedStockTotalRaw;
+  const ethUsdValue =
+    networkMode === "mainnet" && !isAssetHidden(assetVisibilityKeyForAsset("ETH"))
+      ? (wallet?.ethUsdValue ?? 0)
+      : 0;
+  const usdcTotalRaw = resolveWalletLiveTotal({
     remoteStatus: remote.status,
     walletBalance,
     multiChainBalances,
     multiChainLoading: isMultiChainLoading,
     primaryChainId: primaryChain,
   });
+  // Hidden testnet chain rows come out of the hero sum too. This mirrors resolveWalletLiveTotal's
+  // contribution rule exactly: the primary chain contributes walletBalance when it is known (its
+  // multichain entry is skipped then), otherwise its own entry; every other chain contributes its entry.
+  const hiddenChainsDeduction = (() => {
+    if (networkMode !== "testnet" || usdcTotalRaw === null) return 0;
+    const walletBalanceKnown = typeof walletBalance === "number" && Number.isFinite(walletBalance);
+    const chainIds = new Set([...Object.keys(multiChainBalances), primaryChain]);
+    let sum = 0;
+    for (const chainId of chainIds) {
+      if (!isAssetHidden(assetVisibilityKeyForChain(chainId))) continue;
+      if (chainId === primaryChain && walletBalanceKnown) {
+        sum += walletBalance;
+      } else {
+        const usdc = multiChainBalances[chainId]?.usdc;
+        if (typeof usdc === "number" && Number.isFinite(usdc)) sum += usdc;
+      }
+    }
+    return sum;
+  })();
+  const usdcTotal = usdcTotalRaw === null ? null : usdcTotalRaw - hiddenChainsDeduction;
   // The mainnet hero total adds the Base Stocks (B20) portfolio and the gas ETH position on
   // top of live on-chain USDC; testnet stays pure USDC across Arc + CCTP chains.
   const liveTotal =
@@ -131,7 +194,6 @@ export function WalletOverview({
         });
   // Total live on-chain USDC across Arc Testnet + all supported CCTP chains
   const totalPortfolio = liveTotal ?? 0;
-
   // Google Pay-grade display rule: a transient load or failure never renders $0.00. Zero only
   // appears when the server explicitly verified it. While live data is absent we show the
   // persisted last-known total with a calm syncing pill, or skeletons on first-ever load.
@@ -155,6 +217,10 @@ export function WalletOverview({
   // floating island toast owns the "Syncing balance..." signal so the hero card never
   // grows an inline banner. Only a terminal failure keeps the inline pill + Retry.
   const isSyncingBalanceToast = display.kind === "snapshot" && (!syncBannerFailed || isAutoRetrying);
+  // Empty wallet: testnet points at the free test-USDC faucet, mainnet at the Base deposit QR.
+  // Gated on a RESOLVED total: while live data is still syncing `liveTotal` is null and the
+  // zero-fallback would flash "Wallet empty" over a funded wallet on every remount.
+  const showNotice = wallet !== null && liveTotal !== null && totalPortfolio === 0;
 
   useEffect(() => {
     if (isSyncingBalanceToast) {
@@ -178,11 +244,6 @@ export function WalletOverview({
   const balRef = useRef<HTMLDivElement>(null);
   const balInnerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
-  // Empty wallet: testnet points at the free test-USDC faucet, mainnet at the Base deposit QR.
-  // Gated on a RESOLVED total: while live data is still syncing `liveTotal` is null and the
-  // zero-fallback would flash "Wallet empty" over a funded wallet on every remount.
-  const showNotice = wallet !== null && liveTotal !== null && totalPortfolio === 0;
-
   useEffect(() => {
     const wrap = wrapRef.current;
     const card = cardRef.current;
@@ -205,10 +266,10 @@ export function WalletOverview({
     let pendingHeroHeightMeasure = false;
 
     const measure = () => {
-      // Space above the card (faucet notice). Everything inside the card is measured in
+      // Whatever space sits above the card. Everything inside the card is measured in
       // section coordinates, so collapsed targets add it back: the collapsed bar bottom stays
-      // at collapsedCardH from the wrap top and every row lands inside it exactly as it would
-      // with no notice (without this, the quick-action row overflows onto the promo card).
+      // at collapsedCardH from the wrap top and every row lands inside it exactly (without
+      // this, the quick-action row overflows onto the promo card).
       const noticeSpace = mobileMq.matches ? card.offsetTop : 0;
       wrap.style.setProperty("--notice-space", `${noticeSpace}px`);
 
@@ -331,7 +392,6 @@ export function WalletOverview({
           </div>
         </div>
       ) : null}
-
       <WalletHeroCard
         cardRef={cardRef}
         topRef={topRef}
@@ -446,9 +506,12 @@ export function WalletOverview({
       <SendDrawer
         isOpen={isSendOpen}
         initialQrScan={scannedQr}
+        initialAsset={sendPreset?.asset ?? null}
+        initialChain={sendPreset?.chain ?? null}
         onClose={() => {
           setIsSendOpen(false);
           setScannedQr(null);
+          setSendPreset(null);
           reload();
         }}
       />
@@ -473,8 +536,13 @@ export function WalletOverview({
 
       <ReceiveDrawer
         isOpen={isReceiveOpen}
-        onClose={() => setIsReceiveOpen(false)}
+        onClose={() => {
+          setIsReceiveOpen(false);
+          setReceiveEmblem(null);
+        }}
         address={wallet?.address}
+        emblemIcon={receiveEmblem?.icon ?? null}
+        emblemAlt={receiveEmblem?.alt}
       />
 
       <NotificationsDrawer

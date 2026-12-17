@@ -1,16 +1,23 @@
 import { formatUnits, isAddress, type Address, type Hex } from "viem";
 import type { BorrowMarket, UserBorrowPosition, Vault, VaultCollateral, VaultHistoricalApyPoint } from "@/features/vaults/types";
 import { getBaseMainnetClient } from "@/lib/cdp";
-import { coinbaseTokenizedStocks, hydrateTokenizedStock, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
+import { coinbaseTokenizedStocks } from "@/lib/tokenized-stock-feed";
 import { mockMode } from "@/lib/api/mocks";
-import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
+import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
 
 const MORPHO_GRAPHQL_ENDPOINTS = ["https://api.morpho.org/graphql", "https://blue-api.morpho.org/graphql"] as const;
 const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as const;
 const MORPHO_BLUE_ADDRESS = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb" as const;
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-const TOKENIZED_STOCK_COLLATERAL_FILTER = TOKENIZED_STOCK_SEEDS
-  .map((stock) => stock.contractAddress)
+/**
+ * Phase 3 locked scoping: Morpho is queried ONLY for the 8 verified canonical stock-collateral
+ * markets - never the full 246-asset catalog, never the unsupported primaries. Every address
+ * below resolves from the live catalog snapshot, so a ticker impostor can never sneak into the
+ * query by sharing a symbol.
+ */
+const CANONICAL_COLLATERAL_SYMBOLS = ["SPCXc", "AAPLc", "GOOGLc", "NVDAc", "METAc", "MSFTc", "AMZNc", "TSLAc"] as const;
+
+const TOKENIZED_STOCK_COLLATERAL_FILTER = CANONICAL_COLLATERAL_SYMBOLS.map((symbol) => catalogEntryFor(symbol)?.contractAddress)
   .filter((address): address is string => Boolean(address))
   .map((address) => `"${address}"`)
   .join(", ");
@@ -74,52 +81,44 @@ const CANONICAL_METAMORPHO_USDC_VAULTS = [
 
 const CANONICAL_TOKENIZED_STOCK_MARKETS = [
   {
-    symbol: "SPACEX",
+    symbol: "SPCXc",
     marketId: "0xce983b9ee6344e16ebbcc66812f23caafc63ae83fcc14fa29b66c7e69e9cecf6",
     lltv: "625000000000000000",
-    collateralName: "Space Exploration Technologies Corp.",
   },
   {
-    symbol: "GOOGL",
+    symbol: "GOOGLc",
     marketId: "0xa3913d896b7e9c0e0a84f1be27d376cf2065616101cb7c44674af8a154e684cc",
     lltv: "770000000000000000",
-    collateralName: "Alphabet Inc.",
   },
   {
-    symbol: "AAPL",
+    symbol: "AAPLc",
     marketId: "0xae1a30486234bf7e7ac166c7c03d9bc5f2cd8a39be2c48e73c665ac7148c3c28",
     lltv: "625000000000000000",
-    collateralName: "Apple Inc.",
   },
   {
-    symbol: "NVDA",
+    symbol: "NVDAc",
     marketId: "0xb4b42dd66cef25614b94510a910d54b2c148e7621d22b4271566724beda63d13",
     lltv: "625000000000000000",
-    collateralName: "NVIDIA Corporation",
   },
   {
-    symbol: "META",
+    symbol: "METAc",
     marketId: "0x44b343b5087c0bd34207cb5c199f12030777bf6b8c0a128438246f1212f37ca5",
     lltv: "625000000000000000",
-    collateralName: "Meta Platforms Inc.",
   },
   {
-    symbol: "MSFT",
+    symbol: "MSFTc",
     marketId: "0x4f9329a87a70e722cdab07b3647ef705671b25079d4f3bae559be5cfe12a7318",
     lltv: "625000000000000000",
-    collateralName: "Microsoft Corporation",
   },
   {
-    symbol: "AMZN",
+    symbol: "AMZNc",
     marketId: "0xcca091ada0a486dd74743ab5f1b1b972adefaad357e2634fd7362a0d798dcd42",
     lltv: "625000000000000000",
-    collateralName: "Amazon.com Inc.",
   },
   {
-    symbol: "TSLA",
+    symbol: "TSLAc",
     marketId: "0xc819df1685193012fc1d189e4ae22f6658442805f121303aebb04c81bd6d55d5",
     lltv: "625000000000000000",
-    collateralName: "Tesla Inc.",
   },
 ] as const;
 
@@ -132,6 +131,16 @@ const CANONICAL_TOKENIZED_STOCK_MARKETS = [
 export function canonicalTokenizedMarket(marketId: string): (typeof CANONICAL_TOKENIZED_STOCK_MARKETS)[number] | null {
   const clean = marketId.trim().toLowerCase();
   return CANONICAL_TOKENIZED_STOCK_MARKETS.find((market) => market.marketId.toLowerCase() === clean) ?? null;
+}
+
+/**
+ * The curated market for a collateral symbol (`NVDAc`), or null when the asset has no verified
+ * canonical market - the 10 non-collateral primaries and every secondary stock answer null here,
+ * which is exactly what keeps the Borrow action off their asset detail sheets.
+ */
+export function canonicalTokenizedMarketForSymbol(symbol: string): (typeof CANONICAL_TOKENIZED_STOCK_MARKETS)[number] | null {
+  const clean = symbol.trim().toLowerCase();
+  return CANONICAL_TOKENIZED_STOCK_MARKETS.find((market) => market.symbol.toLowerCase() === clean) ?? null;
 }
 
 const QUERY = `query BaseVaultsAndMarkets {
@@ -321,7 +330,7 @@ async function readMorphoBaseOnChain(): Promise<MorphoBaseSnapshot> {
     markets.push({
       marketId: market.marketId,
       lltv: market.lltv,
-      collateralAsset: { symbol: market.symbol, name: market.collateralName },
+      collateralAsset: { symbol: market.symbol, name: catalogEntryFor(market.symbol)?.name ?? market.symbol },
       state: {
         borrowApy: 0,
         utilization: totalSupplyAssets > 0n ? Number(totalBorrowAssets) / Number(totalSupplyAssets) : 0,
@@ -573,48 +582,80 @@ function strictlyLiveBorrowMarkets(markets: BorrowMarket[]): BorrowMarket[] {
 
 async function buildBorrowMarkets(liveMarkets: MorphoMarketItem[]): Promise<BorrowMarket[]> {
   const apiTokens = await coinbaseTokenizedStocks().catch(() => []);
-  const marketPrices = await tokenizedStockMarketPrices(TOKENIZED_STOCK_SEEDS, apiTokens).catch(() => new Map<string, number>());
-  return TOKENIZED_STOCK_SEEDS.map((seed) => {
-    const apiToken = apiTokens.find(
-      (t) => t.symbol?.toUpperCase() === seed.apiSymbol.toUpperCase() || t.symbol?.toUpperCase() === seed.symbol,
-    );
-    const hydrated = hydrateTokenizedStock(seed, apiToken, 0, marketPrices.get(seed.symbol) ?? null);
-    const live = liveMarkets
-      .filter((m) => {
-        const sym = m.collateralAsset?.symbol?.toUpperCase();
-        return sym === seed.symbol || sym === seed.apiSymbol.toUpperCase();
-      })
-      .sort((a, b) => marketLiquidityUsd(b.state) - marketLiquidityUsd(a.state))[0];
+  return CANONICAL_TOKENIZED_STOCK_MARKETS.flatMap((canonical): BorrowMarket[] => {
+    // Catalog is the single source of truth for contract, decimals, display name, local icon
+    // and NAV. A canonical symbol missing from the snapshot skips the row entirely - never a
+    // seed fallback, never a guessed contract.
+    const entry = catalogEntryFor(canonical.symbol);
+    if (!entry) return [];
+    // Live matching is by exact curated market ID, never by symbol or liquidity ranking: the
+    // duplicate non-canonical GOOGLc dust market and any attacker-created lookalike can never
+    // be picked up, no matter what the API returns for them.
+    const live = liveMarkets.find((m) => (m.marketId ?? "").toLowerCase() === canonical.marketId.toLowerCase());
     const liveLltv = live ? normalizeLltv(live.lltv) : null;
+    // Price honesty: the freshest of the issuer feed NAV or the stored snapshot NAV, and null
+    // when neither exists. Never a fabricated zero, never a venue guess - Morpho execution
+    // prices through the market's own oracle, so this figure is display-only.
+    const apiToken = apiTokens.find((t) => t.symbol?.toUpperCase() === entry.symbol.toUpperCase());
+    const feedNav = apiToken && typeof apiToken.nav_price === "number" && apiToken.nav_price > 0 ? apiToken.nav_price : null;
+    const priceUsd = feedNav ?? entry.navPrice ?? null;
     if (live && liveLltv !== null && live.state) {
-      return {
-        id: (live.marketId ?? `${seed.symbol.toLowerCase()}-usdc-base`).toLowerCase(),
-        symbol: seed.symbol,
-        name: seed.name,
-        icon: seed.icon,
+      return [{
+        id: canonical.marketId.toLowerCase(),
+        symbol: entry.bareSymbol,
+        name: entry.name,
+        icon: entry.localIcon ?? "",
         network: "Base" as const,
-        priceUsd: hydrated.price,
+        priceUsd,
         lltv: liveLltv,
         borrowApy: Number(((live.state.borrowApy ?? 0) * 100).toFixed(2)),
         utilization: Number((live.state.utilization ?? 0).toFixed(3)),
         liquidityUsd: marketLiquidityUsd(live.state),
         live: true,
-      };
+      }];
     }
-    const h = hashText(seed.symbol);
-    return {
-      id: `${seed.symbol.toLowerCase()}-usdc-base`,
-      symbol: seed.symbol,
-      name: seed.name,
-      icon: seed.icon,
+    // Demo-mode rows for the curated markets only, clearly marked non-live so the mainnet path
+    // (which hard-filters on live) can never display fabricated liquidity as real.
+    const h = hashText(entry.symbol);
+    return [{
+      id: `${entry.bareSymbol.toLowerCase()}-usdc-base`,
+      symbol: entry.bareSymbol,
+      name: entry.name,
+      icon: entry.localIcon ?? "",
       network: "Base" as const,
-      priceUsd: hydrated.price,
+      priceUsd,
       lltv: 0.75,
       borrowApy: Number((4.8 + (h % 17) / 10).toFixed(2)),
       utilization: Number((0.58 + (h % 19) / 100).toFixed(3)),
       liquidityUsd: 3_500_000 + (h % 145) * 100_000,
       live: false,
-    };
+    }];
+  });
+}
+
+/**
+ * The 8 canonical markets as minimal position-read refs (id, display meta) regardless of live
+ * liquidity: a borrow the user just took can drain a market below the borrow-tab filter, and
+ * their open position must never vanish with it. Resolution is catalog-driven; a symbol missing
+ * from the snapshot simply skips its ref.
+ */
+export function canonicalBorrowMarketRefs(): BorrowMarket[] {
+  return CANONICAL_TOKENIZED_STOCK_MARKETS.flatMap((canonical) => {
+    const entry = catalogEntryFor(canonical.symbol);
+    if (!entry) return [];
+    return [{
+      id: canonical.marketId.toLowerCase(),
+      symbol: entry.bareSymbol,
+      name: entry.name,
+      icon: entry.localIcon ?? "",
+      network: "Base" as const,
+      priceUsd: entry.navPrice ?? null,
+      lltv: Number(canonical.lltv) / 1e18,
+      borrowApy: 0,
+      utilization: 0,
+      liquidityUsd: 0,
+      live: false,
+    }];
   });
 }
 
@@ -745,8 +786,7 @@ export async function readMorphoBlueBorrowPositions(
         borrowedUsdc = Number(formatUnits((borrowShares * totalBorrowAssets) / totalBorrowShares, 6));
       }
     }
-    const seed = TOKENIZED_STOCK_SEEDS.find((stock) => stock.symbol === market.symbol || stock.apiSymbol.toUpperCase() === market.symbol.toUpperCase());
-    const collateralDecimals = seed?.decimals ?? 8;
+    const collateralDecimals = catalogEntryFor(market.symbol)?.decimals ?? 8;
     positions.push({
       // The id embeds the collateral symbol so a repay can always resolve which seed it belongs to.
       id: `${market.id}:${market.symbol}`,

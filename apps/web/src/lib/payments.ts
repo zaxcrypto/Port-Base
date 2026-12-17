@@ -5,6 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { formatUnits, type Address, type Hex } from "viem";
 import type { Database } from "@/db/client";
 import { cryptoTransfers, dailySpend, fazerTransfers, identities, payments, profiles, wallets } from "@/db/schema";
+import type { AssetFilter } from "./asset-activity";
 import type { CryptoTransferRow } from "./crypto-transfers";
 import type { LookupAccount } from "./account-lookup";
 import type { Payment } from "./api/contract";
@@ -13,9 +14,9 @@ import { getActiveOutboundCooldown } from "./approval-password";
 import { formatUsdc, usdcAddressForMode } from "./chain";
 import { isUsdcPaymentSql } from "./usdc-envelope";
 import { claimToken, isMultiEscrow, recipientKey, refundDelaySeconds } from "./escrow";
-import { escrowTokenAllowed } from "./escrow-allowlist";
+import { escrowTokenAllowed as escrowTokenAllowedOnchain } from "./escrow-allowlist";
+import { catalogEntryFor, liveTransferPausedEntry } from "./tokenized-stock-catalog-server";
 import { DEFAULT_REFUND_DAYS } from "./refund-days";
-import { tokenizedStockSeed } from "./tokenized-stocks";
 import { computeClaimFee, dotsFee, feeWithinContractCap } from "./fees";
 import { sha256 } from "./hash";
 import { deterministicUuid } from "./ids";
@@ -65,6 +66,17 @@ export interface PaymentDeps {
   claimSecret: string;
   rp: StepUpRp;
   now?: () => Date;
+  /**
+   * Onchain escrow allowlist read, consulted ONLY when a payment would actually escrow a
+   * non-USDC asset. Injectable so tests never touch the chain; production defaults to the
+   * real FazerMultiEscrow.isTokenAllowed read.
+   */
+  escrowTokenAllowed?(escrow: Address, token: Address): Promise<boolean>;
+  /**
+   * Live issuer pause read for a B20 asset (paused_features ordinal 0), injectable for tests.
+   * Defaults to the shared single-flight feed lookup with snapshot fallback.
+   */
+  livePausedEntry?(symbol: string): Promise<unknown | null>;
 }
 
 export interface SendInput {
@@ -144,6 +156,8 @@ export type SendFailure =
   | "claim_password_conflict"
   | "escrow_options_not_applicable"
   | "asset_not_supported"
+  | "asset_transfer_paused"
+  | "secondary_stock_direct_only"
   | "escrow_token_not_allowed"
   | "escrow_token_check_failed"
   | "outbound_cooldown";
@@ -202,33 +216,38 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
   if (input.totalUnits <= 0n) return { ok: false, reason: "non_positive_amount" };
   const print = fingerprint(input);
 
-  // Non-USDC assets live only in the multi-asset escrow on Base mainnet: native ETH, or a live B20
-  // tokenized stock with a deployed contract. Anything else (testnet, an unlisted or addressless
-  // symbol, an escrow that predates the multi-asset deploy) fails closed.
+  // Non-USDC assets on Base mainnet: native ETH (zero token address) or any live positive-supply
+  // B20 tokenized stock resolved from the stored catalog - all 246 of them, never the 12 legacy
+  // seeds. Anything else (testnet, an unlisted or addressless symbol, a tampered contract or
+  // decimals) fails closed. The escrow itself only enters the picture AFTER recipient linkage is
+  // known, because direct wallet deliveries never touch it.
   let asset: { symbol: string; tokenAddress: Address; decimals: number } | undefined;
+  let assetIsPrimary = false;
   if (input.asset) {
     const symbol = input.asset.symbol.trim().toUpperCase();
-    const seed = symbol === "ETH" ? null : tokenizedStockSeed(symbol);
+    const entry = symbol === "ETH" ? null : catalogEntryFor(symbol);
     const expected: { tokenAddress: Address; decimals: number } | null =
       symbol === "ETH"
         ? { tokenAddress: "0x0000000000000000000000000000000000000000" as Address, decimals: 18 }
-        : seed?.contractAddress
-          ? { tokenAddress: seed.contractAddress as Address, decimals: seed.decimals }
+        : entry
+          ? { tokenAddress: entry.contractAddress as Address, decimals: entry.decimals }
           : null;
     const matches = expected && expected.tokenAddress.toLowerCase() === input.asset.tokenAddress.toLowerCase() && expected.decimals === input.asset.decimals;
-    if (mode !== "mainnet" || !expected || !matches || !isMultiEscrow(deps.escrow) || input.spendEnvelopeUnits === undefined) {
+    if (mode !== "mainnet" || !expected || !matches || input.spendEnvelopeUnits === undefined) {
       return { ok: false, reason: "asset_not_supported" };
     }
-    // The escrow reverts deposits for tokens its owner has not enabled (TokenNotAllowed), so we
-    // refuse up front rather than leave a doomed pending deposit. An unreadable chain also fails
-    // closed - nothing is reserved or submitted.
-    let allowed: boolean;
-    try {
-      allowed = await escrowTokenAllowed(deps.escrow, expected.tokenAddress);
-    } catch {
-      return { ok: false, reason: "escrow_token_check_failed" };
+    // Issuer pause enforcement covers every live B20 token on every route: a paused asset never
+    // moves, escrow or direct. The shared feed is single-flight with a snapshot fallback, so a
+    // Coinbase outage degrades to the last synced state rather than blocking money movement.
+    if (entry) {
+      const pauseLookup = deps.livePausedEntry ?? ((sym: string) => liveTransferPausedEntry(sym));
+      const pausedEntry = await pauseLookup(entry.symbol).catch(() => null);
+      if (pausedEntry) return { ok: false, reason: "asset_transfer_paused" };
     }
-    if (!allowed) return { ok: false, reason: "escrow_token_not_allowed" };
+    // Primary status drives the routing policy: primaries (and ETH, which routes like one) may
+    // escrow when the onchain owner allowlist permits; every other positive-supply B20 stock is
+    // strictly direct-only.
+    assetIsPrimary = symbol === "ETH" || entry?.defaultEnabled === true;
     asset = { symbol, tokenAddress: expected.tokenAddress, decimals: expected.decimals };
   }
 
@@ -287,6 +306,30 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
     (claimPasswordHash || isPrivate || input.replyClaim || input.refundDays !== DEFAULT_REFUND_DAYS)
   ) {
     return { ok: false, reason: "escrow_options_not_applicable" };
+  }
+
+  // Route-aware asset policy (Phase 2 locked decision):
+  // - Direct deliveries (linked recipient, no escrow-diverting flags) bypass the escrow entirely,
+  //   so all 246 live B20 stocks move without any onchain allowlist involvement.
+  // - Anything that WOULD escrow (unlinked handle, or flags that force the manual-claim path) is
+  //   restricted: secondary stocks are strictly direct-only, and primaries deposit only when the
+  //   escrow's owner allowlist already covers them - a deposit the contract would revert is
+  //   refused here instead of dying onchain.
+  if (asset && !(recipient && !mustEscrow)) {
+    if (!isMultiEscrow(deps.escrow)) {
+      return { ok: false, reason: "asset_not_supported" };
+    }
+    if (!assetIsPrimary) {
+      return { ok: false, reason: "secondary_stock_direct_only" };
+    }
+    const allowlistRead = deps.escrowTokenAllowed ?? escrowTokenAllowedOnchain;
+    let allowed: boolean;
+    try {
+      allowed = await allowlistRead(deps.escrow, asset.tokenAddress);
+    } catch {
+      return { ok: false, reason: "escrow_token_check_failed" };
+    }
+    if (!allowed) return { ok: false, reason: "escrow_token_not_allowed" };
   }
 
   let balance: bigint;
@@ -811,14 +854,32 @@ export interface PagedHistory {
  * One ordered history across the payments, fazer_transfers and crypto_transfers tables: an id-page
  * UNION ALL query (created_at desc, id desc, LIMIT/OFFSET) picks the page, then the full rows load.
  */
-export async function pagedHistory(db: Database, userId: string, page: number, pageSize: number, inputMode?: NetworkMode): Promise<PagedHistory> {
+export async function pagedHistory(db: Database, userId: string, page: number, pageSize: number, inputMode?: NetworkMode, assetFilter?: AssetFilter): Promise<PagedHistory> {
   const mode = parseNetworkMode(inputMode);
+
+  // Optional asset scoping: one parameterized predicate per table, AND-ed into the same
+  // visibility clauses the union and the count share, so a scoped page and its total agree.
+  let paymentsAsset = sql`true`;
+  let transfersAsset = sql`true`;
+  let walletAsset = sql`true`;
+  if (assetFilter) {
+    const hasVariants = assetFilter.symbolVariants.length > 0;
+    const variantList = hasVariants ? sql.join(assetFilter.symbolVariants.map((v) => sql`${v}`), sql`, `) : sql``;
+    paymentsAsset = sql`(
+      ${hasVariants ? sql`(upper(${payments.tokenSymbol}) in (${variantList}) or upper(coalesce(${payments.buyToken}, '')) in (${variantList}))` : sql`false`}
+      or ${assetFilter.contractAddress ? sql`lower(${payments.tokenAddress}) = ${assetFilter.contractAddress}` : sql`false`}
+    )`;
+    transfersAsset = hasVariants ? sql`upper(${fazerTransfers.tokenSymbol}) in (${variantList})` : sql`false`;
+    walletAsset = hasVariants ? sql`upper(${cryptoTransfers.tokenSymbol}) in (${variantList})` : sql`false`;
+  }
+
   const visible = sql`(
     ${payments.senderUserId} = ${userId}
     or ${payments.recipientUserId} = ${userId}
     or (${payments.status} = 'claimed' and ${payments.claimedTo} in (select ${wallets.address} from ${wallets} where ${wallets.userId} = ${userId} and ${wallets.networkMode} = ${mode}))
-  ) and ${payments.networkMode} = ${mode}`;
-  const transferVisible = sql`(${fazerTransfers.senderUserId} = ${userId} or ${fazerTransfers.recipientUserId} = ${userId}) and ${fazerTransfers.networkMode} = ${mode}`;
+  ) and ${payments.networkMode} = ${mode} and ${paymentsAsset}`;
+  const transferVisible = sql`(${fazerTransfers.senderUserId} = ${userId} or ${fazerTransfers.recipientUserId} = ${userId}) and ${fazerTransfers.networkMode} = ${mode} and ${transfersAsset}`;
+  const walletVisible = sql`${cryptoTransfers.userId} = ${userId} and ${cryptoTransfers.networkMode} = ${mode} and ${walletAsset}`;
 
   const [idPage, countRows] = await Promise.all([
     db.execute(sql`
@@ -830,7 +891,7 @@ export async function pagedHistory(db: Database, userId: string, page: number, p
         from ${fazerTransfers} where ${transferVisible}
         union all
         select 'w' as kind, ${cryptoTransfers.id} as id, ${cryptoTransfers.createdAt} as created_at
-        from ${cryptoTransfers} where ${cryptoTransfers.userId} = ${userId} and ${cryptoTransfers.networkMode} = ${mode}
+        from ${cryptoTransfers} where ${walletVisible}
       ) u
       order by created_at desc, id desc
       limit ${pageSize} offset ${(page - 1) * pageSize}
@@ -839,7 +900,7 @@ export async function pagedHistory(db: Database, userId: string, page: number, p
       select
         (select count(*) from ${payments} where ${visible})
         + (select count(*) from ${fazerTransfers} where ${transferVisible})
-        + (select count(*) from ${cryptoTransfers} where ${cryptoTransfers.userId} = ${userId} and ${cryptoTransfers.networkMode} = ${mode}) as total
+        + (select count(*) from ${cryptoTransfers} where ${walletVisible}) as total
     `),
   ]);
 

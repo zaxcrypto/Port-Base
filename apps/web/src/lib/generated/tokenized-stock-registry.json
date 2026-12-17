@@ -1,0 +1,2462 @@
+[
+ {
+  "symbol": "RKTc",
+  "bareTicker": "RKT",
+  "name": "Rocket Companies, Inc.",
+  "contractAddress": "0xb200000000000000000000000D3176ee4af1102d",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rktc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "FUNc",
+  "bareTicker": "FUN",
+  "name": "Six Flags Entertainment Corporation",
+  "contractAddress": "0xb2000000000000000000000199aE48796c61909e",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/func.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "LYFTc",
+  "bareTicker": "LYFT",
+  "name": "Lyft, Inc.",
+  "contractAddress": "0xB20000000000000000000005717Baa337022c782",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/lyftc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "APPc",
+  "bareTicker": "APP",
+  "name": "AppLovin Corporation",
+  "contractAddress": "0xb20000000000000000000006f910a0e7BBD3c168",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/appc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "QXOc",
+  "bareTicker": "QXO",
+  "name": "QXO, Inc.",
+  "contractAddress": "0xB2000000000000000000000Cd31253817b36f88a",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/qxoc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "QBTSc",
+  "bareTicker": "QBTS",
+  "name": "D-Wave Quantum Inc.",
+  "contractAddress": "0xb2000000000000000000000d46361d597f543d06",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/qbtsc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AMDc",
+  "bareTicker": "AMD",
+  "name": "Advanced Micro Devices, Inc.",
+  "contractAddress": "0xB2000000000000000000000d8Ce462E99ee7A47B",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/assets/tokenized-stocks/amdc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RUMc",
+  "bareTicker": "RUM",
+  "name": "RUM Group Inc.",
+  "contractAddress": "0xb2000000000000000000000F28146Eb28ea2835B",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rumc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "KSSc",
+  "bareTicker": "KSS",
+  "name": "Kohl's Corporation",
+  "contractAddress": "0xB200000000000000000000105A1f43ff3605C5De",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/kssc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PLNTc",
+  "bareTicker": "PLNT",
+  "name": "Planet Fitness, Inc.",
+  "contractAddress": "0xb20000000000000000000011b20aebe0Bd567F1c",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/plntc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SMPLc",
+  "bareTicker": "SMPL",
+  "name": "The Simply Good Foods Company",
+  "contractAddress": "0xB2000000000000000000001409f816682b7772b7",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/smplc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "IEFAc",
+  "bareTicker": "IEFA",
+  "name": "iShares Core MSCI EAFE ETF",
+  "contractAddress": "0xB2000000000000000000001462E04dD600c172fE",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/iefac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ANTc",
+  "bareTicker": "ANT",
+  "name": "Anthropic, PBC",
+  "contractAddress": "0xb20000000000000000000016e38FD364d271Ba28",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/assets/tokenized-stocks/antc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BEc",
+  "bareTicker": "BE",
+  "name": "Bloom Energy Corporation",
+  "contractAddress": "0xb20000000000000000000016f9dfe862feBA122b",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/bec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SANc",
+  "bareTicker": "SAN",
+  "name": "Banco Santander, S.A.",
+  "contractAddress": "0xB20000000000000000000017BB66E9301E913A99",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sanc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SKHYc",
+  "bareTicker": "SKHY",
+  "name": "SK hynix Inc.",
+  "contractAddress": "0xb200000000000000000000187f7071D6E321a7d2",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/skhyc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PFEc",
+  "bareTicker": "PFE",
+  "name": "Pfizer Inc",
+  "contractAddress": "0xB20000000000000000000018FE7eC7d6DfeeB528",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/pfec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ANFc",
+  "bareTicker": "ANF",
+  "name": "Abercrombie & Fitch Co.",
+  "contractAddress": "0xb20000000000000000000019641B253b3e2c8A24",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/anfc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CRCLc",
+  "bareTicker": "CRCL",
+  "name": "Circle Internet Group Inc.",
+  "contractAddress": "0xB20000000000000000000019f6E7C675b73C2e4D",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/crcl.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CORZc",
+  "bareTicker": "CORZ",
+  "name": "Core Scientific, Inc.",
+  "contractAddress": "0xB2000000000000000000001aaa9010Cd65f82c5E",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/corzc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "STZc",
+  "bareTicker": "STZ",
+  "name": "Constellation Brands, Inc.",
+  "contractAddress": "0xB2000000000000000000001AC12227a8aE0Ef3Ac",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/stzc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CAVAc",
+  "bareTicker": "CAVA",
+  "name": "CAVA Group, Inc.",
+  "contractAddress": "0xb2000000000000000000001b6e407239EB31EDCf",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cavac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "TSLAc",
+  "bareTicker": "TSLA",
+  "name": "Tesla Inc.",
+  "contractAddress": "0xb2000000000000000000001e800a7f5189430cD0",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/tsla.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BROSc",
+  "bareTicker": "BROS",
+  "name": "Dutch Bros Inc.",
+  "contractAddress": "0xB2000000000000000000001ECFAcCd9047D3B544",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/brosc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "HOGc",
+  "bareTicker": "HOG",
+  "name": "Harley-Davidson, Inc.",
+  "contractAddress": "0xB2000000000000000000001FaA7Fa5eF4184eDE5",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/hogc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SOUNc",
+  "bareTicker": "SOUN",
+  "name": "SoundHound AI, Inc.",
+  "contractAddress": "0xB2000000000000000000002137743D4a01Fe4e88",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sounc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BRK.Bc",
+  "bareTicker": "BRK.B",
+  "name": "Berkshire Hathaway Inc. Class B",
+  "contractAddress": "0xb20000000000000000000024170488e788CBbCb4",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/brk.bc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MRKc",
+  "bareTicker": "MRK",
+  "name": "Merck & Co., Inc.",
+  "contractAddress": "0xb200000000000000000000241fe94fe97FcBf034",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/mrkc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ROKc",
+  "bareTicker": "ROK",
+  "name": "Rockwell Automation, Inc.",
+  "contractAddress": "0xb200000000000000000000252C42b75F49DacF59",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rokc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "OKTAc",
+  "bareTicker": "OKTA",
+  "name": "Okta, Inc.",
+  "contractAddress": "0xb2000000000000000000002570652530A5E0F771",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/oktac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "OPENc",
+  "bareTicker": "OPEN",
+  "name": "Opendoor Technologies Inc.",
+  "contractAddress": "0xb200000000000000000000259694B27Bf052E7d7",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/openc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "HTZc",
+  "bareTicker": "HTZ",
+  "name": "Hertz Global Holdings, Inc.",
+  "contractAddress": "0xb2000000000000000000002601C5C94F435da168",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/htzc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ARMc",
+  "bareTicker": "ARM",
+  "name": "Arm Holdings plc",
+  "contractAddress": "0xB20000000000000000000026215D755356E5043f",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/armc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NVTSc",
+  "bareTicker": "NVTS",
+  "name": "Navitas Semiconductor Corporation",
+  "contractAddress": "0xb2000000000000000000002a0EC8F8861cE98983",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/nvtsc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AMKRc",
+  "bareTicker": "AMKR",
+  "name": "Amkor Technology, Inc.",
+  "contractAddress": "0xb2000000000000000000002C8b0e3d7Ff26f81a0",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/amkrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "DDOGc",
+  "bareTicker": "DDOG",
+  "name": "Datadog, Inc.",
+  "contractAddress": "0xb2000000000000000000002C99976e240eD773E6",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ddogc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "GOOGLc",
+  "bareTicker": "GOOGL",
+  "name": "Alphabet Inc.",
+  "contractAddress": "0xb2000000000000000000002D0BA3164cc74f58B7",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/googl.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NIOc",
+  "bareTicker": "NIO",
+  "name": "NIO Inc.",
+  "contractAddress": "0xb2000000000000000000002D2B5dc53c61f1bA06",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/nioc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ISRGc",
+  "bareTicker": "ISRG",
+  "name": "Intuitive Surgical, Inc.",
+  "contractAddress": "0xB2000000000000000000002F7Bd112b645574214",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/isrgc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SEc",
+  "bareTicker": "SE",
+  "name": "Sea Limited",
+  "contractAddress": "0xB2000000000000000000003088798F6d0722AaAC",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "OUSTc",
+  "bareTicker": "OUST",
+  "name": "Ouster, Inc.",
+  "contractAddress": "0xB200000000000000000000314B9f5F580168766a",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/oustc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ADBEc",
+  "bareTicker": "ADBE",
+  "name": "Adobe Inc.",
+  "contractAddress": "0xB20000000000000000000034533Ed3961f222Cd4",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/adbec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ORCLc",
+  "bareTicker": "ORCL",
+  "name": "Oracle Corporation",
+  "contractAddress": "0xb200000000000000000000347AFbA223D7B6b63C",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/assets/tokenized-stocks/orclc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "LRCXc",
+  "bareTicker": "LRCX",
+  "name": "Lam Research Corporation",
+  "contractAddress": "0xB20000000000000000000034975347FF1848AAb9",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/lrcxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ULc",
+  "bareTicker": "UL",
+  "name": "Unilever Plc",
+  "contractAddress": "0xB200000000000000000000349ef3Aa93a0897476",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ulc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "IAUc",
+  "bareTicker": "IAU",
+  "name": "iShares Gold Trust",
+  "contractAddress": "0xb200000000000000000000363B5EC76C4EdDD308",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/iauc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MPc",
+  "bareTicker": "MP",
+  "name": "MP Materials Corp.",
+  "contractAddress": "0xB2000000000000000000003958003d801724F9d3",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/mpc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "QNTc",
+  "bareTicker": "QNT",
+  "name": "Quantinuum Inc.",
+  "contractAddress": "0xb2000000000000000000003963C3bEAA3eba9bfc",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/qntc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SNDKc",
+  "bareTicker": "SNDK",
+  "name": "Sandisk Corporation",
+  "contractAddress": "0xb200000000000000000000397293Cb8cda9a10c5",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/sndk.svg",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NEMc",
+  "bareTicker": "NEM",
+  "name": "Newmont Corporation",
+  "contractAddress": "0xb2000000000000000000003AA0410688bAf4Da88",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/nemc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CMCSAc",
+  "bareTicker": "CMCSA",
+  "name": "Comcast Corporation",
+  "contractAddress": "0xb2000000000000000000003bd46dbdE905508B16",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cmcsac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RIVNc",
+  "bareTicker": "RIVN",
+  "name": "Rivian Automotive, Inc.",
+  "contractAddress": "0xB2000000000000000000003e4249C65bd6c037d9",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rivnc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BOOTc",
+  "bareTicker": "BOOT",
+  "name": "Boot Barn Holdings, Inc.",
+  "contractAddress": "0xB2000000000000000000003E5e2892158e25DD7b",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/bootc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SOFIc",
+  "bareTicker": "SOFI",
+  "name": "SoFi Technologies, Inc.",
+  "contractAddress": "0xB2000000000000000000003eF37a7c863DC1482A",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sofic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SNAPc",
+  "bareTicker": "SNAP",
+  "name": "Snap Inc.",
+  "contractAddress": "0xb2000000000000000000003F265aB1f74Dd89AC0",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/snapc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "FIGc",
+  "bareTicker": "FIG",
+  "name": "Figma, Inc.",
+  "contractAddress": "0xb2000000000000000000003Fa80315bFd87eFed8",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/figc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SWBIc",
+  "bareTicker": "SWBI",
+  "name": "Smith & Wesson Brands, Inc.",
+  "contractAddress": "0xb2000000000000000000003FE90a64263B7F9E74",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/swbic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CELHc",
+  "bareTicker": "CELH",
+  "name": "Celsius Holdings, Inc.",
+  "contractAddress": "0xB2000000000000000000004161B4168d03841511",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/celhc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "TEAMc",
+  "bareTicker": "TEAM",
+  "name": "Atlassian Corporation",
+  "contractAddress": "0xB2000000000000000000004217B9b4f6f6aCb7B8",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/teamc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "DJTc",
+  "bareTicker": "DJT",
+  "name": "Trump Media & Technology Group Corp.",
+  "contractAddress": "0xb200000000000000000000428E3a3eebBb20692B",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/djtc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ITc",
+  "bareTicker": "IT",
+  "name": "Gartner, Inc.",
+  "contractAddress": "0xB20000000000000000000042CBbae483635C3774",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/itc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CROXc",
+  "bareTicker": "CROX",
+  "name": "Crocs, Inc.",
+  "contractAddress": "0xb200000000000000000000431a5C1E48E3b1d130",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/croxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "WULFc",
+  "bareTicker": "WULF",
+  "name": "TeraWulf Inc.",
+  "contractAddress": "0xb200000000000000000000432a1d2Bd864ACEc82",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/wulfc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "HIMSc",
+  "bareTicker": "HIMS",
+  "name": "Hims & Hers Health, Inc.",
+  "contractAddress": "0xB20000000000000000000043a599976181Bcf336",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/himsc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "WENc",
+  "bareTicker": "WEN",
+  "name": "Wendy's Co",
+  "contractAddress": "0xB20000000000000000000044E3CD7a0E1028E57a",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/wenc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PYPLc",
+  "bareTicker": "PYPL",
+  "name": "PayPal Holdings, Inc.",
+  "contractAddress": "0xb200000000000000000000450ad3abE5d4846c6E",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/pyplc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ALABc",
+  "bareTicker": "ALAB",
+  "name": "Astera Labs, Inc.",
+  "contractAddress": "0xb200000000000000000000476C5a355AbE1a2794",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/alabc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MSTRc",
+  "bareTicker": "MSTR",
+  "name": "Strategy Inc.",
+  "contractAddress": "0xb2000000000000000000004884b426556b92883d",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/assets/tokenized-stocks/mstrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "IBITc",
+  "bareTicker": "IBIT",
+  "name": "iShares Bitcoin Trust ETF",
+  "contractAddress": "0xb20000000000000000000048BE148e888f416CB7",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ibitc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "TKRc",
+  "bareTicker": "TKR",
+  "name": "The Timken Company",
+  "contractAddress": "0xB20000000000000000000049B9fC3b3c8C9402ff",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/tkrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AMGNc",
+  "bareTicker": "AMGN",
+  "name": "Amgen Inc.",
+  "contractAddress": "0xB20000000000000000000049d38a179C97E33381",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/amgnc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SNOWc",
+  "bareTicker": "SNOW",
+  "name": "Snowflake Inc.",
+  "contractAddress": "0xB2000000000000000000004AcDC9A922FCfBCc7f",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/snowc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "INTCc",
+  "bareTicker": "INTC",
+  "name": "Intel Corporation",
+  "contractAddress": "0xB2000000000000000000004AFF16039bA04bdFBc",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/intcc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AXONc",
+  "bareTicker": "AXON",
+  "name": "Axon Enterprise, Inc.",
+  "contractAddress": "0xb2000000000000000000004cc3E96cEb78541d33",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/axonc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "VOYGc",
+  "bareTicker": "VOYG",
+  "name": "Voyager Technologies, Inc.",
+  "contractAddress": "0xb2000000000000000000004F13a2441D3C82eE54",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/voygc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "FLYc",
+  "bareTicker": "FLY",
+  "name": "Firefly Aerospace Inc.",
+  "contractAddress": "0xB2000000000000000000004fc7a0C25178A0D633",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/flyc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AALc",
+  "bareTicker": "AAL",
+  "name": "American Airlines Group Inc.",
+  "contractAddress": "0xB2000000000000000000004FeB8D277Dd14b08Bb",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/aalc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RXRXc",
+  "bareTicker": "RXRX",
+  "name": "Recursion Pharmaceuticals, Inc.",
+  "contractAddress": "0xb200000000000000000000501Ef81F911eB57656",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rxrxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "DELLc",
+  "bareTicker": "DELL",
+  "name": "Dell Technologies Inc.",
+  "contractAddress": "0xb20000000000000000000050fE6d1Ef35B02E8fD",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/dellc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BIRDc",
+  "bareTicker": "BIRD",
+  "name": "Smartbird, Inc.",
+  "contractAddress": "0xB200000000000000000000535fE96f18204BFD96",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/birdc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ULTAc",
+  "bareTicker": "ULTA",
+  "name": "Ulta Beauty, Inc.",
+  "contractAddress": "0xb20000000000000000000053d000bAC95662D1e4",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ultac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NTLAc",
+  "bareTicker": "NTLA",
+  "name": "Intellia Therapeutics, Inc.",
+  "contractAddress": "0xB20000000000000000000054a4a3659B55272125",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ntlac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "IQQc",
+  "bareTicker": "IQQ",
+  "name": "iShares Nasdaq 100 ETF",
+  "contractAddress": "0xB20000000000000000000054E32549296d805CB2",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/iqqc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SBETc",
+  "bareTicker": "SBET",
+  "name": "Sharplink, Inc.",
+  "contractAddress": "0xb200000000000000000000559eC0BEdaacf436eA",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sbetc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CLOVc",
+  "bareTicker": "CLOV",
+  "name": "Clover Health Investments, Corp.",
+  "contractAddress": "0xb20000000000000000000055e63C4c1cDC6b7A36",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/clovc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "QCOMc",
+  "bareTicker": "QCOM",
+  "name": "Qualcomm Incorporated",
+  "contractAddress": "0xB2000000000000000000005672D78eFF30D24665",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/qcomc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ARTYc",
+  "bareTicker": "ARTY",
+  "name": "iShares Future AI & Tech ETF",
+  "contractAddress": "0xB200000000000000000000568E6b6a8096AA847C",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/artyc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NFLXc",
+  "bareTicker": "NFLX",
+  "name": "Netflix Inc",
+  "contractAddress": "0xb20000000000000000000058B8c947e44011dFE6",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/nflx.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "IONQc",
+  "bareTicker": "IONQ",
+  "name": "IonQ, Inc.",
+  "contractAddress": "0xb20000000000000000000058F143099d5F79b0ec",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ionqc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "FIGRc",
+  "bareTicker": "FIGR",
+  "name": "Figure Technology Solutions, Inc.",
+  "contractAddress": "0xb2000000000000000000005A41bef59807119850",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/figrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NOKc",
+  "bareTicker": "NOK",
+  "name": "Nokia Corporation",
+  "contractAddress": "0xB2000000000000000000005ac674f707E357409c",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/nokc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NDSNc",
+  "bareTicker": "NDSN",
+  "name": "Nordson Corporation",
+  "contractAddress": "0xb2000000000000000000005B1E5aD3c6aeaBedDd",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ndsnc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MNSTc",
+  "bareTicker": "MNST",
+  "name": "Monster Beverage Corporation",
+  "contractAddress": "0xb2000000000000000000005BCdE0a6926919FEF9",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/mnstc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RBLXc",
+  "bareTicker": "RBLX",
+  "name": "Roblox Corporation",
+  "contractAddress": "0xB2000000000000000000005bd7AE89b9E6189Bb5",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rblxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "DNUTc",
+  "bareTicker": "DNUT",
+  "name": "Krispy Kreme, Inc.",
+  "contractAddress": "0xB2000000000000000000005c41b0018612629072",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/dnutc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "YUMc",
+  "bareTicker": "YUM",
+  "name": "YUM! Brands, Inc.",
+  "contractAddress": "0xB2000000000000000000005C8324136dE0f4134a",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/yumc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AEOc",
+  "bareTicker": "AEO",
+  "name": "American Eagle Outfitters, Inc.",
+  "contractAddress": "0xB2000000000000000000006064f8EC027f042294",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/aeoc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "YETIc",
+  "bareTicker": "YETI",
+  "name": "YETI Holdings, Inc.",
+  "contractAddress": "0xb200000000000000000000613C15F118DF2b189B",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/yetic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "VALEc",
+  "bareTicker": "VALE",
+  "name": "Vale S.A.",
+  "contractAddress": "0xB20000000000000000000063376b142C0764B489",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/valec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "REGNc",
+  "bareTicker": "REGN",
+  "name": "Regeneron Pharmaceuticals, Inc.",
+  "contractAddress": "0xb2000000000000000000006377b3C06A3e3e9ae5",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/regnc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CRMc",
+  "bareTicker": "CRM",
+  "name": "Salesforce, Inc.",
+  "contractAddress": "0xB2000000000000000000006432a3a7991e718DBB",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/crmc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PURRc",
+  "bareTicker": "PURR",
+  "name": "Hyperliquid Strategies Inc",
+  "contractAddress": "0xB20000000000000000000065ca0F772a5502E976",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/purrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SMCIc",
+  "bareTicker": "SMCI",
+  "name": "Super Micro Computer, Inc.",
+  "contractAddress": "0xB20000000000000000000065F11d53A1e442bB84",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/smcic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RDDTc",
+  "bareTicker": "RDDT",
+  "name": "Reddit, Inc.",
+  "contractAddress": "0xb20000000000000000000066242d4067724cB7A1",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rddtc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "LUNRc",
+  "bareTicker": "LUNR",
+  "name": "Intuitive Machines, Inc.",
+  "contractAddress": "0xB200000000000000000000674E1325DBdF06B309",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/lunrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PZZAc",
+  "bareTicker": "PZZA",
+  "name": "Papa John’s International, Inc.",
+  "contractAddress": "0xb20000000000000000000068987dacde1dB79Cd4",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/pzzac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CIFRc",
+  "bareTicker": "CIFR",
+  "name": "Cipher Digital Inc.",
+  "contractAddress": "0xB200000000000000000000690275843B6e246286",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cifrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "FLNCc",
+  "bareTicker": "FLNC",
+  "name": "Fluence Energy, Inc.",
+  "contractAddress": "0xB200000000000000000000695b10DD3E1B0EA070",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/flncc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ELFc",
+  "bareTicker": "ELF",
+  "name": "e.l.f. Beauty, Inc.",
+  "contractAddress": "0xb2000000000000000000006b7f6966EE0453E251",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/elfc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "TERc",
+  "bareTicker": "TER",
+  "name": "Teradyne, Inc.",
+  "contractAddress": "0xB2000000000000000000006BC65AF32d24870A2d",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/terc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PATHc",
+  "bareTicker": "PATH",
+  "name": "UiPath, Inc.",
+  "contractAddress": "0xB2000000000000000000006D02167C4864e72bD2",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/pathc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "GLXYc",
+  "bareTicker": "GLXY",
+  "name": "Galaxy Digital Inc.",
+  "contractAddress": "0xB2000000000000000000006de7888c3FffD803ac",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/glxyc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "HUTc",
+  "bareTicker": "HUT",
+  "name": "Hut 8 Corp.",
+  "contractAddress": "0xb2000000000000000000006Ee1C139a723872e09",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/hutc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "HOODc",
+  "bareTicker": "HOOD",
+  "name": "Robinhood Markets, Inc.",
+  "contractAddress": "0xb2000000000000000000006F944897540579D3f2",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/hoodc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CBRSc",
+  "bareTicker": "CBRS",
+  "name": "Cerebras Systems Inc.",
+  "contractAddress": "0xb200000000000000000000720133EeDF525f93E2",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cbrsc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AIc",
+  "bareTicker": "AI",
+  "name": "C3.ai, Inc.",
+  "contractAddress": "0xb20000000000000000000072B5C2B2D18Ee8A2a5",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/aic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BALLc",
+  "bareTicker": "BALL",
+  "name": "Ball Corporation",
+  "contractAddress": "0xb200000000000000000000747BFfA52Fe2C2510B",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ballc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ZSc",
+  "bareTicker": "ZS",
+  "name": "Zscaler, Inc.",
+  "contractAddress": "0xB20000000000000000000076A288B15B61Ec78F6",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/zsc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "GMEc",
+  "bareTicker": "GME",
+  "name": "GameStop Corp.",
+  "contractAddress": "0xb2000000000000000000007790ed6E48e06eD935",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/gmec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BIIBc",
+  "bareTicker": "BIIB",
+  "name": "Biogen Inc.",
+  "contractAddress": "0xB20000000000000000000077bbd6469ecFE8c0b4",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/biibc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "IBRXc",
+  "bareTicker": "IBRX",
+  "name": "ImmunityBio, Inc.",
+  "contractAddress": "0xB20000000000000000000077D13D6c79B6C11c5A",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ibrxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NVDAc",
+  "bareTicker": "NVDA",
+  "name": "NVIDIA Corporation",
+  "contractAddress": "0xb20000000000000000000078ee7ce2fE4908108C",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/nvda.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "VSTc",
+  "bareTicker": "VST",
+  "name": "Vistra Corp.",
+  "contractAddress": "0xB20000000000000000000079DC24fe2FBD09110f",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/vstc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SLVc",
+  "bareTicker": "SLV",
+  "name": "iShares Silver Trust",
+  "contractAddress": "0xb2000000000000000000007A1715f7C6CBa6A3d9",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/slvc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "UPSTc",
+  "bareTicker": "UPST",
+  "name": "Upstart Holdings, Inc.",
+  "contractAddress": "0xB2000000000000000000007A8a3Ab2d3b319036D",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/upstc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ENPHc",
+  "bareTicker": "ENPH",
+  "name": "Enphase Energy, Inc.",
+  "contractAddress": "0xB2000000000000000000007a90b2D9Ed101035A8",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/enphc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SPCXc",
+  "bareTicker": "SPCX",
+  "name": "Space Exploration Technologies Corp.",
+  "contractAddress": "0xb2000000000000000000007b9fcbd005511aCBd5",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/spacex.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "APLDc",
+  "bareTicker": "APLD",
+  "name": "Applied Digital Corporation",
+  "contractAddress": "0xb2000000000000000000007Cbdf8fa3861E51721",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/apldc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PLTRc",
+  "bareTicker": "PLTR",
+  "name": "Palantir Technologies Inc.",
+  "contractAddress": "0xb2000000000000000000007d16372840dF4dAbbe",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/assets/tokenized-stocks/pltrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SGOVc",
+  "bareTicker": "SGOV",
+  "name": "iShares 0-3 Month Treasury Bond ETF",
+  "contractAddress": "0xb2000000000000000000007f82332A8339284597",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sgovc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "EATc",
+  "bareTicker": "EAT",
+  "name": "Brinker International, Inc.",
+  "contractAddress": "0xB200000000000000000000808E9CCA9ED8e4Da61",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/eatc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CIENc",
+  "bareTicker": "CIEN",
+  "name": "Ciena Corporation",
+  "contractAddress": "0xB2000000000000000000008258e8647CEa5F4A19",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cienc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NOWc",
+  "bareTicker": "NOW",
+  "name": "ServiceNow, Inc.",
+  "contractAddress": "0xB20000000000000000000082Cd2C7801305808Df",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/assets/tokenized-stocks/nowc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ONc",
+  "bareTicker": "ON",
+  "name": "ON Semiconductor Corporation",
+  "contractAddress": "0xB20000000000000000000085367ee92c15B5F613",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/onc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MDBc",
+  "bareTicker": "MDB",
+  "name": "MongoDB, Inc.",
+  "contractAddress": "0xB20000000000000000000086ffFb23cBfbb1F1D8",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/mdbc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "UAAc",
+  "bareTicker": "UAA",
+  "name": "Under Armour, Inc.",
+  "contractAddress": "0xb200000000000000000000879A74C76C73a27d71",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/uaac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "WWc",
+  "bareTicker": "WW",
+  "name": "WW International, Inc.",
+  "contractAddress": "0xb20000000000000000000089221e238277d52515",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/wwc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AFRMc",
+  "bareTicker": "AFRM",
+  "name": "Affirm Holdings, Inc.",
+  "contractAddress": "0xb200000000000000000000896d4cF2f1866d9bCe",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/afrmc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "Wc",
+  "bareTicker": "W",
+  "name": "Wayfair Inc.",
+  "contractAddress": "0xb20000000000000000000089BC72C3E637a02AdB",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/wc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ACHRc",
+  "bareTicker": "ACHR",
+  "name": "Archer Aviation Inc.",
+  "contractAddress": "0xb2000000000000000000008a494D531D88cF55d6",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/achrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "TTDc",
+  "bareTicker": "TTD",
+  "name": "The Trade Desk, Inc.",
+  "contractAddress": "0xB2000000000000000000008baF7bb82e4C37743f",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ttdc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "METAc",
+  "bareTicker": "META",
+  "name": "Meta Platforms Inc.",
+  "contractAddress": "0xb2000000000000000000008bC8786B856E61707C",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/meta.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "GLWc",
+  "bareTicker": "GLW",
+  "name": "Corning Incorporated",
+  "contractAddress": "0xB2000000000000000000008C06c1B3E7590ac982",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/glwc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NVOc",
+  "bareTicker": "NVO",
+  "name": "Novo Nordisk A/S",
+  "contractAddress": "0xb2000000000000000000008D5328e9208773dC58",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/nvoc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "WOLFc",
+  "bareTicker": "WOLF",
+  "name": "Wolfspeed, Inc.",
+  "contractAddress": "0xB2000000000000000000008Df9Bc22Db1d7dA2a5",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/wolfc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PMc",
+  "bareTicker": "PM",
+  "name": "Philip Morris International Inc.",
+  "contractAddress": "0xB2000000000000000000008FC2A8C23cf5937b66",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/pmc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "WDCc",
+  "bareTicker": "WDC",
+  "name": "Western Digital Corporation",
+  "contractAddress": "0xb2000000000000000000008fde21a1F5c69FeC0b",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/wdcc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "Uc",
+  "bareTicker": "U",
+  "name": "Unity Software Inc.",
+  "contractAddress": "0xB200000000000000000000902F48CBa1f39149F7",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/uc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "JNJc",
+  "bareTicker": "JNJ",
+  "name": "Johnson & Johnson",
+  "contractAddress": "0xb20000000000000000000090658e3f9b29E2f5C2",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/jnjc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "OKLOc",
+  "bareTicker": "OKLO",
+  "name": "Oklo Inc.",
+  "contractAddress": "0xB2000000000000000000009188EDFd2FCc8cc81e",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/okloc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PTONc",
+  "bareTicker": "PTON",
+  "name": "Peloton Interactive, Inc.",
+  "contractAddress": "0xB2000000000000000000009272A491812842Aa84",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ptonc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SRPTc",
+  "bareTicker": "SRPT",
+  "name": "Sarepta Therapeutics, Inc.",
+  "contractAddress": "0xB200000000000000000000964b7F3f335d7e70B5",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/srptc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SMRc",
+  "bareTicker": "SMR",
+  "name": "NuScale Power Corporation",
+  "contractAddress": "0xb200000000000000000000978546Fe604b8dcbC6",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/smrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "VKTXc",
+  "bareTicker": "VKTX",
+  "name": "Viking Therapeutics, Inc.",
+  "contractAddress": "0xb200000000000000000000979eF4Dd6A001b58b1",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/vktxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "INTUc",
+  "bareTicker": "INTU",
+  "name": "Intuit Inc.",
+  "contractAddress": "0xb200000000000000000000989432cD85947EE845",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/intuc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "LULUc",
+  "bareTicker": "LULU",
+  "name": "lululemon athletica inc.",
+  "contractAddress": "0xB200000000000000000000989dc22D3656717734",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/luluc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "HPQc",
+  "bareTicker": "HPQ",
+  "name": "HP Inc.",
+  "contractAddress": "0xB2000000000000000000009a3602cF5d020afA98",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/hpqc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AMATc",
+  "bareTicker": "AMAT",
+  "name": "Applied Materials, Inc.",
+  "contractAddress": "0xb2000000000000000000009C1A6794874DdAb197",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/amatc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PRc",
+  "bareTicker": "PR",
+  "name": "Permian Resources Corporation",
+  "contractAddress": "0xB200000000000000000000a0390525880C1ac72B",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/prc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "COMPc",
+  "bareTicker": "COMP",
+  "name": "Compass, Inc.",
+  "contractAddress": "0xB200000000000000000000A1d16a625A68F38811",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/compc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SONYc",
+  "bareTicker": "SONY",
+  "name": "Sony Group Corporation",
+  "contractAddress": "0xb200000000000000000000a26326a922FFA87f6C",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sonyc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MARAc",
+  "bareTicker": "MARA",
+  "name": "MARA Holdings, Inc.",
+  "contractAddress": "0xB200000000000000000000a310e034E09186Fb2d",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/marac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CHWYc",
+  "bareTicker": "CHWY",
+  "name": "Chewy, Inc.",
+  "contractAddress": "0xb200000000000000000000A5E12a1842DfcDb118",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/chwyc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "DUOLc",
+  "bareTicker": "DUOL",
+  "name": "Duolingo, Inc.",
+  "contractAddress": "0xb200000000000000000000A613D12dEAfBBb1Db7",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/duolc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "KODKc",
+  "bareTicker": "KODK",
+  "name": "Eastman Kodak Company",
+  "contractAddress": "0xb200000000000000000000a63E35E673e3776B88",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/kodkc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "KRMNc",
+  "bareTicker": "KRMN",
+  "name": "Karman Holdings Inc.",
+  "contractAddress": "0xB200000000000000000000A70e43DfF7aCC203B0",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/krmnc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "COHRc",
+  "bareTicker": "COHR",
+  "name": "Coherent Corp.",
+  "contractAddress": "0xB200000000000000000000A8C925F62e6D194715",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cohrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MSFTc",
+  "bareTicker": "MSFT",
+  "name": "Microsoft Corporation",
+  "contractAddress": "0xB200000000000000000000Ab99cFa739E253872B",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/msft.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "GILDc",
+  "bareTicker": "GILD",
+  "name": "Gilead Sciences, Inc.",
+  "contractAddress": "0xb200000000000000000000AcccFe56da68b19a0D",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/gildc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "FSLRc",
+  "bareTicker": "FSLR",
+  "name": "First Solar, Inc.",
+  "contractAddress": "0xb200000000000000000000b096f2f6021Ac39617",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/fslrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ASTSc",
+  "bareTicker": "ASTS",
+  "name": "AST SpaceMobile, Inc.",
+  "contractAddress": "0xB200000000000000000000B1a29cF17A1819288a",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/astsc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RUNc",
+  "bareTicker": "RUN",
+  "name": "Sunrun Inc.",
+  "contractAddress": "0xb200000000000000000000b1b9200405Fb52A8cF",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/runc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "VRTc",
+  "bareTicker": "VRT",
+  "name": "Vertiv Holdings Co",
+  "contractAddress": "0xB200000000000000000000b2E8dBA585B1ffB158",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/vrtc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "INFQc",
+  "bareTicker": "INFQ",
+  "name": "Infleqtion, Inc.",
+  "contractAddress": "0xb200000000000000000000b387255897C96fA9B1",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/infqc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SGc",
+  "bareTicker": "SG",
+  "name": "Sweetgreen, Inc.",
+  "contractAddress": "0xB200000000000000000000b57f99Acec3A7490D0",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sgc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "WOOFc",
+  "bareTicker": "WOOF",
+  "name": "Petco Health and Wellness Company, Inc.",
+  "contractAddress": "0xB200000000000000000000b5e07d13B2D68D60Dd",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/woofc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "VRTXc",
+  "bareTicker": "VRTX",
+  "name": "Vertex Pharmaceuticals Incorporated",
+  "contractAddress": "0xb200000000000000000000B92922f6d0c592a456",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/vrtxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "GAPc",
+  "bareTicker": "GAP",
+  "name": "The Gap, Inc.",
+  "contractAddress": "0xb200000000000000000000bBA79A25EdfD4B66c0",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/gapc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RIOTc",
+  "bareTicker": "RIOT",
+  "name": "Riot Platforms, Inc.",
+  "contractAddress": "0xb200000000000000000000bd0C7627b663c581A6",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/riotc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "QSc",
+  "bareTicker": "QS",
+  "name": "QuantumScape Corporation",
+  "contractAddress": "0xb200000000000000000000bD938fa95e3E20c5A1",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/qsc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "DASHc",
+  "bareTicker": "DASH",
+  "name": "DoorDash, Inc.",
+  "contractAddress": "0xb200000000000000000000bf391678bf2e38CedB",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/dashc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CLFc",
+  "bareTicker": "CLF",
+  "name": "Cleveland-Cliffs Inc.",
+  "contractAddress": "0xb200000000000000000000bf75A42183508f2614",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/clfc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RGTIc",
+  "bareTicker": "RGTI",
+  "name": "Rigetti Computing, Inc.",
+  "contractAddress": "0xb200000000000000000000C22fFF2785Bb27b39A",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rgtic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AAPLc",
+  "bareTicker": "AAPL",
+  "name": "Apple Inc.",
+  "contractAddress": "0xb200000000000000000000C2e324d24d7eEcd1fb",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/aapl.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ADIc",
+  "bareTicker": "ADI",
+  "name": "Analog Devices, Inc.",
+  "contractAddress": "0xB200000000000000000000c33e458d1f892A7917",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/adic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "UNHc",
+  "bareTicker": "UNH",
+  "name": "UnitedHealth Group Incorporated",
+  "contractAddress": "0xb200000000000000000000c367d37d07150182A2",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/unhc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BUDc",
+  "bareTicker": "BUD",
+  "name": "Anheuser-Busch InBev SA/NV",
+  "contractAddress": "0xB200000000000000000000c36ce081Dd09e86cA2",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/budc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SBUXc",
+  "bareTicker": "SBUX",
+  "name": "Starbucks Corporation",
+  "contractAddress": "0xb200000000000000000000C3dE197eAC6faA1e64",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sbuxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "NVAXc",
+  "bareTicker": "NVAX",
+  "name": "Novavax Inc",
+  "contractAddress": "0xB200000000000000000000C597c476FCf9Aed3a8",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/nvaxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PLUGc",
+  "bareTicker": "PLUG",
+  "name": "Plug Power Inc.",
+  "contractAddress": "0xB200000000000000000000C6dbAe193C95C4E056",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/plugc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "TGTc",
+  "bareTicker": "TGT",
+  "name": "Target Corporation",
+  "contractAddress": "0xb200000000000000000000c715439d0CC5A8c67d",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/tgtc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PDDc",
+  "bareTicker": "PDD",
+  "name": "PDD Holdings Inc.",
+  "contractAddress": "0xB200000000000000000000c8A7223510467D8563",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/pddc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "QUBTc",
+  "bareTicker": "QUBT",
+  "name": "Quantum Computing Inc.",
+  "contractAddress": "0xb200000000000000000000CA425ab42e07C35bC3",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/qubtc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BILIc",
+  "bareTicker": "BILI",
+  "name": "Bilibili Inc.",
+  "contractAddress": "0xb200000000000000000000ca7C6D1438e7245eb6",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/bilic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "UBERc",
+  "bareTicker": "UBER",
+  "name": "Uber Technologies, Inc.",
+  "contractAddress": "0xb200000000000000000000cAE20cb1446462e24c",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/uberc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PLc",
+  "bareTicker": "PL",
+  "name": "Planet Labs PBC",
+  "contractAddress": "0xB200000000000000000000cB6B2f4e33f0471556",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/plc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RDWc",
+  "bareTicker": "RDW",
+  "name": "Redwire Corporation",
+  "contractAddress": "0xB200000000000000000000cd7dFaef0423F1f103",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rdwc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AMCc",
+  "bareTicker": "AMC",
+  "name": "AMC Entertainment Holdings, Inc.",
+  "contractAddress": "0xB200000000000000000000CD7e6b8042cb7c2BB5",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/amcc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "Fc",
+  "bareTicker": "F",
+  "name": "Ford Motor Company",
+  "contractAddress": "0xB200000000000000000000CE4f8fC7ba5cA0359b",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/fc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AAOIc",
+  "bareTicker": "AAOI",
+  "name": "Applied Optoelectronics Inc",
+  "contractAddress": "0xb200000000000000000000cf36D05963A3E2205c",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/aaoic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AURc",
+  "bareTicker": "AUR",
+  "name": "Aurora Innovation, Inc.",
+  "contractAddress": "0xb200000000000000000000cF62D7125cC77D2F96",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/aurc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "TEMc",
+  "bareTicker": "TEM",
+  "name": "Tempus AI, Inc.",
+  "contractAddress": "0xb200000000000000000000d033253ABB1104107b",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/temc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BIDUc",
+  "bareTicker": "BIDU",
+  "name": "Baidu, Inc.",
+  "contractAddress": "0xb200000000000000000000d2b7D9aeE52F6C6BEf",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/biduc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MCDc",
+  "bareTicker": "MCD",
+  "name": "McDonald's Corporation",
+  "contractAddress": "0xb200000000000000000000d2f4cf2f7DEBB244BB",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/mcd.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "LUVc",
+  "bareTicker": "LUV",
+  "name": "Southwest Airlines Company",
+  "contractAddress": "0xb200000000000000000000d5c0393796E92FCAB0",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/luvc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "LIc",
+  "bareTicker": "LI",
+  "name": "Li Auto Inc.",
+  "contractAddress": "0xb200000000000000000000D61eFD9F54A23ef9eB",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/lic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "HPEc",
+  "bareTicker": "HPE",
+  "name": "Hewlett Packard Enterprise Company",
+  "contractAddress": "0xB200000000000000000000d8aEccF70906AB125d",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/hpec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AMZNc",
+  "bareTicker": "AMZN",
+  "name": "Amazon.com Inc.",
+  "contractAddress": "0xb200000000000000000000d9192b6B456483C2E8",
+  "decimals": 8,
+  "primary": true,
+  "icon": "/tokens/amzn.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SAPc",
+  "bareTicker": "SAP",
+  "name": "SAP SE",
+  "contractAddress": "0xb200000000000000000000da6F64c306234127E0",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/sapc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CEGc",
+  "bareTicker": "CEG",
+  "name": "Constellation Energy Corporation",
+  "contractAddress": "0xb200000000000000000000Da9874B62B55e791b5",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cegc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "KLACc",
+  "bareTicker": "KLAC",
+  "name": "KLA Corporation",
+  "contractAddress": "0xB200000000000000000000DBa9e310296C1066C0",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/klacc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "GTLBc",
+  "bareTicker": "GTLB",
+  "name": "GitLab Inc.",
+  "contractAddress": "0xb200000000000000000000df14B76C292A32982d",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/gtlbc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "TAPc",
+  "bareTicker": "TAP",
+  "name": "Molson Coors Beverage Company",
+  "contractAddress": "0xb200000000000000000000e0B9460c97F38f412F",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/tapc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "PUMPc",
+  "bareTicker": "PUMP",
+  "name": "ProPetro Holding Corp.",
+  "contractAddress": "0xB200000000000000000000E1b0b17fD671771813",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/pumpc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MRNAc",
+  "bareTicker": "MRNA",
+  "name": "Moderna, Inc.",
+  "contractAddress": "0xB200000000000000000000e215e9B76ecBA02468",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/mrnac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ZBRAc",
+  "bareTicker": "ZBRA",
+  "name": "Zebra Technologies Corporation",
+  "contractAddress": "0xb200000000000000000000e2C4CB0F18B68Cc776",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/zbrac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BACc",
+  "bareTicker": "BAC",
+  "name": "Bank of America Corporation",
+  "contractAddress": "0xB200000000000000000000E3e784CDF88Df2959d",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/bacc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CMGc",
+  "bareTicker": "CMG",
+  "name": "Chipotle Mexican Grill, Inc.",
+  "contractAddress": "0xB200000000000000000000E4A60215E10D6D8c2b",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cmgc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RTXc",
+  "bareTicker": "RTX",
+  "name": "RTX Corporation",
+  "contractAddress": "0xB200000000000000000000e6Eb8A05D09d73DAD5",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rtxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "ANETc",
+  "bareTicker": "ANET",
+  "name": "Arista Networks, Inc.",
+  "contractAddress": "0xB200000000000000000000E71D4E45D1421251cb",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/anetc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "WRDc",
+  "bareTicker": "WRD",
+  "name": "WeRide Inc.",
+  "contractAddress": "0xb200000000000000000000e88EFe88D8aDE3f0dA",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/wrdc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "IEMGc",
+  "bareTicker": "IEMG",
+  "name": "iShares Core MSCI Emerging Markets ETF",
+  "contractAddress": "0xB200000000000000000000E8b282538c6CdEBdD7",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/iemgc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "RKLBc",
+  "bareTicker": "RKLB",
+  "name": "Rocket Lab Corporation",
+  "contractAddress": "0xb200000000000000000000e8E50CBbb9a3861a3C",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/rklbc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BMNRc",
+  "bareTicker": "BMNR",
+  "name": "BitMine Immersion Technologies, Inc.",
+  "contractAddress": "0xB200000000000000000000eA2df44A307CaB279C",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/bmnrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MRVLc",
+  "bareTicker": "MRVL",
+  "name": "Marvell Technology, Inc.",
+  "contractAddress": "0xB200000000000000000000eC3c4c7395Cc609813",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/mrvlc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "COPc",
+  "bareTicker": "COP",
+  "name": "ConocoPhillips",
+  "contractAddress": "0xB200000000000000000000eC622942B76a2d3b21",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/copc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "LITEc",
+  "bareTicker": "LITE",
+  "name": "Lumentum Holdings Inc",
+  "contractAddress": "0xB200000000000000000000eDA6C2c6F11E0F838f",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/litec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "IVVc",
+  "bareTicker": "IVV",
+  "name": "iShares Core S&P 500 ETF",
+  "contractAddress": "0xb200000000000000000000EdD89A22DAA6Fc7810",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ivvc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "FIZZc",
+  "bareTicker": "FIZZ",
+  "name": "National Beverage Corp.",
+  "contractAddress": "0xB200000000000000000000ee6fD7De967ea1A0DC",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/fizzc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "SOXXc",
+  "bareTicker": "SOXX",
+  "name": "iShares Semiconductor ETF",
+  "contractAddress": "0xb200000000000000000000eFd976D1442314Ec82",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/soxxc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CRWVc",
+  "bareTicker": "CRWV",
+  "name": "CoreWeave, Inc.",
+  "contractAddress": "0xB200000000000000000000F111184A74720787E6",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/crwvc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "LLYc",
+  "bareTicker": "LLY",
+  "name": "Eli Lilly & Co",
+  "contractAddress": "0xB200000000000000000000f1a0F91e34892E4718",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/llyc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CAKEc",
+  "bareTicker": "CAKE",
+  "name": "Cheesecake Factory Inc",
+  "contractAddress": "0xb200000000000000000000f215E4C890CFb7176B",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cakec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "HSAIc",
+  "bareTicker": "HSAI",
+  "name": "Hesai Group",
+  "contractAddress": "0xb200000000000000000000f3049F4aa834b23b64",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/hsaic.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "GEc",
+  "bareTicker": "GE",
+  "name": "General Electric Company",
+  "contractAddress": "0xb200000000000000000000F5049c6a6F3a47348d",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/gec.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "INFYc",
+  "bareTicker": "INFY",
+  "name": "Infosys Limited",
+  "contractAddress": "0xb200000000000000000000F6b0417af5F52341FC",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/infyc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "TTWOc",
+  "bareTicker": "TTWO",
+  "name": "Take-Two Interactive Software, Inc.",
+  "contractAddress": "0xB200000000000000000000f720C26062Bc3067Da",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/ttwoc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CLSKc",
+  "bareTicker": "CLSK",
+  "name": "CleanSpark, Inc.",
+  "contractAddress": "0xB200000000000000000000fa63cFFF5c794dbB95",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/clskc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "HYMCc",
+  "bareTicker": "HYMC",
+  "name": "Hycroft Mining Holding Corporation",
+  "contractAddress": "0xb200000000000000000000fbC17101E786511A5E",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/hymcc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "AVGOc",
+  "bareTicker": "AVGO",
+  "name": "Broadcom Inc.",
+  "contractAddress": "0xB200000000000000000000Fc737aeA6196aB5a4c",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/avgoc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "EMRc",
+  "bareTicker": "EMR",
+  "name": "Emerson Electric Co.",
+  "contractAddress": "0xB200000000000000000000FCD9C2A4Ee4A2B5481",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/emrc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "BAc",
+  "bareTicker": "BA",
+  "name": "The Boeing Company",
+  "contractAddress": "0xB200000000000000000000Fd10D35a781efB5C2F",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/bac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "MUc",
+  "bareTicker": "MU",
+  "name": "Micron Technology Inc.",
+  "contractAddress": "0xb200000000000000000000Fd2f87532B90095211",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/muc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "VVVc",
+  "bareTicker": "VVV",
+  "name": "Valvoline Inc",
+  "contractAddress": "0xb200000000000000000000FEC679b39992F67627",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/vvvc.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "CVNAc",
+  "bareTicker": "CVNA",
+  "name": "Carvana Co.",
+  "contractAddress": "0xb200000000000000000000Ffb10718f880A48274",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/cvnac.png",
+  "transferPaused": false
+ },
+ {
+  "symbol": "KOc",
+  "bareTicker": "KO",
+  "name": "The Coca-Cola Company",
+  "contractAddress": "0xb200000000000000000000ffef181DB6dC5ed6A3",
+  "decimals": 8,
+  "primary": false,
+  "icon": "/assets/tokenized-stocks/koc.png",
+  "transferPaused": false
+ }
+]

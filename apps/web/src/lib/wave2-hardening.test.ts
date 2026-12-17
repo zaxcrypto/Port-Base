@@ -2,9 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/tokenized-stock-feed", () => ({
   getCachedEthUsdPrice: vi.fn(),
+  // An empty feed keeps the pricing ladder deterministic: the stored snapshot NAV carries the
+  // 2x ceiling instead of whatever the issuer happens to publish while the suite runs.
+  coinbaseTokenizedStocks: vi.fn().mockResolvedValue([]),
+  tokenizedStockMarketPriceUsd: vi.fn().mockResolvedValue(null),
 }));
 
 import { getCachedEthUsdPrice } from "@/lib/tokenized-stock-feed";
+import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
 import { envelopeUnitPriceUsd, PriceUnavailableError } from "./spend-pricing";
 import { storedClaimFee } from "./fees";
 import { assertSwapVenueAllowed, isAllowedSwapTarget, SwapVenueNotAllowedError } from "./swap-allowlist";
@@ -24,9 +29,17 @@ describe("envelopeUnitPriceUsd (M-4 conservative pricing)", () => {
     mockedEthPrice.mockResolvedValueOnce(3000);
     await expect(envelopeUnitPriceUsd("ETH")).resolves.toBe(3000);
   });
-  it("uses the conservative 2x ceiling for stocks with no live price", async () => {
+  it("uses the conservative 2x ceiling over the snapshot NAV when the feed has no live price", async () => {
     const price = await envelopeUnitPriceUsd("AMZN");
-    expect(price).toBeCloseTo(262.4 * 2, 6);
+    const nav = catalogEntryFor("AMZN")?.navPrice;
+    expect(typeof nav).toBe("number");
+    expect(price).toBeCloseTo(Math.ceil(nav! * 2 * 1e6) / 1e6, 6);
+  });
+  it("never under-counts a NAV-less secondary stock (flat conservative ceiling)", async () => {
+    // RKTc publishes no issuer NAV and the venue mock prices nothing: the envelope must land
+    // on the flat per-unit ceiling rather than zero or a thrown error.
+    const price = await envelopeUnitPriceUsd("RKT");
+    expect(price).toBe(2000);
   });
   it("rejects symbols with no price source", async () => {
     await expect(envelopeUnitPriceUsd("NOPE")).rejects.toBeInstanceOf(PriceUnavailableError);

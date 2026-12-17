@@ -2,6 +2,7 @@
 
 import { ArrowDownToLine, ArrowLeftRight, ChevronDown, ChevronUp, House, Landmark, MessageSquare, Send, Settings, ShieldCheck } from "lucide-react";
 import { motion } from "motion/react";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 import Link from "next/link";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { usePathname } from "next/navigation";
@@ -317,6 +318,62 @@ function TabBarView({
   const [navRevealedPath, setNavRevealedPath] = useState<string | null>(null);
   const navRevealed = navRevealedPath === pathname;
 
+  const reducedMotion = useReducedMotion();
+  // Scroll-reactive compact state: shrinks smoothly when scrolling down (content moving up)
+  // and expands smoothly back to normal when scrolling up (or returning near the top).
+  // Keyed by pathname so route transitions automatically restore full size without effect resets.
+  const [compactState, setCompactState] = useState<{ path: string; value: boolean }>({ path: pathname, value: false });
+  const navCompact = !isMoreOpen && compactState.path === pathname && compactState.value;
+
+  useEffect(() => {
+    const lastTops = new WeakMap<EventTarget, number>();
+    let accumDelta = 0;
+
+    const handleScroll = (event: Event) => {
+      const raw = event.target;
+      const el =
+        raw === document || raw === window
+          ? document.scrollingElement
+          : raw instanceof HTMLElement
+            ? raw
+            : null;
+      if (!el) return;
+      // Ignore scrolling inside modal/bottom-sheet dialogs so sheets never shrink the nav behind them.
+      if (el.closest?.('[role="dialog"]')) return;
+      if (el.scrollHeight <= el.clientHeight + 24) return;
+
+      const top = Math.max(0, el.scrollTop);
+      const prev = lastTops.get(el);
+      lastTops.set(el, top);
+
+      if (top <= 16) {
+        accumDelta = 0;
+        setCompactState((cur) => (cur.path === pathname && !cur.value ? cur : { path: pathname, value: false }));
+        return;
+      }
+      if (prev === undefined) return;
+
+      const delta = top - prev;
+      if (Math.abs(delta) < 1) return;
+      // Reset directional accumulator on direction flip so reversal feels immediate and crisp.
+      if ((delta > 0 && accumDelta < 0) || (delta < 0 && accumDelta > 0)) {
+        accumDelta = 0;
+      }
+      accumDelta += delta;
+
+      if (accumDelta >= 14 && top > 32) {
+        accumDelta = 0;
+        setCompactState((cur) => (cur.path === pathname && cur.value ? cur : { path: pathname, value: true }));
+      } else if (accumDelta <= -12) {
+        accumDelta = 0;
+        setCompactState((cur) => (cur.path === pathname && !cur.value ? cur : { path: pathname, value: false }));
+      }
+    };
+
+    document.addEventListener("scroll", handleScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", handleScroll, { capture: true });
+  }, [pathname]);
+
   const isInActiveChat = pathname === "/chat" && Boolean(activeConversationId);
   // Focused-task screens (a PageHeader back button on top) collapse the bar to a bare chevron so
   // the content isn't crowded; the user slides it back up whenever they actually need it.
@@ -339,6 +396,7 @@ function TabBarView({
       <nav
         id="mobile-bottom-nav"
         data-nav-hidden={navHidden ? "true" : undefined}
+        data-nav-compact={navCompact ? "true" : undefined}
         aria-label="Main"
         className={cn(
           "fixed bottom-5 inset-x-0 flex justify-center z-40 transition-all duration-300 ease-out xl:hidden",
@@ -347,7 +405,16 @@ function TabBarView({
             : "translate-y-0 opacity-100 pointer-events-none"
         )}
       >
-        <div className="pointer-events-auto relative flex items-center py-1.5 rounded-full bg-gradient-to-b from-white/55 via-white/35 to-white/25 dark:from-white/[0.12] dark:via-white/[0.06] dark:to-white/[0.03] backdrop-blur-2xl backdrop-saturate-150 border border-white/50 dark:border-white/[0.12] shadow-[0_8px_24px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)]">
+        <motion.div
+          animate={{ scale: navCompact ? 0.84 : 1, y: navCompact ? 6 : 0 }}
+          transition={
+            reducedMotion
+              ? { duration: 0.14, ease: "easeOut" }
+              : { type: "spring", stiffness: 360, damping: 30, mass: 0.8 }
+          }
+          style={{ transformOrigin: "bottom center" }}
+          className="pointer-events-auto relative flex items-center py-1.5 rounded-full bg-gradient-to-b from-white/55 via-white/35 to-white/25 dark:from-white/[0.12] dark:via-white/[0.06] dark:to-white/[0.03] backdrop-blur-2xl backdrop-saturate-150 border border-white/50 dark:border-white/[0.12] shadow-[0_8px_24px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] transform-gpu will-change-transform"
+        >
           {/* Five equal-width slots: the center More control is dead-center by construction. */}
           {/* Slot 1-2: Home & Send */}
           {leftMobileItems.map(({ href, label, icon: Icon }) => {
@@ -451,7 +518,7 @@ function TabBarView({
               </div>
             );
           })}
-        </div>
+        </motion.div>
       </nav>
 
       {/* Down-chevron under the revealed bar: slides it back out of the way. */}

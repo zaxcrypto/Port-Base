@@ -21,14 +21,12 @@ const bodySchema = z.object({
 export async function POST(request: Request) {
   return guarded("gas/preflight", async () => {
     await connection();
-    const user = await requireUser();
-    if (user instanceof Response) return user;
-    const limited = await limitRequest(`gas-preflight:${user.id}`, 120);
-    if (limited) return limited;
     const raw = await request.json().catch(() => null);
     const parsed = bodySchema.safeParse(raw);
     if (!parsed.success) return badRequest(parsed.error);
 
+    // Mock fixtures answer before auth, same as every other mock route: the mock browser never
+    // carries a Better Auth session. Production runtimes never take this branch.
     if (mockMode()) {
       return Response.json({
         route: "PAYMASTER_TOKEN_DEDUCT",
@@ -42,6 +40,11 @@ export async function POST(request: Request) {
         treasuryAddress: null,
       });
     }
+
+    const user = await requireUser();
+    if (user instanceof Response) return user;
+    const limited = await limitRequest(`gas-preflight:${user.id}`, 120);
+    if (limited) return limited;
 
     const walletAddress = await resolveUserBaseAddress(user.id).catch(() => null);
     if (!walletAddress) {

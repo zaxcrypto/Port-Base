@@ -14,6 +14,7 @@ import { useInPlainView } from "@/lib/use-in-plain-view";
 import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 import { useGasPreflight } from "@/lib/use-gas-preflight";
 import { ReceiveDrawer } from "@/components/receive-drawer";
+import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { clearFlowState, FLOW_KEYS, readFlowState, scopedFlowKey, writeFlowState } from "@/lib/flow-persistence";
 import { VaultProcessingState } from "./safe-logo";
 import type { Vault, UserVaultPosition } from "../types";
@@ -115,6 +116,7 @@ export function LiveVaultWithdrawDrawer({
       const res = await withdraw(vault.id, parsedAmount, isFullWithdraw, gasPreflight && gasPreflight.route !== "INSUFFICIENT_GAS" ? gasPreflight.route : undefined);
       setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
       clearFlowState(scopedFlowKey(FLOW_KEYS.vault));
+      notifyAssetActivityChanged();
       setStep("success");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Withdrawal failed";

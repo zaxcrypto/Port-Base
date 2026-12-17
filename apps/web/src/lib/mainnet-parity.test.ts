@@ -63,7 +63,7 @@ describe("mainnet parity", () => {
   it("receive drawer renders the clean Base-only QR view on mainnet", () => {
     expect(receiveSrc).toContain('networkMode === "mainnet"');
     expect(receiveSrc).toContain("/brand/base.svg");
-    expect(receiveSrc).toContain("Send only USDC, ETH, or supported tokenized stocks on Base.");
+    expect(receiveSrc).toContain("Send only USDC, ETH, or tokenized stocks on Base.");
     // Mainnet branch (up to its own closing DrawerPortal) has no EVM/Solana picker.
     const start = receiveSrc.indexOf('networkMode === "mainnet"');
     const end = receiveSrc.indexOf("</DrawerPortal>", start);
@@ -95,10 +95,12 @@ describe("mainnet parity", () => {
     expect(swapPageSrc).toContain("<Suspense fallback={<RouteSkeleton");
   });
 
-  it("token chain list seeds the Base list from TOKENIZED_STOCK_SEEDS so B20 rows render on frame 0", () => {
-    expect(tokenChainListSrc).toContain("TOKENIZED_STOCK_SEEDS");
-    expect(tokenChainListSrc).toContain("LIVE_STOCK_SEEDS");
-    expect(tokenChainListSrc).toContain("seed.fallbackPrice");
+  it("token chain list builds the Base list from the validated B20 catalog with live hydration", () => {
+    // The rows iterate the catalog's visible entries (Tier 1 default-on plus user-shown rest)
+    // and hydrate prices through useTokenizedStocks; the catalog nav seeds the pre-live price.
+    expect(tokenChainListSrc).toContain("useTokenizedStockCatalog");
+    expect(tokenChainListSrc).toContain("visibleStocks");
+    expect(tokenChainListSrc).toContain("entry.navPrice");
     expect(tokenChainListSrc).toContain("stocksLoading");
   });
 

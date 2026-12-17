@@ -1,4 +1,4 @@
-import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
+import { tokenizedStockIcon } from "@/lib/tokenized-stock-icons";
 import type { NotificationMetadataDto } from "@/lib/api/contract";
 
 const SYMBOL_PATTERN = /^[A-Z0-9]{2,12}$/;
@@ -46,5 +46,5 @@ export function swapAssetIcon(symbol: string): string | null {
   const clean = symbol.trim().toUpperCase();
   if (clean === "USDC") return "/brand/usdc-token.svg";
   if (clean === "ETH") return "/tokens/eth.svg";
-  return tokenizedStockSeed(clean)?.icon ?? null;
+  return tokenizedStockIcon(clean);
 }

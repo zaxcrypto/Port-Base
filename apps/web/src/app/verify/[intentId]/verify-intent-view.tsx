@@ -12,7 +12,7 @@ import { FazerBootScreen } from "@/components/fazer-boot";
 import { formatUsdc } from "@/lib/chain";
 import { isPinnedExtensionOrigin } from "@/lib/fazer-extension-ids";
 import { intentFeeLabels } from "@/lib/fee-display";
-import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
+import { registryEntryBySymbol } from "@/lib/tokenized-stock-registry";
 import { FazerMark3D } from "@/components/wordmark";
 import { extensionFetch, invalidateExtensionBalance } from "@/lib/extension-bridge";
 import { networkModeHeaders, useNetworkMode } from "@/lib/network-mode-client";
@@ -314,7 +314,7 @@ export function VerifyIntentView({
   // Display-only - settlement always uses the intent's recipient account ID, never this label.
   const recipientLabel = recipientDisplay ?? (intent ? typedRecipient(intent.recipientPlatform as Platform, intent.recipientHandleOrAddress) : null);
   const feeLabels = intent
-    ? intentFeeLabels(intent, networkMode, intent.asset === "USDC" ? 6 : intent.asset === "ETH" ? 18 : (tokenizedStockSeed(intent.asset)?.decimals ?? 6))
+    ? intentFeeLabels(intent, networkMode, intent.asset === "USDC" ? 6 : intent.asset === "ETH" ? 18 : (registryEntryBySymbol(intent.asset)?.decimals ?? 6))
     : { network: "", fazer: "" };
   const remainingMs = intent ? new Date(intent.expiresAt).getTime() - nowMs : 0;
 

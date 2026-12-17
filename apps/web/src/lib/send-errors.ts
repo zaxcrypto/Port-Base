@@ -30,7 +30,19 @@ export function sendErrorResponse(refusal: SendRefusal, platform: Platform = "x"
     case "asset_not_supported":
       return apiError(400, "BAD_REQUEST", "That token isn't available for payments here");
     case "escrow_token_not_allowed":
-      return apiError(422, "ASSET_NOT_ALLOWED", "This asset can't be sent to an unlinked account yet");
+      return apiError(
+        400,
+        "TOKEN_NOT_ESCROW_ALLOWLISTED",
+        "This stock can't be sent to an unlinked account yet - it is not enabled on the escrow contract. Send it to a 0x address or a Fazer Verified user instead.",
+      );
+    case "secondary_stock_direct_only":
+      return apiError(
+        400,
+        "SECONDARY_STOCK_DIRECT_ONLY",
+        "This asset supports direct sends only. Send it to a 0x address or a Fazer Verified user.",
+      );
+    case "asset_transfer_paused":
+      return apiError(409, "TRANSFER_PAUSED", "Transfers of this asset are currently paused by the issuer. Try again later.");
     case "escrow_token_check_failed":
       return apiError(503, "SERVICE_UNAVAILABLE", "Couldn't check that asset right now. Try again in a moment.");
     case "over_daily_limit":

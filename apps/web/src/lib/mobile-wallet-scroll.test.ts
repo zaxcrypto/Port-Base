@@ -36,7 +36,7 @@ describe("mobile wallet first-scroll stability invariants", () => {
     expect(walletOverview).toContain('aria-label="Open profile"');
     expect(walletOverview).toContain('aria-label="Open notifications"');
     expect(walletOverview).toContain("data-action-circle=");
-    expect(walletOverview).toContain("pointer-events-auto grid size-14");
+    expect(walletOverview).toContain("pointer-events-auto grid size-12 xl:size-14");
   });
 
   it("locks AppShell to Telegram stable viewport height when inside TMA with 100dvh fallback", () => {

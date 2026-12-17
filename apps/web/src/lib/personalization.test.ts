@@ -32,10 +32,9 @@ describe("palettesForMode", () => {
     expect(COLOR_PALETTES).toHaveLength(8);
   });
 
-  it("keeps the exact 7 testnet palettes starting with cyan", () => {
+  it("offers all 8 palettes on testnet too, Base Blue included", () => {
     const ids = palettesForMode("testnet").map((p) => p.id);
-    expect(ids).toEqual(["cyan", "purple", "blue", "red", "green", "brown", "mono"]);
-    expect(ids).not.toContain("base-blue");
+    expect(ids).toEqual(["base-blue", "cyan", "purple", "blue", "red", "green", "brown", "mono"]);
   });
 });
 
@@ -71,13 +70,13 @@ describe("resolveStoredPaletteForMode", () => {
     ).toBe("base-blue");
   });
 
-  it("ignores base-blue stored for testnet and ignores invalid values", () => {
+  it("honours base-blue stored for testnet and ignores invalid values", () => {
     expect(
       resolveStoredPaletteForMode("testnet", storeReader({ "fazer-palette-testnet-v1": "base-blue" })),
-    ).toBe("cyan");
+    ).toBe("base-blue");
     expect(
       resolveStoredPaletteForMode("testnet", storeReader({ "fazer-palette-v3": "base-blue" })),
-    ).toBe("cyan");
+    ).toBe("base-blue");
     expect(
       resolveStoredPaletteForMode("mainnet", storeReader({ "fazer-palette-mainnet-v1": "neon" as ColorPalette })),
     ).toBe("base-blue");

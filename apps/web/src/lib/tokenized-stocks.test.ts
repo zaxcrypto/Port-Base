@@ -28,7 +28,9 @@ describe("hydrateTokenizedStock", () => {
 
   it("falls back to seed pricing when the feed has no token", () => {
     const asset = hydrateTokenizedStock(seed, undefined, 2);
-    expect(asset.price).toBeCloseTo(seed.fallbackPrice * seed.multiplier);
+    // The seed fallback prices one token unit directly - the multiplier never scales pricing,
+    // it only ever converts between token units and share-equivalent display.
+    expect(asset.price).toBeCloseTo(seed.fallbackPrice);
     expect(asset.usdValue).toBeCloseTo(2 * asset.price);
     expect(asset.live).toBe(false);
     expect(asset.contractAddress).toBe(seed.contractAddress);
@@ -40,7 +42,9 @@ describe("hydrateTokenizedStock", () => {
       { symbol: "NVDAc", nav_price: 200, multiplier: 1.001, name: "NVIDIA Corp", decimals: 8 },
       1.5,
     );
-    expect(asset.price).toBeCloseTo(200 * 1.001);
+    // B20 pricing rule: the API nav_price already includes the multiplier, so 200 is the exact
+    // per-token price - multiplying again would double-count it (the SNDKc multiplier-8 bug).
+    expect(asset.price).toBeCloseTo(200);
     expect(asset.name).toBe("NVIDIA Corp");
     expect(asset.usdValue).toBeCloseTo(1.5 * asset.price);
     expect(asset.live).toBe(true);
@@ -63,12 +67,12 @@ describe("hydrateTokenizedStock", () => {
 
   it("prefers nav price over market price when both exist", () => {
     const asset = hydrateTokenizedStock(seed, { symbol: "NVDAc", nav_price: 200, multiplier: 1.001, decimals: 8 }, 1, 150);
-    expect(asset.price).toBeCloseTo(200 * 1.001);
+    expect(asset.price).toBeCloseTo(200);
   });
 
   it("keeps the seed fallback only when no live price exists at all", () => {
     const asset = hydrateTokenizedStock(seed, { symbol: "NVDAc", decimals: 8 }, 1, null);
-    expect(asset.price).toBeCloseTo(seed.fallbackPrice * seed.multiplier);
+    expect(asset.price).toBeCloseTo(seed.fallbackPrice);
   });
 });
 

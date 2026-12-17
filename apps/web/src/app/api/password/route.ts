@@ -31,6 +31,7 @@ async function handlePut(request: Request) {
     if (problem) return apiError(400, "PASSWORD_TOO_WEAK", problem);
     const response = Response.json({ password: { set: true, lockedUntil: null, resetAfter: null }, passkeys: 0 });
     response.headers.set("Set-Cookie", "fazer_mock_session=ready; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000");
+    response.headers.append("Set-Cookie", "fazer_mock_onboarded=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000");
     return response;
   }
   const signedIn = mocked ? null : await requireSignIn();

@@ -1,10 +1,11 @@
 import { connection } from "next/server";
 import { formatUnits, type Address } from "viem";
-import { readBaseTokenizedStockBalances, readBaseUsdcBalance, resolveUserBaseAddress } from "@/lib/base-balances";
+import { readBaseCatalogStockBalances, readBaseUsdcBalance, resolveUserBaseAddress } from "@/lib/base-balances";
 import { getBaseMainnetClient } from "@/lib/cdp";
 import { apiError, guarded } from "@/lib/http";
 import { log } from "@/lib/log";
-import { fetchMorphoBaseMarkets, readMorphoBlueBorrowPositions } from "@/lib/morpho-base";
+import { canonicalBorrowMarketRefs, fetchMorphoBaseMarkets, readMorphoBlueBorrowPositions } from "@/lib/morpho-base";
+import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
 import { cachedVaultState } from "@/lib/vault-state-cache";
 import { db } from "@/db/client";
 import { notifications } from "@/db/schema";
@@ -48,12 +49,19 @@ async function loadLiveVaultState(userId: string) {
   const address = await resolveUserBaseAddress(userId);
   if (!address) return EMPTY_STATE;
 
-  // Independent reads all run in parallel; a market-catalog failure throws so the route
-  // answers 503 and the client keeps its last-known-good snapshot instead of zeros.
-  const [markets, walletUsdcBalance, stockBalances, vaultRows] = await Promise.all([
-    fetchMorphoBaseMarkets(),
+  // The market catalog leads because the collateral balance batch scopes itself to exactly the
+  // curated borrow markets - never the full 246-asset catalog. A catalog failure throws so the
+  // route answers 503 and the client keeps its last-known-good snapshot instead of zeros.
+  const markets = await fetchMorphoBaseMarkets();
+  const collateralTargets = markets.borrowMarkets.flatMap((market) => {
+    const entry = catalogEntryFor(market.symbol);
+    return entry?.contractAddress
+      ? [{ contractAddress: entry.contractAddress, symbol: market.symbol, decimals: entry.decimals }]
+      : [];
+  });
+  const [walletUsdcBalance, stockBalances, vaultRows] = await Promise.all([
     readBaseUsdcBalance(address).catch(() => 0),
-    readBaseTokenizedStockBalances(address).catch(() => ({} as Record<string, number>)),
+    readBaseCatalogStockBalances(address, collateralTargets).catch(() => ({} as Record<string, number>)),
     (db()
       ? db()
           .select({
@@ -93,7 +101,13 @@ async function loadLiveVaultState(userId: string) {
       })),
       allowFailure: true,
     }),
-    readMorphoBlueBorrowPositions(address, borrowMarkets),
+    // Positions read across every canonical market, not just the borrow tab's liquidity-filtered
+    // list: a fully-utilized market (perhaps drained by this very user) must never hide their open
+    // position. Live rows win for accurate APY; canonical refs cover whatever the filter dropped.
+    readMorphoBlueBorrowPositions(
+      address,
+      canonicalBorrowMarketRefs().map((ref) => borrowMarkets.find((m) => m.id === ref.id) ?? ref),
+    ),
   ]);
   type MulticallEntry = { status: string; result?: unknown };
   const shareEntries = shareReads as MulticallEntry[];
@@ -217,17 +231,15 @@ async function loadLiveVaultState(userId: string) {
 export async function GET(request: Request) {
   return guarded("vaults/state", async () => {
     await connection();
+    if (mockMode()) {
+      return Response.json(getMockVaultState());
+    }
     const user = await requireUser();
     if (user instanceof Response) return user;
     const limited = await limitRequest(`vault-state:${user.id}`, 60);
     if (limited) return limited;
-    if (!mockMode()) {
-      const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
-      if (lockBlock) return lockBlock;
-    }
-    if (mockMode()) {
-      return Response.json(getMockVaultState());
-    }
+    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+    if (lockBlock) return lockBlock;
 
     try {
       return Response.json(await cachedVaultState(user.id, () => loadLiveVaultState(user.id)));

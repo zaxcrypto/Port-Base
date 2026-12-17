@@ -116,10 +116,14 @@ describe("escrowTokenAllowed guard (Part A)", () => {
 
   it("createPayment fails closed before reserving when the token is not allowed", () => {
     const src = readFileSync(resolve(__dirname, "./payments.ts"), "utf8");
-    expect(src).toContain("escrowTokenAllowed(deps.escrow");
+    // The escrow-bound path reads FazerMultiEscrow.isTokenAllowed (injectable for tests,
+    // onchain-cached in production) before reserving - a deposit the contract would revert
+    // is refused offchain instead.
+    expect(src).toContain("deps.escrowTokenAllowed ?? escrowTokenAllowedOnchain");
+    expect(src).toContain("allowlistRead(deps.escrow, asset.tokenAddress)");
     expect(src).toContain('"escrow_token_not_allowed"');
     expect(src).toContain('"escrow_token_check_failed"');
     const errors = readFileSync(resolve(__dirname, "./send-errors.ts"), "utf8");
-    expect(errors).toContain("This asset can't be sent to an unlinked account yet");
+    expect(errors).toContain("can't be sent to an unlinked account yet");
   });
 });

@@ -47,31 +47,21 @@ export function computePercentageAmount(
   balance: number,
   pct: number,
   exactUnits?: bigint,
+  decimals = 6,
 ): string {
+  const safeDecimals = Number.isFinite(decimals) && decimals >= 0 && decimals <= 8 ? Math.floor(decimals) : 6;
+  const scale = 10 ** safeDecimals;
   const units =
     typeof exactUnits === "bigint"
       ? exactUnits > 0n
         ? exactUnits
         : 0n
       : Number.isFinite(balance) && balance > 0
-        ? BigInt(Math.floor(balance * 1_000_000))
+        ? BigInt(Math.floor(balance * scale + 1e-9))
         : 0n;
 
   if (units <= 0n) return "0";
-
-  if (pct >= 1) {
-    const whole = units / 1_000_000n;
-    const frac = (units % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
-    return frac ? `${whole.toString()}.${frac}` : whole.toString();
-  }
-
-  const bps = BigInt(Math.round(pct * 10_000));
-  const partUnits = (units * bps) / 10_000n;
-  // Format 25% / 50% / 75% to 2 decimal places (floored) for clean amounts
-  const cents = partUnits / 10_000n;
-  const whole = cents / 100n;
-  const dec = (cents % 100n).toString().padStart(2, "0");
-  return `${whole.toString()}.${dec}`;
+  return presetAmountForDecimals(units, pct, safeDecimals);
 }
 
 const KEYS: readonly { label: string; value: string }[] = [
@@ -188,15 +178,7 @@ export function NumericKeypad({
               disabled={disabled || !hasBalance}
               onClick={() => {
                 if (disabled || !hasBalance) return;
-                onChange(
-                  decimals === 6
-                    ? computePercentageAmount(balance, item.pct, balanceUnits)
-                    : presetAmountForDecimals(
-                        balanceUnits ?? assetBalanceUnits(balance, decimals),
-                        item.pct,
-                        decimals,
-                      ),
-                );
+                onChange(computePercentageAmount(balance, item.pct, balanceUnits ?? assetBalanceUnits(balance, decimals), decimals));
               }}
               className={cn(
                 "rounded-full border border-border/60 dark:border-white/[0.08] bg-muted/40 dark:bg-secondary hover:bg-muted dark:hover:bg-accent text-[12px] font-semibold text-foreground transition-all active:scale-95 select-none",

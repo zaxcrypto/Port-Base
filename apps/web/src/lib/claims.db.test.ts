@@ -321,13 +321,17 @@ describeDb("claims", () => {
     const V2 = "0xB345EEb622aD2295a6fC5622b482c6ac5d84455F" as Address;
     const LEGACY = "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" as Address;
     const NFLX = "0xb20000000000000000000058B8c947e44011dFE6" as Address;
+    // Secondary positive-supply stocks are blocked exactly like primaries: a claim paying "to"
+    // any tokenized-stock contract burns the money inside the token itself. These three never
+    // appeared in the legacy seed list - before the catalog-driven blocklist they slipped through.
+    const RKT = "0xb200000000000000000000000D3176ee4af1102d" as Address;
     vi.stubEnv("ESCROW_LIVE_ADDRESS", LEGACY);
     vi.stubEnv("ESCROW_LIVE_CLAIM_SIGNER_PRIVATE_KEY", `0x${"ab".repeat(32)}`);
     vi.stubEnv("ESCROW_LIVE_DEPLOY_BLOCK", "100");
     vi.stubEnv("ESCROW_V2_LIVE_ADDRESS", V2);
     vi.stubEnv("ESCROW_V2_LIVE_DEPLOY_BLOCK", "200");
     try {
-      for (const to of [V2, V2.toLowerCase() as Address, LEGACY, NFLX]) {
+      for (const to of [V2, V2.toLowerCase() as Address, LEGACY, NFLX, RKT, RKT.toLowerCase() as Address]) {
         expect(await requestClaim(t.db, deps(), { platform: "x", accountId: "7701", paymentId: row.id, to }), to).toEqual({ ok: false, reason: "invalid_destination" });
       }
     } finally {

@@ -71,6 +71,7 @@ export async function POST(request: Request) {
       });
       if (sessionVal === "setup" || sessionVal === "profile") {
         response.headers.set("Set-Cookie", "fazer_mock_session=ready; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000");
+        response.headers.append("Set-Cookie", "fazer_mock_onboarded=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000");
       }
       return response;
     }

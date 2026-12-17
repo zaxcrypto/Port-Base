@@ -77,7 +77,7 @@ import {
   PAYMENT_POLL_INITIAL_DELAY_MS,
 } from "@/lib/payment-poll";
 import { cctpChainsForMode, type CctpChainId } from "@/lib/cctp-chains";
-import { useNetworkMode } from "@/lib/network-mode-client";
+import { networkModeHeaders, useNetworkMode } from "@/lib/network-mode-client";
 import type { NetworkMode } from "@/lib/network-mode";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import {
@@ -89,8 +89,11 @@ import {
 } from "@/lib/send-asset-options";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { formatStockAmount, TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
+import { bareTickerOf } from "@/lib/tokenized-stock-catalog";
+import { registryEntryBySymbol } from "@/lib/tokenized-stock-registry";
 import { getInlineTokenIcon } from "@/lib/token-icons";
 import { useGasPreflight } from "@/lib/use-gas-preflight";
+import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { dispatchNotificationsChanged } from "@/lib/use-notifications";
 import { useXProfile } from "@/components/recipient";
 import { parseFazerParam } from "@/features/profile/pay-link";
@@ -235,6 +238,8 @@ export function SendWizard({
   onDone,
   initialQrScan,
   initialRecipient,
+  initialAsset = null,
+  initialChain = null,
   focusedPay = false,
   reportReady = false,
 }: {
@@ -243,6 +248,10 @@ export function SendWizard({
   onDone?: () => void;
   initialQrScan?: ParsedPaymentQr | null;
   initialRecipient?: { platform: Platform; handle: string } | null;
+  /** Swipe-to-send preselection: the asset was already chosen on the wallet row, so picker
+   * steps that would only repeat that choice are skipped. Null means the classic wizard. */
+  initialAsset?: string | null;
+  initialChain?: EvmChainId | "solana" | null;
   focusedPay?: boolean;
   reportReady?: boolean;
 }) {
@@ -602,7 +611,7 @@ export function SendWizard({
     handleQrScanned(initialQrScan);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQrScan]);
-  const [selectedToken, setSelectedToken] = useState<string>("USDC");
+  const [selectedToken, setSelectedToken] = useState<string>(initialAsset ?? "USDC");
   const [isTokenDropdownOpen, setIsTokenDropdownOpen] = useState(false);
 
   // Payment Protection State
@@ -756,9 +765,27 @@ export function SendWizard({
     subscribeStream: !focusedPay,
   });
   const wallet = remote.status === "ready" ? remote.data.wallet : null;
-  // Base Mainnet sends any Base asset (USDC, native ETH, live B20 tokenized stocks) to a Fazer user
-  // and USDC or ETH to an external address; testnet stays USDC/EURC across the CCTP chains.
+  // Base Mainnet sends any Base asset (USDC, native ETH, live B20 tokenized stocks) to a Fazer
+  // user, a social handle or an external 0x address alike; testnet stays USDC/EURC across the
+  // CCTP chains.
   const isMainnetSend = networkMode === "mainnet";
+
+  // Swipe preselection skips exactly the picker step that repeats the row's choice: on mainnet
+  // the chain pickers are asset pickers (any asset for Fazer/social/crypto alike, since stocks
+  // send directly everywhere); on testnet they are chain pickers and every row carries its
+  // chain. Everything else in the wizard stays byte-identical.
+  const presetSkipsFazerPicker = isMainnetSend ? Boolean(initialAsset) : Boolean(initialChain);
+  const presetSkipsCryptoPicker = isMainnetSend
+    ? Boolean(initialAsset)
+    : Boolean(initialChain);
+  const advanceAfterFazerUser = () => {
+    if (presetSkipsFazerPicker) {
+      setSelectedCryptoChain(isMainnetSend ? "base" : initialChain);
+      setStep("amount");
+    } else {
+      setStep("fazer-chain");
+    }
+  };
   const { stocks: tokenizedStocks, loading: tokenizedStocksLoading } = useTokenizedStocks(isMainnetSend && (!focusedPay || sessionReady));
   const selectedStock = tokenizedStocks.find((stock) => stock.symbol === selectedToken) ?? null;
   const activeEthBalance = wallet?.ethBalance !== undefined ? Number(wallet.ethBalance) : 0;
@@ -807,11 +834,8 @@ export function SendWizard({
       });
   const balanceReady = isBaseAsset && selectedToken !== "ETH" ? Boolean(selectedStock) : remote.status === "ready" || hasCachedBalance;
   const isOverBalance = (focusedPay ? balanceReady : true) && Boolean(amount && Number(amount) > Number(balance));
-  // External wallets take USDC or ETH only; social sends - including the framed verify-intent
-  // overlay on mainnet - take any live Base asset the wallet holds.
-  if (isBaseAsset && selectedMode === "crypto" && selectedToken !== "ETH") {
-    setSelectedToken("USDC");
-  }
+  // Every live B20 stock is directly sendable to a raw 0x address exactly as to a Fazer user
+  // (the locked direct-routing policy) - no asset is ever force-reset out of crypto mode.
   // Deterministic gas pre-flight on the mainnet review step: confirm stays disabled until it
   // answers, so a Base transfer can never fail onchain for want of gas.
   const [sendPreflightNonce, setSendPreflightNonce] = useState(0);
@@ -824,11 +848,20 @@ export function SendWizard({
     { symbol: "USDC", name: "USD Coin", icon: getInlineTokenIcon("USDC", "/tokens/usdc.svg"), balance: usdcAssetBalance, price: 1 },
     { symbol: "ETH", name: "Ethereum", icon: getInlineTokenIcon("ETH", "/tokens/eth.svg"), balance: activeEthBalance, price: ethPrice },
     ...tokenizedStocks
-      .filter((stock) => stock.contractAddress !== null)
-      .map((stock) => ({ symbol: stock.symbol, name: stock.name, icon: stock.icon, balance: stock.balance, price: stock.price })),
+      .filter((stock) => stock.contractAddress !== null && !stock.zeroSupply)
+      .map((stock) => ({
+        symbol: stock.symbol,
+        bare: stock.bareSymbol,
+        name: stock.name,
+        icon: stock.icon,
+        balance: stock.balance,
+        price: stock.price,
+        paused: stock.transferPaused,
+      })),
   ];
-  // Live B20 stocks move only between Fazer users; an external Base address takes USDC or ETH.
-  const assetOptionsForMode = selectedMode === "crypto" ? assetOptions.filter((asset) => asset.symbol === "USDC" || asset.symbol === "ETH") : assetOptions;
+  // All modes offer every held asset: stocks send directly to external 0x addresses on the
+  // same rail they use for Fazer users.
+  const assetOptionsForMode = assetOptions;
   const selectedAssetIcon = isMainnetSend
     ? (assetOptions.find((asset) => asset.symbol === selectedToken)?.icon ?? "/brand/usdc-token.svg")
     : selectedToken === "USDC" ? "/brand/usdc-token.svg" : "/brand/eurc-token.svg";
@@ -852,17 +885,23 @@ export function SendWizard({
           const assetBalance = asset.symbol === "USDC"
             ? asset.balance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
             : formatStockAmount(asset.balance);
+          const paused = "paused" in asset && asset.paused === true;
           return (
             <button
               key={asset.symbol}
               type="button"
+              disabled={paused}
               onClick={() => {
+                if (paused) return;
                 setSelectedToken(asset.symbol);
                 setSelectedCryptoChain("base");
                 if (nextStep === "crypto-address") setCheckedAddress("");
                 setStep(nextStep);
               }}
-              className="w-full p-3 rounded-[20px] border border-border/80 bg-card hover:bg-slate-50 dark:hover:bg-slate-900/40 hover:border-border transition-all flex items-center justify-between group cursor-pointer select-none text-left active:scale-[0.99]"
+              className={cn(
+                "w-full p-3 rounded-[20px] border border-border/80 bg-card hover:bg-slate-50 dark:hover:bg-slate-900/40 hover:border-border transition-all flex items-center justify-between group cursor-pointer select-none text-left active:scale-[0.99]",
+                paused && "opacity-55 cursor-not-allowed hover:bg-card hover:border-border/80 active:scale-100",
+              )}
             >
               <div className="flex items-center gap-3 min-w-0">
                 <Image
@@ -875,16 +914,16 @@ export function SendWizard({
                 />
                 <div className="min-w-0 text-left">
                   <div className="text-[14px] font-semibold text-foreground tracking-[-0.01em] truncate">
-                    {asset.symbol}
+                    {bareTickerOf(asset.symbol)}
                   </div>
                   <div className="text-[11.5px] text-muted-foreground font-normal truncate">
-                    {asset.name} · ${asset.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {paused ? `${asset.name} · Paused by issuer` : `${asset.name} · $${asset.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0 ml-2">
                 <span className="text-[12px] font-medium fazer-num text-muted-foreground whitespace-nowrap">
-                  {assetBalance} {asset.symbol}
+                  {assetBalance} {bareTickerOf(asset.symbol)}
                 </span>
                 <ChevronRight className="size-4 text-muted-foreground/60 group-hover:text-foreground group-hover:translate-x-0.5 transition-all" />
               </div>
@@ -939,7 +978,50 @@ export function SendWizard({
         ? "…"
         : `@${typedHandle}`;
   const overLoadedBalance = (focusedPay ? balanceReady : true) && Number(amount) > Number(balance);
-  const amountBlocked = overlayLocked || !amount || Number(amount) <= 0 || (focusedPay && recipientPending) || overLoadedBalance;
+  // Secondary stocks are strictly direct-only (the locked routing policy): they can never sit
+  // in escrow, so the one impossible combination is an unlinked social recipient - escrow is
+  // their only delivery path. The picker stays quiet, the note explains, and submit disables.
+  const selectedRegistryEntry = registryEntryBySymbol(selectedToken);
+  const secondaryDirectOnly = Boolean(selectedRegistryEntry && !selectedRegistryEntry.primary);
+  const secondaryBlockedSocial =
+    secondaryDirectOnly &&
+    selectedMode === "social" &&
+    isHandleChecked &&
+    socialLookup.status === "found" &&
+    socialLookup.profile.onDots !== true;
+  // A primary stock targeted at an unlinked handle escrows - but only when the escrow's owner
+  // allowlist already covers it. Until then the same clean direct-only state applies, checked
+  // lazily per symbol exactly when this combination is on screen.
+  const primaryNeedsAllowlistCheck =
+    Boolean(selectedRegistryEntry?.primary) &&
+    selectedMode === "social" &&
+    isHandleChecked &&
+    socialLookup.status === "found" &&
+    socialLookup.profile.onDots !== true;
+  const [escrowAllowlist, setEscrowAllowlist] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!primaryNeedsAllowlistCheck || !selectedRegistryEntry) return;
+    const key = selectedRegistryEntry.bareTicker;
+    if (escrowAllowlist[key] !== undefined) return;
+    let cancelled = false;
+    void fetch(`/api/send/escrow-allowlist?symbol=${encodeURIComponent(key)}`, { cache: "no-store", headers: networkModeHeaders(undefined, networkMode) })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const body = (await res.json()) as { escrowAllowlisted?: boolean };
+        if (!cancelled && typeof body.escrowAllowlisted === "boolean") {
+          setEscrowAllowlist((current) => ({ ...current, [key]: body.escrowAllowlisted! }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [primaryNeedsAllowlistCheck, selectedRegistryEntry, escrowAllowlist, networkMode]);
+  // Unknown (still loading or unreadable) stays permissive in the UI: the server is the hard
+  // gate and answers TOKEN_NOT_ESCROW_ALLOWLISTED before anything reaches a transaction.
+  const primaryBlockedSocial =
+    primaryNeedsAllowlistCheck && selectedRegistryEntry !== null && escrowAllowlist[selectedRegistryEntry.bareTicker] === false;
+  const amountBlocked = overlayLocked || !amount || Number(amount) <= 0 || (focusedPay && recipientPending) || overLoadedBalance || secondaryBlockedSocial || primaryBlockedSocial;
   const openOnFazerUrl =
     selectedMode === "social" && cleanTypedHandle
       ? `/send/${encodeURIComponent(selectedPlatform)}/${encodeURIComponent(cleanTypedHandle)}${amount ? `?${new URLSearchParams({ amount })}` : ""}`
@@ -982,7 +1064,7 @@ export function SendWizard({
     selectedMode === "social" ? primaryChain : ((selectedCryptoChain ?? primaryChain) as CctpChainId);
   const sendQuoteKey =
     (step === "amount" || step === "review") && parsedAmountUnits > 0n && (!focusedPay || sessionReady)
-      ? `${networkMode}:${selectedMode}:${activeQuoteChain}:${selectedToken}:${amount}:${resolvedCryptoAddress}:${selectedFazerUser?.username ?? ""}`
+      ? `${networkMode}:${selectedMode}:${activeQuoteChain}:${bareTickerOf(selectedToken)}:${amount}:${resolvedCryptoAddress}:${selectedFazerUser?.username ?? ""}`
       : null;
   const sendQuote = sendQuoteKey && sendQuoteState?.key === sendQuoteKey ? sendQuoteState.quote : null;
 
@@ -992,6 +1074,7 @@ export function SendWizard({
     if (!isMainnetSend || sentPaymentStatus !== "confirmed") return;
     window.dispatchEvent(new Event(TOKENIZED_STOCKS_CHANGED_EVENT));
     dispatchNotificationsChanged();
+    notifyAssetActivityChanged();
   }, [isMainnetSend, sentPaymentStatus]);
   const isLoadingSendQuote = Boolean(sendQuoteKey && resolvedSendQuoteKey !== sendQuoteKey && !sendQuote);
 
@@ -1692,13 +1775,13 @@ export function SendWizard({
         setStep("social-select");
         break;
       case "crypto-address":
-        setStep("crypto-chain");
+        setStep(presetSkipsCryptoPicker ? "mode" : "crypto-chain");
         break;
       case "amount":
         if (assetFirst) {
           setStep("social-asset");
         } else if (selectedMode === "fazer") {
-          setStep("fazer-chain");
+          setStep(presetSkipsFazerPicker ? "fazer-user" : "fazer-chain");
         } else if (selectedMode === "social") {
           setStep("social-handle");
         } else {
@@ -1862,10 +1945,6 @@ export function SendWizard({
               transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
               className="space-y-3 pt-1 flex flex-col flex-1 min-h-0"
             >
-              <p className="text-center text-[13px] font-medium text-muted-foreground pb-0.5 xl:hidden">
-                Select recipient
-              </p>
-
               {disabledPlatformNotice ? (
                 <div className="flex items-start gap-2 rounded-2xl border border-border bg-muted/60 px-3.5 py-3 text-left text-[13px] text-foreground">
                   <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -1914,7 +1993,12 @@ export function SendWizard({
                   onClick={() => {
                     setDisabledPlatformNotice(null);
                     setSelectedMode("crypto");
-                    setStep("crypto-chain");
+                    if (presetSkipsCryptoPicker) {
+                      setSelectedCryptoChain(isMainnetSend ? "base" : initialChain);
+                      setStep("crypto-address");
+                    } else {
+                      setStep("crypto-chain");
+                    }
                   }}
                 >
                   <SendModeLogos items={CRYPTO_WALLET_TILE_LOGOS} fit="contain" />
@@ -2017,7 +2101,7 @@ export function SendWizard({
                       onClick={() => {
                         setSelectedFazerUser(user);
                         flow.change({ handle: user.handle });
-                        setStep("fazer-chain");
+                        advanceAfterFazerUser();
                       }}
                       className="w-full p-3 rounded-[20px] border border-border/80 bg-card hover:bg-slate-50 dark:hover:bg-slate-900/40 hover:border-border transition-all flex items-center justify-between group cursor-pointer select-none text-left active:scale-[0.99]"
                     >
@@ -2254,7 +2338,13 @@ export function SendWizard({
                       </>
                     }
                   >
-                    {isUsernameBound ? (
+                    {secondaryBlockedSocial || primaryBlockedSocial ? (
+                      <div className="rounded-xl bg-muted/60 px-3 py-2 text-center text-[11.5px] text-muted-foreground">
+                        {secondaryBlockedSocial
+                          ? "Direct send only - send this stock to a 0x address or a Fazer Verified user."
+                          : "This stock can't be sent to an unlinked account yet - send it to a 0x address or a Fazer Verified user."}
+                      </div>
+                    ) : isUsernameBound ? (
                       <div className="flex items-start gap-2 rounded-xl bg-muted/60 px-3 py-2 text-[11.5px] text-muted-foreground">
                         <span>
                           @{socialLookup.profile.handle} isn&apos;t on Fazer yet. To protect against
@@ -2690,7 +2780,7 @@ export function SendWizard({
                         <span className="font-semibold text-muted-foreground">Locked</span>
                       ) : (
                         <>
-                          {selectedToken}:{" "}
+                          {bareTickerOf(selectedToken)}:{" "}
                           {balanceSlot === "ready" ? (
                             <strong className="font-semibold fazer-num text-foreground">{formattedBalance}</strong>
                           ) : balanceSlot === "loading" ? (
@@ -2752,7 +2842,7 @@ export function SendWizard({
                           <div className="flex items-center gap-2 min-w-0">
                             <Image src={asset.icon} alt="" width={24} height={24} unoptimized className="size-6 rounded-full shrink-0 object-cover" />
                             <div className="min-w-0">
-                              <div className="text-[12.5px] font-semibold text-foreground leading-tight">{asset.symbol}</div>
+                              <div className="text-[12.5px] font-semibold text-foreground leading-tight">{bareTickerOf(asset.symbol)}</div>
                               <div className="text-[10.5px] text-muted-foreground truncate leading-tight">{asset.name}</div>
                             </div>
                           </div>
@@ -2825,6 +2915,16 @@ export function SendWizard({
                       <span>Retry</span>
                     </button>
                   ) : null}
+                </div>
+              ) : null}
+              {/* The asset is picked on this step, so the direct-only state explains itself
+                  here - the recipient-card note on the handle step only covers swipe-prefilled
+                  flows where the asset was chosen before the recipient. */}
+              {secondaryBlockedSocial || primaryBlockedSocial ? (
+                <div className="rounded-xl bg-muted/60 px-3 py-2 text-center text-[11.5px] text-muted-foreground mx-1 mb-2">
+                  {secondaryBlockedSocial
+                    ? "Direct send only - send this stock to a 0x address or a Fazer Verified user."
+                    : "This stock can't be sent to an unlinked account yet - send it to a 0x address or a Fazer Verified user."}
                 </div>
               ) : null}
               {/* Unified Input Pad: Shared Percentage Pills + Numeric Keypad */}
@@ -3274,7 +3374,7 @@ export function SendWizard({
               transition={{ duration: 0.18 }}
               className="space-y-3.5 pt-1"
             >
-              <SendReviewCard amount={amount || "0.00"} token={selectedToken}>
+              <SendReviewCard amount={amount || "0.00"} token={bareTickerOf(selectedToken)}>
                 {/* Recipient Row */}
                 <SendReviewRow label="To Recipient">
                   <div className="flex items-center gap-2 font-semibold text-[13.5px] text-foreground tracking-[-0.01em]">
@@ -3424,7 +3524,7 @@ export function SendWizard({
                       <Skeleton className="h-4 w-20 rounded-full" />
                     ) : (
                       <SendReviewAmount>
-                        {sendQuote ? sendQuote.recipientReceiveUsdc : amount || "0.00"} {selectedToken}
+                        {sendQuote ? sendQuote.recipientReceiveUsdc : amount || "0.00"} {bareTickerOf(selectedToken)}
                       </SendReviewAmount>
                     )}
                   </SendReviewFeeRow>
@@ -3460,7 +3560,7 @@ export function SendWizard({
                       <SendReviewFree>{fazerFeeDisplay(sendQuote, selectedToken).text}</SendReviewFree>
                     ) : (
                       <span className="text-[13px] font-semibold text-foreground fazer-num whitespace-nowrap">
-                        {sendQuote.platformFeeUsdc} {selectedToken}{" "}
+                        {sendQuote.platformFeeUsdc} {bareTickerOf(selectedToken)}{" "}
                         <span className="text-[11px] font-medium text-muted-foreground">
                           ({fazerFeeDisplay(sendQuote).percent} · {sendQuote.feeMode === "deducted_from_amount" ? "deducted" : "added on top"})
                         </span>
@@ -3473,7 +3573,7 @@ export function SendWizard({
                       <Skeleton className="h-4 w-24 rounded-full" />
                     ) : (
                       <SendReviewAmount>
-                        {sendQuote ? sendQuote.walletDebitUsdc : amount || "0.00"} {selectedToken}
+                        {sendQuote ? sendQuote.walletDebitUsdc : amount || "0.00"} {bareTickerOf(selectedToken)}
                       </SendReviewAmount>
                     )}
                   </SendReviewTotalRow>
@@ -3545,16 +3645,16 @@ export function SendWizard({
                   <FazerReceiptCard
                     showHeader={false}
                     title="Successfully Sent"
-                    subtitle={<>{settledSummary ? settledSummary.recipientReceiveUsdc : amount} {selectedToken} sent to {receiptRecipient}</>}
+                    subtitle={<>{settledSummary ? settledSummary.recipientReceiveUsdc : amount} {bareTickerOf(selectedToken)} sent to {receiptRecipient}</>}
                     network={receiptChainMeta}
                     networkFee={receiptNetworkFee}
                     fazerFee={receiptFazerFee}
                     txHash={{ hash: mockTxHash, explorerUrl: mockTxHash ? cryptoExplorerUrl || txUrl(mockTxHash, primaryChain, networkMode) : null, pendingLabel: `Confirming on ${primaryChainName}...` }}
                     expandedRows={[
-                      { label: "Recipient Received", value: <>{settledSummary ? settledSummary.recipientReceiveUsdc : amount} {selectedToken}</> },
+                      { label: "Recipient Received", value: <>{settledSummary ? settledSummary.recipientReceiveUsdc : amount} {bareTickerOf(selectedToken)}</> },
                       { label: "Sent to", value: receiptRecipient },
                       ...(sentClaimCode ? [{ label: "Code", value: `#${sentClaimCode}`, copyValue: `#${sentClaimCode}`, mono: true }] : []),
-                      ...(settledSummary && settledSummary.feeMode !== "sponsored" ? [{ label: "Total Deducted", value: <>{settledSummary.walletDebitUsdc} {selectedToken}</> }] : []),
+                      ...(settledSummary && settledSummary.feeMode !== "sponsored" ? [{ label: "Total Deducted", value: <>{settledSummary.walletDebitUsdc} {bareTickerOf(selectedToken)}</> }] : []),
                       { label: "Timestamp", value: new Date().toLocaleString() },
                       ...(sentPaymentId ? [{ label: "Reference ID", value: sentPaymentId, copyValue: sentPaymentId, mono: true }] : []),
                     ]}
@@ -3594,7 +3694,7 @@ export function SendWizard({
                     fazerFee={settledSummary ? fazerFeeDisplay(settledSummary, selectedToken).text : isMainnetSend ? "0.05%" : "Free · Sponsored"}
                     txHash={{ hash: mockTxHash, explorerUrl: mockTxHash ? cryptoExplorerUrl || txUrl(mockTxHash, primaryChain, networkMode) : null, pendingLabel: `Confirming on ${primaryChainName}...` }}
                     expandedRows={[
-                      { label: "Recipient Received", value: <>{settledSummary ? settledSummary.recipientReceiveUsdc : amount} {selectedToken}</> },
+                      { label: "Recipient Received", value: <>{settledSummary ? settledSummary.recipientReceiveUsdc : amount} {bareTickerOf(selectedToken)}</> },
                       { label: "Sent to", value: selectedMode === "social" ? socialRecipientDisplay : selectedMode === "fazer" ? (selectedFazerUser?.handle || "@user") : "Crypto address" },
                       { label: "Timestamp", value: new Date().toLocaleString() },
                       ...(sentPaymentId ? [{ label: "Reference ID", value: sentPaymentId, copyValue: sentPaymentId, mono: true }] : []),

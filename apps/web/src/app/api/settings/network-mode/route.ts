@@ -1,6 +1,7 @@
 export const maxDuration = 10;
 
 import { connection } from "next/server";
+import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { settings } from "@/db/schema";
@@ -11,7 +12,9 @@ import { getCircleEnvironmentConfig } from "@/lib/env";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { requireMainnetBetaAccess } from "@/lib/beta-access";
-import { parseNetworkMode } from "@/lib/network-mode";
+import { defaultNetworkMode, parseNetworkMode } from "@/lib/network-mode";
+import { mockMode } from "@/lib/mock-mode";
+import { mockResponse } from "@/lib/http";
 import { resolveRuntimeDefaultNetworkMode } from "@/lib/runtime-config";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
@@ -27,6 +30,15 @@ import { ensureWallet } from "@/lib/wallets";
 export async function GET(request: Request) {
   return guarded("settings/network-mode:get", async () => {
     await connection();
+    if (mockMode()) {
+      // TEMPORARY DUMMY: the mock toggle persists per browser in a cookie so local UI iteration
+      // can exercise both modes, mirroring the real settings row a signed-in user would carry.
+      const stored = (await cookies()).get("fazer_mock_network_mode")?.value;
+      return mockResponse({
+        status: 200,
+        body: { networkMode: stored === "mainnet" || stored === "testnet" ? stored : defaultNetworkMode() },
+      });
+    }
     const user = await requireUser();
     if (user instanceof Response) return user;
     const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
@@ -50,6 +62,19 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   return guarded("settings/network-mode:put", async () => {
     await connection();
+    if (mockMode()) {
+      // TEMPORARY DUMMY: accept the toggle and persist it in the mock cookie; the real route's
+      // beta gate, capability preflight and provisioning are backend concerns the local UI
+      // fixtures intentionally skip.
+      const parsed = networkModeRequest.safeParse(await request.json().catch(() => null));
+      if (!parsed.success) return badRequest(parsed.error);
+      const response = mockResponse({ status: 200, body: { networkMode: parsed.data.networkMode } });
+      response.headers.append(
+        "Set-Cookie",
+        `fazer_mock_network_mode=${parsed.data.networkMode}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`
+      );
+      return response;
+    }
     const user = await requireUser();
     if (user instanceof Response) return user;
     const lockBlock = await requireAppLockReadAccess(db(), request, user.id);

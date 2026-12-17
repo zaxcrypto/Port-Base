@@ -154,6 +154,100 @@ export async function readBaseTokenizedStockBalances(walletAddress: Address): Pr
   return (await readBasePortfolioBalances(walletAddress)).stocks;
 }
 
+export interface CatalogBalanceTarget {
+  contractAddress: string;
+  symbol: string;
+  decimals: number;
+}
+
+/** Hard ceiling per multicall batch - the enabled-only set is normally a dozen or two, but a
+ *  user who enables half the catalog must still never fan out into per-token RPC calls. */
+const CATALOG_BATCH_CHUNK = 100;
+const catalogBalanceCache = new Map<string, { at: number; data: Record<string, number> }>();
+const catalogBalanceInFlight = new Map<string, Promise<Record<string, number>>>();
+
+/**
+ * Drops cached portfolio and catalog balanceOf reads after money moved (swap execution,
+ * sends, refunds) so the next read hits the chain instead of a stale TTL snapshot. Scoped to
+ * one wallet when an address is given; clears everything when omitted.
+ */
+export function invalidateBaseBalanceCache(walletAddress?: string): void {
+  if (walletAddress) {
+    const prefix = walletAddress.toLowerCase();
+    portfolioCache.delete(prefix);
+    for (const key of catalogBalanceCache.keys()) {
+      if (key.startsWith(`${prefix}:`)) catalogBalanceCache.delete(key);
+    }
+    return;
+  }
+  portfolioCache.clear();
+  catalogBalanceCache.clear();
+}
+
+/**
+ * One batched Multicall3 balanceOf read for EXACTLY the requested catalog assets - the
+ * enabled-only invariant: the portfolio passes strictly the visible set, so hidden assets cost
+ * zero RPC and zero node exposure. Raw balanceOf bigint is converted once with the token's own
+ * decimals for display; the result is keyed by canonical symbol. Failed legs degrade to 0 for
+ * that token only - a single broken precompile read must never blank the whole portfolio.
+ */
+async function fetchCatalogStockBalances(walletAddress: Address, assets: CatalogBalanceTarget[]): Promise<Record<string, number>> {
+  const client = getBaseMainnetClient();
+  const out: Record<string, number> = {};
+  for (let start = 0; start < assets.length; start += CATALOG_BATCH_CHUNK) {
+    const chunk = assets.slice(start, start + CATALOG_BATCH_CHUNK);
+    const contracts = chunk.map((asset) => ({
+      address: asset.contractAddress as Address,
+      abi: erc20Abi,
+      functionName: "balanceOf" as const,
+      args: [walletAddress] as const,
+    }));
+    const results = await withTimeoutMs(
+      client.multicall({ multicallAddress: MULTICALL3_ADDRESS, contracts, allowFailure: true }),
+      BASE_MULTICALL_TIMEOUT_MS,
+      "catalog stock balance multicall",
+    );
+    chunk.forEach((asset, index) => {
+      const entry = results[index];
+      out[asset.symbol] = entry && entry.status === "success" ? Number(formatUnits(entry.result as bigint, asset.decimals)) : 0;
+    });
+  }
+  return out;
+}
+
+/**
+ * Cached batched catalog balance read: same 15-second TTL + in-flight dedupe as the core
+ * portfolio batch, keyed by wallet AND the exact contract set so different enabled sets never
+ * serve each other stale answers. A failed batch falls back to the last cached answer for the
+ * same key rather than reporting everything as zero.
+ */
+export async function readBaseCatalogStockBalances(
+  walletAddress: Address,
+  assets: CatalogBalanceTarget[],
+): Promise<Record<string, number>> {
+  if (assets.length === 0) return {};
+  const key = `${walletAddress.toLowerCase()}:${assets.map((a) => a.contractAddress.toLowerCase()).sort().join(",")}`;
+  const hit = catalogBalanceCache.get(key);
+  if (hit && Date.now() - hit.at < PORTFOLIO_TTL_MS) return hit.data;
+  const pending = catalogBalanceInFlight.get(key);
+  if (pending) return pending;
+  const promise = fetchCatalogStockBalances(walletAddress, assets)
+    .then((data) => {
+      catalogBalanceCache.set(key, { at: Date.now(), data });
+      return data;
+    })
+    .catch((error) => {
+      const cached = catalogBalanceCache.get(key);
+      if (cached) return cached.data;
+      throw error;
+    })
+    .finally(() => {
+      catalogBalanceInFlight.delete(key);
+    });
+  catalogBalanceInFlight.set(key, promise);
+  return promise;
+}
+
 /** Reads the wallet's Base Mainnet USDC balance as a decimal number (shares the portfolio batch). */
 export async function readBaseUsdcBalance(walletAddress: Address): Promise<number> {
   return (await readBasePortfolioBalances(walletAddress)).usdcNumber;
@@ -162,6 +256,21 @@ export async function readBaseUsdcBalance(walletAddress: Address): Promise<numbe
 /** Reads the wallet's native ETH balance as a decimal number (shares the portfolio batch - zero extra RPC). */
 export async function readBaseEthBalance(walletAddress: Address): Promise<number> {
   return (await readBasePortfolioBalances(walletAddress)).ethNumber;
+}
+
+/**
+ * Incoming-token discovery for the future explicit "Detect tokens" action: batches balanceOf
+ * across the supplied catalog set (typically every positive-supply B20 asset) in chunked
+ * Multicall3 calls and returns ONLY the contracts with a non-zero balance. Deliberately not
+ * wired into Home or Manage Assets - discovery is a heavyweight scan the user triggers
+ * explicitly, never a silent cost on every page load.
+ */
+export async function detectBaseTokenHoldings(
+  walletAddress: Address,
+  assets: CatalogBalanceTarget[],
+): Promise<CatalogBalanceTarget[]> {
+  const balances = await readBaseCatalogStockBalances(walletAddress, assets);
+  return assets.filter((asset) => (balances[asset.symbol] ?? 0) > 0);
 }
 
 /**

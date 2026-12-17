@@ -3,6 +3,7 @@
 import { X } from "lucide-react";
 import { Suspense, useCallback, useEffect } from "react";
 import { SendForm } from "@/app/(app)/send/send-form";
+import type { EvmChainId } from "@/app/(app)/send/send-wizard";
 import { SendSheet } from "@/app/(app)/send/send-wizard-parts";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { formatUsdc } from "@/lib/chain";
@@ -17,10 +18,14 @@ export function SendDrawer({
   isOpen,
   onClose,
   initialQrScan,
+  initialAsset,
+  initialChain,
 }: {
   isOpen: boolean;
   onClose: () => void;
   initialQrScan?: ParsedPaymentQr | null;
+  initialAsset?: string | null;
+  initialChain?: EvmChainId | "solana" | null;
 }) {
   const mounted = useIsMounted();
 
@@ -54,6 +59,8 @@ export function SendDrawer({
             inDrawer
             onDone={onClose}
             initialQrScan={initialQrScan}
+            initialAsset={initialAsset}
+            initialChain={initialChain}
           />
         </Suspense>
       </SendSheet>

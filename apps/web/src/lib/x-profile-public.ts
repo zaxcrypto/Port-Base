@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import { identities, payments, profiles, settings, wallets } from "@/db/schema";
-import { tokenizedStockSeed } from "./tokenized-stocks";
+import { registryEntryBySymbol } from "./tokenized-stock-registry";
 
 /**
  * The public, unauthenticated X-profile payload behind the browser extension's profile widget.
@@ -65,12 +65,12 @@ export function unitsToDecimalString(units: bigint, decimals: number): string {
 
 function tokenDisplayName(symbol: string): string {
   if (symbol.toUpperCase() === "USDC") return "USDC";
-  return tokenizedStockSeed(symbol)?.name ?? symbol.toUpperCase();
+  return registryEntryBySymbol(symbol)?.name ?? symbol.toUpperCase();
 }
 
 function tokenDisplaySymbol(symbol: string): string {
-  const seed = tokenizedStockSeed(symbol);
-  return seed ? seed.apiSymbol : symbol.toUpperCase();
+  const entry = registryEntryBySymbol(symbol);
+  return entry ? entry.symbol : symbol.toUpperCase();
 }
 
 /** Only Fazer preset orb avatars ever leave the API - the extension draws them as inline SVG, zero remote fetches. */

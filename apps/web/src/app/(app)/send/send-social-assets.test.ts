@@ -12,13 +12,26 @@ describe("send wizard social-mode asset selection", () => {
     expect(src).toContain('selectedMode === "social" && (onAnotherSite || focusedPay) ? heldAssetOptions(assetOptionsForMode) : assetOptionsForMode');
   });
 
-  it("snaps a non-USDC selection back only where the server path is USDC-or-ETH only", () => {
-    // Crypto keeps its USDC-or-ETH rule; social keeps the chosen asset everywhere,
-    // including the extension verify-intent overlay on mainnet.
-    expect(src).toContain(
+  it("never snaps a stock selection out of crypto mode: all 246 send directly to 0x addresses", () => {
+    // The locked direct-routing policy: raw 0x recipients take every live B20 stock on the same
+    // direct rail as Fazer users, so no force-reset branch may exist anywhere.
+    expect(src).not.toContain(
       'isBaseAsset && selectedMode === "crypto" && selectedToken !== "ETH"',
     );
     expect(src).not.toContain('selectedMode === "social" && (onAnotherSite || focusedPay))');
+    // The crypto-mode asset filter is gone too: one list serves every mode.
+    expect(src).toContain("const assetOptionsForMode = assetOptions;");
+  });
+
+  it("locks secondary stocks out of unlinked social sends with a direct-only inline state", () => {
+    // Secondary stocks can never escrow, so the one impossible combination - an unlinked social
+    // recipient - disables submit and explains itself instead of reverting onchain.
+    expect(src).toContain("secondaryBlockedSocial");
+    expect(src).toContain("Direct send only - send this stock to a 0x address or a Fazer Verified user.");
+    expect(src).toContain("registryEntryBySymbol(selectedToken)");
+    // A primary the escrow allowlist does not yet cover surfaces its own inline state.
+    expect(src).toContain("primaryBlockedSocial");
+    expect(src).toContain("/api/send/escrow-allowlist");
   });
 
   it("binds the chosen asset into the social POST body and the step-up action", () => {

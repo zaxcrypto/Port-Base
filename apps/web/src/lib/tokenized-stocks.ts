@@ -1,5 +1,8 @@
 export interface TokenizedStockAsset {
+  /** Canonical B20 ticker (e.g. `NFLXc`) - the identity key across every surface. */
   symbol: string;
+  /** Bare ticker without the trailing c (`NFLX`) - the friendly display form. */
+  bareSymbol: string;
   apiSymbol: string;
   name: string;
   contractAddress: string | null;
@@ -13,6 +16,11 @@ export interface TokenizedStockAsset {
   balance: number;
   usdValue: number;
   live: boolean;
+  tier: 1 | 2 | 3;
+  totalSupply: number;
+  zeroSupply: boolean;
+  pausedFeatures: number[];
+  transferPaused: boolean;
 }
 
 export interface TokenizedStocksResponse {

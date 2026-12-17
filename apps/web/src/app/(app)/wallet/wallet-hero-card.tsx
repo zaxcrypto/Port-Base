@@ -28,7 +28,7 @@ export function QuickAction({
       <span
         data-action-circle=""
         className={cn(
-          "pointer-events-auto grid size-14 place-items-center rounded-full hero-liquid-glass text-white active:scale-95",
+          "pointer-events-auto grid size-12 xl:size-14 place-items-center rounded-full hero-liquid-glass text-white active:scale-95",
         )}
       >
         <AnimatePresence mode="wait" initial={false}>
@@ -40,7 +40,7 @@ export function QuickAction({
             transition={{ duration: 0.18, ease: "easeOut" }}
             className="grid place-items-center"
           >
-            <Icon className="size-[22px] drop-shadow-[0_1px_1.5px_rgba(0,0,20,0.2)]" aria-hidden="true" />
+            <Icon className="size-5 xl:size-[22px] drop-shadow-[0_1px_1.5px_rgba(0,0,20,0.2)]" aria-hidden="true" />
           </motion.span>
         </AnimatePresence>
       </span>
@@ -124,7 +124,7 @@ export function WalletHeroCard({
       ref={cardRef}
       aria-labelledby="balance"
       aria-busy={busy}
-      className="pointer-events-none xl:pointer-events-auto relative text-white w-full px-5 pb-5 sm:px-8 sm:pb-6 pt-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] xl:pt-6 xl:pb-6"
+      className="pointer-events-none xl:pointer-events-auto relative text-white w-full px-5 pb-3 sm:px-8 sm:pb-3.5 pt-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] xl:pt-6 xl:pb-6"
     >
       {/* GPU-composited sliding card background + mild top fade seam (zero backdrop-blur lag).
           The teal surface permanently extends up over the faucet-notice zone so the pill reads
@@ -144,14 +144,14 @@ export function WalletHeroCard({
           }}
         />
         <div
-          className="wallet-scroll-driven pointer-events-none absolute top-0 inset-x-0 bottom-[40px] xl:bottom-0 z-10 bg-theme-hero rounded-b-[40px] xl:rounded-[32px]"
+          className="wallet-scroll-driven pointer-events-none absolute top-0 inset-x-0 bottom-[40px] xl:bottom-0 z-10 bg-theme-hero rounded-b-[28px] xl:rounded-[32px]"
           style={{
             transform:
               "translate3d(0, calc(var(--p, 0) * -1 * (var(--card-collapse, 0px) + var(--notice-space, 0px))), 0)",
           }}
         >
           {/* Dotted World Map Background */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-b-[40px] xl:rounded-[32px] select-none">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-b-[28px] xl:rounded-[32px] select-none">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/world-map-dots.jpg"
@@ -164,8 +164,8 @@ export function WalletHeroCard({
       </div>
 
       {/* Mobile Top-Left Profile Avatar Button (Grok-bot styled PFP); also the collapsed-row anchor.
-          Slides up by --notice-space so it lands at the same collapsed position with or without
-          the faucet notice. */}
+          Slides up by --notice-space so it lands at the same collapsed position regardless of
+          the spacing above the card. */}
       <div
         ref={topRef}
         className="wallet-scroll-driven xl:hidden pointer-events-auto absolute top-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] left-4 sm:left-6 z-20"
@@ -225,7 +225,7 @@ export function WalletHeroCard({
       <div
         ref={balRef}
         className={`relative z-10 flex flex-col items-center justify-center text-center pb-0 ${
-          balanceTopCompact ? "pt-2 sm:pt-3 xl:pt-1" : "pt-8 sm:pt-10 xl:pt-2"
+          balanceTopCompact ? "pt-2 sm:pt-3 xl:pt-1" : "pt-5 sm:pt-6 xl:pt-2"
         }`}
       >
         <div
@@ -244,7 +244,7 @@ export function WalletHeroCard({
       <nav
         ref={navRef}
         aria-label="Wallet actions"
-        className="wallet-scroll-driven pointer-events-none relative z-10 mt-3 flex items-center justify-center gap-4 sm:gap-7 max-w-sm mx-auto"
+        className="wallet-scroll-driven pointer-events-none relative z-10 mt-1 xl:mt-3 flex items-center justify-center gap-4 sm:gap-7 max-w-sm mx-auto"
         style={{
           transform:
             "translate3d(0, calc(var(--p, 0) * -1 * var(--nav-dy, 0px)), 0) scale(calc(1 - var(--p, 0) * 0.22))",

@@ -140,6 +140,79 @@ export function resetDynamicMockWallet(address?: string): string {
   return dynamicMockWalletAddress;
 }
 
+/**
+ * The local-demo SSE stream: real RPC fan-outs do not exist against fixtures, so mock mode emits
+ * one honest snapshot - the Arc balance plus a spread of multi-chain test-USDC (or the Base
+ * portfolio on mainnet) - then heartbeats until the client rotates, mirroring the real stream's
+ * shape exactly so every row settles instead of skeletoning forever.
+ */
+export function mockWalletStreamResponse(request: Request, mode: "mainnet" | "testnet"): Response {
+  const encoder = new TextEncoder();
+  const readAt = Date.now();
+  const stream = new ReadableStream({
+    start(controller) {
+      let closed = false;
+      const send = (chunk: string) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(chunk));
+        } catch {
+          closed = true;
+        }
+      };
+      const walletPayload = {
+        networkMode: mode,
+        wallet: {
+          address: getDynamicMockWallet(),
+          blockchain: mode === "mainnet" ? "BASE" : "ARC-TESTNET",
+          balance: "125.5",
+          balanceReadAt: readAt,
+          ...(mode === "mainnet" ? { ethBalance: "0.0234", ethPrice: 3312.5, ethUsdValue: 77.51 } : {}),
+        },
+      };
+      const multichain =
+        mode === "mainnet"
+          ? { base: { usdc: 125.5, gas: 0.0234 } }
+          : {
+              arc: { usdc: 125.5, gas: 0 },
+              base: { usdc: 64.25, gas: 0 },
+              arbitrum: { usdc: 38.9, gas: 0 },
+              solana: { usdc: 15.6, gas: 0 },
+              polygon: { usdc: 12.75, gas: 0 },
+              optimism: { usdc: 8.4, gas: 0 },
+              avalanche: { usdc: 5.2, gas: 0 },
+              unichain: { usdc: 3.1, gas: 0 },
+              monad: { usdc: 2.05, gas: 0 },
+            };
+      send(`event: balance\ndata: ${JSON.stringify(walletPayload)}\n\n`);
+      send(`event: multichain\ndata: ${JSON.stringify({ networkMode: mode, balances: multichain })}\n\n`);
+      const heartbeat = setInterval(() => send(": heartbeat\n\n"), 25_000);
+      const lifetime = setTimeout(() => {
+        closed = true;
+        clearInterval(heartbeat);
+        try {
+          controller.close();
+        } catch {
+          // already closed
+        }
+      }, 180_000);
+      request.signal.addEventListener("abort", () => {
+        closed = true;
+        clearInterval(heartbeat);
+        clearTimeout(lifetime);
+      });
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
 export function getDynamicMockWallet() {
   return dynamicMockWalletAddress;
 }

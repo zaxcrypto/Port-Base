@@ -1,10 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronDown, History } from "lucide-react";
+import { Check, History, X } from "lucide-react";
+import { motion } from "motion/react";
+import { DrawerPortal } from "@/components/drawer-shell";
+import { GlassTabs } from "@/components/glass-tabs";
 import { getCuratorLogo } from "@/lib/curator-registry";
+import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
 import { getTokenLogo } from "@/lib/token-registry";
-import { tokenizedStockSeed } from "@/lib/tokenized-stocks";
+import { registryEntryBySymbol } from "@/lib/tokenized-stock-registry";
 import { cn } from "@/lib/utils";
 import { useVaults } from "../vault-context";
 import type { Vault, VaultTransaction } from "../types";
@@ -52,7 +56,7 @@ function explorerTxUrl(txHash: string): string {
   return `https://basescan.org/tx/${txHash}`;
 }
 
-/** Solid green circle with a white tick - the completed-state marker inside expanded details. */
+/** Solid green circle with a white tick - the completed-state marker inside the details sheet. */
 function CompletedTick() {
   return (
     <span
@@ -80,8 +84,8 @@ function vaultLogoFor(tx: VaultTransaction, vaults: Vault[]): RowLogo {
 
 function collateralLogoFor(vaultName: string): RowLogo {
   const symbol = /^([A-Za-z0-9]+)\s+Collateral/i.exec(vaultName)?.[1]?.toUpperCase() ?? "";
-  const seed = symbol ? tokenizedStockSeed(symbol) : null;
-  return { symbol: seed?.symbol ?? symbol ?? "?", src: seed?.icon };
+  const entry = symbol ? registryEntryBySymbol(symbol) : null;
+  return { symbol: entry?.bareTicker ?? symbol ?? "?", src: entry?.icon ?? undefined };
 }
 
 /** The two overlapping logos on the left of each row: back circle left, front circle right. */
@@ -111,10 +115,102 @@ function LogoPair({ back, front }: { back: RowLogo; front: RowLogo }) {
   );
 }
 
+/**
+ * The canonical Transaction details sheet for one vault action: LogoPair hero, then the grouped
+ * metadata card (status, amount, vault, date, transaction hash link).
+ */
+function VaultTxDetailsSheet({ tx, vaults, onClose }: { tx: VaultTransaction; vaults: Vault[]; onClose: () => void }) {
+  const meta = typeMeta[tx.type] ?? typeMeta.deposit;
+  const hashLink = tx.txHash && TX_HASH_PATTERN.test(tx.txHash) ? explorerTxUrl(tx.txHash) : null;
+  const logos = rowLogosFor(tx, vaults);
+  return (
+    <motion.div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Transaction details"
+      initial={{ y: "100%" }}
+      animate={{ y: 0 }}
+      exit={{ y: "100%" }}
+      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[90dvh] transform-gpu"
+    >
+      <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 shrink-0" />
+
+      <div className="relative flex items-center justify-between px-5 sm:px-6 pt-3.5 pb-3 border-b border-border/40 shrink-0">
+        <span className="size-8 shrink-0" aria-hidden="true" />
+        <h2 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-foreground text-center px-2">
+          Transaction details
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="size-8 rounded-full bg-muted/60 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+          aria-label="Close"
+        >
+          <X className="size-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-5 sm:px-6 pt-5 pb-6 space-y-5">
+        <div className="flex flex-col items-center text-center">
+          <span className="scale-150 origin-center mb-1">
+            <LogoPair back={logos.back} front={logos.front} />
+          </span>
+          <span className="mt-2.5 text-[15px] font-bold tracking-tight text-foreground">{meta.label}</span>
+          <span className={cn("mt-1 text-[26px] font-bold tracking-tight fazer-num", meta.green ? "text-success" : "text-foreground")}>
+            {meta.sign}${tx.amount.toFixed(2)} {tx.asset}
+          </span>
+        </div>
+
+        <dl className="rounded-[22px] bg-muted/40 dark:bg-muted/20 border border-border/60 px-4 py-3 space-y-2.5 text-[12.5px] sm:text-[13px]">
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">Status</dt>
+            <dd className="flex items-center gap-1.5 font-semibold text-success">
+              {tx.status === "completed" ? <CompletedTick /> : null}
+              {tx.status.charAt(0).toUpperCase() + tx.status.slice(1)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">Amount</dt>
+            <dd className="font-semibold text-foreground fazer-num">
+              {meta.sign}${tx.amount.toFixed(2)} {tx.asset}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">Vault</dt>
+            <dd className="font-semibold text-foreground text-right truncate max-w-[60%]">{tx.vaultName}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">Date</dt>
+            <dd className="font-semibold text-foreground">{formatTxDate(tx.date)}</dd>
+          </div>
+          <div className="flex justify-between items-center gap-3">
+            <dt className="text-muted-foreground shrink-0">Transaction</dt>
+            <dd className="min-w-0">
+              {hashLink ? (
+                <a
+                  href={hashLink}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="fazer-mono text-[12px] font-semibold text-[#315cff] hover:text-[#274bd9] hover:underline underline-offset-2 dark:text-[#527dff] whitespace-nowrap"
+                >
+                  {shortRef(tx.txHash!)}
+                </a>
+              ) : (
+                <span className="fazer-mono text-[12px] font-semibold text-foreground whitespace-nowrap">{shortRef(tx.demoRef)}</span>
+              )}
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </motion.div>
+  );
+}
+
 export function VaultActivityList() {
   const { transactions, vaults } = useVaults();
   const [filter, setFilter] = useState<TxFilter>("all");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedTx, setSelectedTx] = useState<VaultTransaction | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const filteredTx = transactions.filter((tx) => {
@@ -125,31 +221,17 @@ export function VaultActivityList() {
 
   return (
     <div className="space-y-2.5 pt-0.5 pb-4 select-none">
-      {/* Filter pills */}
-      <div className="w-full flex items-center justify-between p-1 rounded-full bg-muted/80 border border-border/60 gap-0.5">
-        {FILTER_PILLS.map((item) => {
-          const isSelected = filter === item.key;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => {
-                setFilter(item.key);
-                setVisibleCount(PAGE_SIZE);
-                setExpandedId(null);
-              }}
-              className={cn(
-                "relative flex-1 justify-center px-2 py-1.5 rounded-full text-[11px] sm:text-[11.5px] font-semibold transition-colors cursor-pointer select-none whitespace-nowrap text-center",
-                isSelected
-                  ? "text-foreground font-bold bg-card shadow-xs border border-border/80"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      <GlassTabs
+        tabs={FILTER_PILLS}
+        active={filter}
+        onChange={(next) => {
+          setFilter(next);
+          setVisibleCount(PAGE_SIZE);
+          setSelectedTx(null);
+        }}
+        ariaLabel="Filter vault activity"
+        fluid
+      />
 
       {filteredTx.length === 0 ? (
         <div className="py-12 px-4 text-center select-none rounded-[22px] bg-card border border-border/80">
@@ -163,18 +245,20 @@ export function VaultActivityList() {
         </div>
       ) : (
         <>
-          {visibleTx.map((tx) => {
-            const meta = typeMeta[tx.type] ?? typeMeta.deposit;
-            const expanded = expandedId === tx.id;
-            const hashLink = tx.txHash && TX_HASH_PATTERN.test(tx.txHash) ? explorerTxUrl(tx.txHash) : null;
-            const logos = rowLogosFor(tx, vaults);
-            return (
-              <div key={tx.id} className="rounded-[20px] bg-card border border-border/80 shadow-2xs overflow-hidden">
+          <div className="flex flex-col">
+            {visibleTx.map((tx, index) => {
+              const meta = typeMeta[tx.type] ?? typeMeta.deposit;
+              const logos = rowLogosFor(tx, vaults);
+              return (
                 <button
+                  key={tx.id}
                   type="button"
-                  aria-expanded={expanded}
-                  onClick={() => setExpandedId(expanded ? null : tx.id)}
-                  className="w-full p-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-muted/30 transition-colors"
+                  onClick={() => setSelectedTx(tx)}
+                  className={cn(
+                    "w-full px-[18px] py-4 sm:px-5 sm:py-[18px] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.995]",
+                    STACKED_CARD_CLASS,
+                    index > 0 && STACKED_CARD_OVERLAP,
+                  )}
                 >
                   <div className="min-w-0 flex-1 flex items-center gap-3">
                     <LogoPair back={logos.back} front={logos.front} />
@@ -184,66 +268,16 @@ export function VaultActivityList() {
                     </div>
                   </div>
 
-                  <div className="shrink-0 text-right whitespace-nowrap flex items-center gap-1.5">
-                    <div>
-                      <p className={cn("text-[14px] font-bold fazer-num", meta.green ? "text-success" : "text-foreground")}>
-                        {meta.sign}${tx.amount.toFixed(2)} {tx.asset}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">{formatTxDate(tx.date)}</p>
-                    </div>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className={cn("size-3.5 text-muted-foreground transition-transform duration-200", expanded && "rotate-180")}
-                    />
+                  <div className="shrink-0 text-right whitespace-nowrap">
+                    <p className={cn("text-[14px] font-bold fazer-num", meta.green ? "text-success" : "text-foreground")}>
+                      {meta.sign}${tx.amount.toFixed(2)} {tx.asset}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">{formatTxDate(tx.date)}</p>
                   </div>
                 </button>
-
-                {expanded ? (
-                  <dl className="px-3.5 pb-3.5 pt-1 space-y-2 border-t border-border/50 text-[12.5px]">
-                    <div className="flex justify-between gap-3 pt-2">
-                      <dt className="text-muted-foreground">Status</dt>
-                      <dd className="flex items-center gap-1.5 font-semibold text-success">
-                        {tx.status === "completed" ? <CompletedTick /> : null}
-                        {tx.status.charAt(0).toUpperCase() + tx.status.slice(1)}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-muted-foreground">Amount</dt>
-                      <dd className="font-semibold text-foreground fazer-num">
-                        {meta.sign}${tx.amount.toFixed(2)} {tx.asset}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-muted-foreground">Vault</dt>
-                      <dd className="font-semibold text-foreground text-right truncate max-w-[60%]">{tx.vaultName}</dd>
-                    </div>
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-muted-foreground">Date</dt>
-                      <dd className="font-semibold text-foreground">{formatTxDate(tx.date)}</dd>
-                    </div>
-                    <div className="flex justify-between items-center gap-3">
-                      <dt className="text-muted-foreground shrink-0">Transaction</dt>
-                      <dd className="min-w-0">
-                        {hashLink ? (
-                          <a
-                            href={hashLink}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            onClick={(e) => e.stopPropagation()}
-                            className="fazer-mono text-[12px] font-semibold text-[#315cff] hover:text-[#274bd9] hover:underline underline-offset-2 dark:text-[#527dff] whitespace-nowrap"
-                          >
-                            {shortRef(tx.txHash!)}
-                          </a>
-                        ) : (
-                          <span className="fazer-mono text-[12px] font-semibold text-foreground whitespace-nowrap">{shortRef(tx.demoRef)}</span>
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                ) : null}
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
 
           {filteredTx.length > visibleCount ? (
             <button
@@ -256,6 +290,10 @@ export function VaultActivityList() {
           ) : null}
         </>
       )}
+
+      <DrawerPortal isOpen={selectedTx != null} onClose={() => setSelectedTx(null)}>
+        {selectedTx ? <VaultTxDetailsSheet tx={selectedTx} vaults={vaults} onClose={() => setSelectedTx(null)} /> : null}
+      </DrawerPortal>
     </div>
   );
 }

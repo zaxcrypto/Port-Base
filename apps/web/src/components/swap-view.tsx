@@ -16,14 +16,16 @@ import { type Approval, useApproval } from "@/lib/use-approval";
 import { FloatingApprovalSheet } from "@/components/floating-approval-sheet";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { FazerMark } from "@/components/wordmark";
-import { defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD, baseSwapAssets, type SwapAsset, type SwapQuote } from "@/lib/swap";
+import { defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD, NAV_DEVIATION_HIGH_PCT, NAV_DEVIATION_WARN_PCT, baseSwapAssets, type SwapAsset, type SwapQuote } from "@/lib/swap";
 import { BASE_BADGE_ICON_DATA_URI, getInlineTokenIcon } from "@/lib/token-icons";
 import { formatStockAmount, TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
+import { bareTickerOf } from "@/lib/tokenized-stock-catalog";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { useInPlainView } from "@/lib/use-in-plain-view";
 import { useOnAnotherSite } from "@/lib/on-another-site";
+import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { dispatchNotificationsChanged } from "@/lib/use-notifications";
 import { clearFlowState, readFlowState, useTxReceiptPoller, writeFlowState, type InFlightTxState } from "@/lib/flow-persistence";
 import { getActiveUserId } from "@/lib/active-user";
@@ -89,7 +91,7 @@ function AssetPill({ asset, open, onClick, placeholder }: { asset: SwapAsset | n
     >
       <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
         {asset ? (
-          <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={asset.symbol} width={20} height={20} unoptimized loading="eager" decoding="sync" className="size-5 rounded-full object-cover shrink-0" />
+          <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={bareTickerOf(asset.symbol)} width={20} height={20} unoptimized loading="eager" decoding="sync" className="size-5 rounded-full object-cover shrink-0" />
         ) : null}
         <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-foreground truncate">{asset ? asset.symbol : placeholder}</span>
       </div>
@@ -112,7 +114,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
   const { remote: liveWalletRemote } = useLiveWallet({ enabled: active, includeMultiChain: false, includeNotifications: false });
   const liveWallet = liveWalletRemote.status === "ready" ? liveWalletRemote.data.wallet : null;
   const { stocks, loading: stocksLoading, reload: reloadStocks } = useTokenizedStocks(active);
-  const assets = useMemo(() => baseSwapAssets(stocks, liveWallet ? Number(liveWallet.balance) : 0), [stocks, liveWallet]);
+  const assets = useMemo(() => baseSwapAssets(stocks.filter((stock) => !stock.zeroSupply), liveWallet ? Number(liveWallet.balance) : 0), [stocks, liveWallet]);
 
   const [step, setStep] = useState<Step>("entry");
   const [swapPhase, setSwapPhase] = useState<"verifying" | "executing" | "leg2">("verifying");
@@ -199,6 +201,16 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       : quote.route.display
     : "";
   const sellAmountUsd = numericAmount * (sellAsset?.price ?? 0);
+  const deviationPct = quote?.navDeviationPct != null ? Math.abs(quote.navDeviationPct) : null;
+  const impactPct = quote ? Number(quote.priceImpactPct) : 0;
+  const showDeviationWarning =
+    (deviationPct != null && deviationPct >= NAV_DEVIATION_WARN_PCT) ||
+    (Number.isFinite(impactPct) && impactPct >= NAV_DEVIATION_WARN_PCT);
+  const deviationSeverity: "warn" | "high" =
+    (deviationPct != null && deviationPct >= NAV_DEVIATION_HIGH_PCT) ||
+    (Number.isFinite(impactPct) && impactPct >= NAV_DEVIATION_HIGH_PCT)
+      ? "high"
+      : "warn";
   const belowMinSwap = Boolean(sellAsset && buyAsset && numericAmount > 0 && sellAmountUsd < MIN_SWAP_AMOUNT_USD);
   const amountValid = numericAmount > 0 && sellAsset !== null && buyAsset !== null && numericAmount <= sellAsset.balance + 1e-9;
 
@@ -365,7 +377,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
     const pending: InFlightTxState = {
       status: "pending",
       actionType: "swap",
-      summary: `${amount} ${sellSymbol} -> ${buySymbol}`,
+      summary: `${amount} ${bareTickerOf(sellSymbol ?? "")} -> ${bareTickerOf(buySymbol ?? "")}`,
       startedAt: Date.now(),
     };
     setInFlight(pending);
@@ -377,7 +389,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
           type: "transfer",
           kind: "swap",
           chain: "base",
-          recipient: `swap:${sellSymbol}->${buySymbol}`,
+          recipient: `swap:${bareTickerOf(sellSymbol ?? "")}->${bareTickerOf(buySymbol ?? "")}`,
           // The exact decimal string the server-minted quote carries - never the re-typed input -
           // plus the sell token so the approval hashes the asset's own precision (stocks: 8).
           amount: quote.sellAmount,
@@ -432,6 +444,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       setStep("success");
       dispatchNotificationsChanged();
       window.dispatchEvent(new Event(TOKENIZED_STOCKS_CHANGED_EVENT));
+      notifyAssetActivityChanged();
       void reloadStocks();
       toast.success("Swap completed");
     } catch (error) {
@@ -494,7 +507,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
               {sellAsset ? <AssetIcon asset={sellAsset} size={46} /> : null}
               <span className="mt-2 text-[14px] font-bold text-foreground leading-tight">{sellSymbol ?? "Token"}</span>
               <span className="mt-0.5 text-[12px] font-medium text-muted-foreground fazer-num truncate max-w-full">
-                {compactAmount(quote?.sellAmount ?? amount, 6)} {sellSymbol}
+                {compactAmount(quote?.sellAmount ?? amount, 6)} {bareTickerOf(sellSymbol ?? "")}
               </span>
             </div>
             <div className="flex flex-col items-center justify-center">
@@ -507,19 +520,19 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
               {buyAsset ? <AssetIcon asset={buyAsset} size={46} /> : null}
               <span className="mt-2 text-[14px] font-bold text-foreground leading-tight">{buySymbol ?? "Token"}</span>
               <span className="mt-0.5 text-[12px] font-medium text-muted-foreground fazer-num truncate max-w-full">
-                {quote?.buyAmount ? `~${compactAmount(quote.buyAmount, 6)} ${buySymbol}` : buySymbol}
+                {quote?.buyAmount ? `~${compactAmount(quote.buyAmount, 6)} ${bareTickerOf(buySymbol ?? "")}` : buySymbol}
               </span>
             </div>
           </div>
         </div>
         <h2 className="mt-6 text-[19px] font-bold tracking-tight text-foreground">
-          {sellSymbol && buySymbol ? `Swapping ${sellSymbol} for ${buySymbol}` : "Swapping"}
+          {sellSymbol && buySymbol ? `Swapping ${bareTickerOf(sellSymbol ?? "")} for ${bareTickerOf(buySymbol ?? "")}` : "Swapping"}
         </h2>
         <p className="mt-1.5 text-[13px] text-muted-foreground max-w-[300px]">
           {swapPhase === "verifying"
             ? "Confirm verification and keep this sheet open"
             : swapPhase === "leg2"
-              ? `Step 2 of 2 · Buying ${buySymbol}`
+              ? `Step 2 of 2 · Buying ${bareTickerOf(buySymbol ?? "")}`
               : isStockToStockSwap
                 ? "Step 1 of 2 · Settling via USDC"
                 : "Executing on Base"}
@@ -582,7 +595,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
               <div className="mt-2 flex items-center gap-2.5">
                 {sellAsset ? <AssetIcon asset={sellAsset} size={28} /> : null}
                 <div>
-                  <p className="whitespace-nowrap text-[14px] sm:text-[16px] font-bold tracking-tight fazer-num text-foreground">{quote ? compactAmount(quote.sellAmount, 6) : compactAmount(amount, 6)} {sellSymbol}</p>
+                  <p className="whitespace-nowrap text-[14px] sm:text-[16px] font-bold tracking-tight fazer-num text-foreground">{quote ? compactAmount(quote.sellAmount, 6) : compactAmount(amount, 6)} {bareTickerOf(sellSymbol ?? "")}</p>
                   <p className="text-[11px] sm:text-[12px] text-muted-foreground">${money(numericAmount * (sellAsset?.price ?? 0))}</p>
                 </div>
               </div>
@@ -592,8 +605,14 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
               <p className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">You receive</p>
               <div className="mt-2 flex items-center justify-end gap-2.5">
                 <div>
-                  <p className="whitespace-nowrap text-[14px] sm:text-[16px] font-bold tracking-tight fazer-num text-foreground">{quote ? compactAmount(quote.buyAmount, 6) : "-"} {buySymbol}</p>
-                  <p className="text-[11px] sm:text-[12px] text-muted-foreground">Estimated</p>
+                  <p className="whitespace-nowrap text-[14px] sm:text-[16px] font-bold tracking-tight fazer-num text-foreground">{quote ? compactAmount(quote.buyAmount, 6) : "-"} {bareTickerOf(buySymbol ?? "")}</p>
+                  <p className="text-[11px] sm:text-[12px] text-muted-foreground">
+                    {quote?.buyUsd != null && Number.isFinite(Number(quote.buyUsd)) && Number(quote.buyUsd) > 0
+                      ? `~$${money(Number(quote.buyUsd))}`
+                      : quote && buyAsset && buyAsset.price > 0
+                        ? `~$${money(Number(quote.buyAmount) * buyAsset.price)}`
+                        : "Estimated"}
+                  </p>
                 </div>
                 {buyAsset ? <AssetIcon asset={buyAsset} size={28} /> : null}
               </div>
@@ -646,6 +665,22 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
             </>
           ) : <p className="text-[13px] text-destructive">{quoteError ?? "Quote unavailable"}</p>}
         </div>
+        {showDeviationWarning ? (
+          <div
+            role="alert"
+            className={cn(
+              "mt-3 rounded-[18px] border px-4 py-3 text-[12.5px] font-medium leading-snug",
+              deviationSeverity === "high"
+                ? "border-destructive/40 bg-destructive/10 text-destructive"
+                : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+            )}
+          >
+            {deviationPct != null && deviationPct >= NAV_DEVIATION_WARN_PCT
+              ? `${deviationSeverity === "high" ? "High" : "Elevated"} price deviation from reference NAV (${deviationPct.toFixed(1)}%)`
+              : `${deviationSeverity === "high" ? "High" : "Elevated"} price impact (${impactPct.toFixed(1)}%)`}
+            {" - verify the output amount before confirming."}
+          </div>
+        ) : null}
         <button type="button" onClick={() => setShowOptions((v) => !v)} className="mt-3 flex w-full cursor-pointer items-center justify-between rounded-[18px] bg-muted/45 px-4 py-3 text-left dark:bg-white/[0.04]">
           <span className="text-[13px] font-semibold text-foreground">Additional Options</span>
           {showOptions ? <ChevronUp className="size-4 text-muted-foreground" /> : <ChevronDown className="size-4 text-muted-foreground" />}
@@ -760,7 +795,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
                     const activeHere = asset.symbol === (selector === "sell" ? sellSymbol : buySymbol);
                     return (
                       <button
-                        key={asset.symbol}
+                        key={bareTickerOf(asset.symbol)}
                         type="button"
                         onClick={() => chooseAsset(asset.symbol)}
                         className={cn(
@@ -769,8 +804,8 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
                         )}
                       >
                         <span className="flex items-center gap-2.5 min-w-0">
-                          <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={asset.symbol} width={24} height={24} unoptimized loading="eager" decoding="sync" className="size-6 rounded-full object-cover shrink-0" />
-                          <span className="text-[13.5px] font-semibold text-foreground">{asset.symbol}</span>
+                          <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={bareTickerOf(asset.symbol)} width={24} height={24} unoptimized loading="eager" decoding="sync" className="size-6 rounded-full object-cover shrink-0" />
+                          <span className="text-[13.5px] font-semibold text-foreground">{bareTickerOf(asset.symbol)}</span>
                           <span className="text-[12px] text-muted-foreground truncate">{asset.name}</span>
                         </span>
                         <span className="shrink-0 text-right">
@@ -789,17 +824,17 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       <div className="my-auto flex flex-col items-center justify-center py-5 text-center xl:my-0 xl:mt-5 xl:py-0">
         <div className="inline-flex max-w-full items-baseline justify-center gap-1.5 overflow-hidden">
           <span className="truncate text-[54px] font-light leading-none tracking-tight text-foreground sm:text-[62px]">{amount || "0"}</span>
-          {sellSymbol ? <span className="text-[18px] font-semibold text-muted-foreground">{sellSymbol}</span> : null}
+          {sellSymbol ? <span className="text-[18px] font-semibold text-muted-foreground">{bareTickerOf(sellSymbol ?? "")}</span> : null}
         </div>
         {!sellAsset || !buyAsset ? (
           <p className="mt-1 text-[13px] text-muted-foreground">Select tokens to swap</p>
         ) : (
-          <p className="mt-1 text-[13px] text-muted-foreground">${money(numericAmount * (sellAsset?.price ?? 0))} · Balance {sellAsset ? formatStockAmount(sellAsset.balance) : "0"} {sellSymbol}</p>
+          <p className="mt-1 text-[13px] text-muted-foreground">${money(numericAmount * (sellAsset?.price ?? 0))} · Balance {sellAsset ? formatStockAmount(sellAsset.balance) : "0"} {bareTickerOf(sellSymbol ?? "")}</p>
         )}
-        {sellAsset && numericAmount > sellAsset.balance + 1e-9 ? <p className="mt-1 text-[13px] font-medium text-destructive">Insufficient {sellSymbol} balance</p> : null}
+        {sellAsset && numericAmount > sellAsset.balance + 1e-9 ? <p className="mt-1 text-[13px] font-medium text-destructive">Insufficient {bareTickerOf(sellSymbol ?? "")} balance</p> : null}
       </div>
       <div className="mt-auto pt-2 xl:mt-4 xl:pt-0">
-        <NumericKeypad value={amount} onChange={(next) => { setExecuteError(null); setAmount(next); }} balance={sellAsset?.balance ?? 0} disabled={!sellAsset || !buyAsset} compact />
+        <NumericKeypad value={amount} onChange={(next) => { setExecuteError(null); setAmount(next); }} balance={sellAsset?.balance ?? 0} decimals={sellAsset?.decimals ?? 8} disabled={!sellAsset || !buyAsset} compact />
         {sellSymbol || buySymbol || amount ? (
           <button type="button" onClick={clearDraft} className="mt-2 w-full cursor-pointer text-center text-[12px] font-medium text-muted-foreground hover:text-foreground transition-colors">
             Clear

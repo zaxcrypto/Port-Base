@@ -29,6 +29,10 @@ export interface LifiBaseQuoteResult {
   approvalAddress: Address | null;
   estimatedGasUsd: string | null;
   priceImpactPct: string | null;
+  /** USD valuation of the sell leg as published by LI.FI, or null when unavailable. */
+  fromAmountUsd: number | null;
+  /** USD valuation of the buy leg as published by LI.FI, or null when unavailable. */
+  toAmountUsd: number | null;
   sources: string[];
   path: string[];
   routeDisplay: string;
@@ -246,6 +250,8 @@ export async function fetchLifiBaseQuote(params: {
     approvalAddress,
     estimatedGasUsd,
     priceImpactPct,
+    fromAmountUsd: Number.isFinite(fromUsd) && fromUsd > 0 ? fromUsd : null,
+    toAmountUsd: Number.isFinite(toUsd) && toUsd > 0 ? toUsd : null,
     sources,
     path,
     routeDisplay,

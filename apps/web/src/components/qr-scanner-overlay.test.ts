@@ -171,7 +171,9 @@ describe("Send screen QR scanner integration & scope boundaries", () => {
     // Verify Back button on Amount Entry lands on the relevant recipient input (never re-opens scanner)
     const backSwitch = sendWizardSrc.indexOf('case "amount":');
     const backBody = sendWizardSrc.slice(backSwitch, backSwitch + 400);
-    expect(backBody).toContain('setStep("fazer-chain")');
+    // Swipe-preselection made the fazer back-target conditional: a preset stock skips the chain
+    // picker and returns to the user picker instead, so the literal is the ternary form.
+    expect(backBody).toContain('"fazer-chain"');
     expect(backBody).toContain('setStep("crypto-address")');
     expect(backBody).not.toContain("setIsQrScannerOpen(true)");
   });

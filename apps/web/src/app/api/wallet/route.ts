@@ -230,7 +230,7 @@ async function wallet(request: Request) {
   }
 }
 
-async function getMockWallet() {
+async function getMockWallet(request: Request) {
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get("fazer_mock_session")?.value;
   if (!sessionCookie || sessionCookie === "signed-out") {
@@ -240,13 +240,17 @@ async function getMockWallet() {
   if (!walletAddr || walletAddr === "0x1111111111111111111111111111111111111111") {
     walletAddr = resetDynamicMockWallet();
   }
+  const mode = networkModeFromRequest(request);
   return mockResponse({
     status: 200,
     body: {
       wallet: {
         address: walletAddr,
-        blockchain: "ARC-TESTNET",
+        blockchain: mode === "mainnet" ? "BASE" : "ARC-TESTNET",
         balance: "125.5",
+        // The mainnet demo wallet carries a small gas position so the ETH portfolio row
+        // renders real data locally instead of a permanent zero.
+        ...(mode === "mainnet" ? { ethBalance: "0.0234", ethPrice: 3312.5, ethUsdValue: 77.51 } : {}),
       },
     },
   });
@@ -254,11 +258,11 @@ async function getMockWallet() {
 
 export async function GET(request: Request) {
   await connection();
-  if (mockMode()) return getMockWallet();
+  if (mockMode()) return getMockWallet(request);
   return wallet(request);
 }
 
 export async function POST(request: Request) {
-  if (mockMode()) return getMockWallet();
+  if (mockMode()) return getMockWallet(request);
   return wallet(request);
 }

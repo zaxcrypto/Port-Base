@@ -23,7 +23,6 @@ import {
   claimLinkResponse,
   claimResponse,
   linkedClaimableResponse,
-  refundsResponse,
   type ClaimCheckResponse,
   type ClaimResponse,
   type LinkedClaimableResponse,
@@ -63,6 +62,7 @@ import { CLAIM_CHAIN_OPTIONS, ClaimDestination } from "./claim-destination";
 import { TelegramClaim } from "./telegram-claim";
 import { AssetTokenIcon } from "@/components/asset-token-icon";
 import { AssetLogoStack, formatClaimExpiry, formatClaimRelativeTime, groupClaimsByToken, LINKED_CLAIMS_CHANGED_EVENT } from "@/components/claim-assets";
+import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
 import { ConnectedAccountsDrawerContent } from "./connected-accounts-drawer";
 import { LoadFailed } from "./load-failed";
@@ -1412,12 +1412,10 @@ export function ClaimLink({ token }: { token: string }) {
 export function ClaimInbox({
   inPanel = false,
   onClaimed,
-  onCheckRefunds,
 }: {
   inPanel?: boolean;
   onClaimed?: () => void;
   /** When set (e.g. inside ClaimDrawer), the refunds bar opens an in-modal sub-view instead of navigating. */
-  onCheckRefunds?: () => void;
 }) {
   const router = useRouter();
   const { session: fazer } = useSession();
@@ -1434,21 +1432,6 @@ export function ClaimInbox({
 
   // Linked accounts and payments
   const { remote: linkedRemote, reload: reloadLinked } = useApi("/api/claim/linked", linkedClaimableResponse);
-
-  // Sender refunds ready to reclaim, for the subtle "Check refund status" badge.
-  const [refundReadyCount, setRefundReadyCount] = useState(0);
-  useEffect(() => {
-    if (fazer.status !== "signed-in") return;
-    let cancelled = false;
-    apiRequest("/api/refunds?status=auto&limit=1", refundsResponse)
-      .then((d) => {
-        if (!cancelled) setRefundReadyCount(d.summary.readyCount);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [fazer.status]);
 
   // Expanded payments & password states
   const [activeClaimPayment, setActiveClaimPayment] = useState<LinkedClaimableResponse["accounts"][number]["payments"][number] | null>(null);
@@ -1612,6 +1595,7 @@ export function ClaimInbox({
         if (typeof window !== "undefined" && networkMode === "mainnet") {
           window.dispatchEvent(new Event(TOKENIZED_STOCKS_CHANGED_EVENT));
           window.dispatchEvent(new Event(LINKED_CLAIMS_CHANGED_EVENT));
+          notifyAssetActivityChanged();
         }
         setClaimedPayments((prev) => new Set([...prev, paymentId]));
         setActiveClaimPayment(null);
@@ -2106,23 +2090,6 @@ export function ClaimInbox({
             </button>
           </div>
 
-          {/* Subtle refunds entry: quiet single-line bar under the option cards. */}
-          <button
-            type="button"
-            onClick={() => (onCheckRefunds ? onCheckRefunds() : router.push("/refunds"))}
-            className="w-full mt-2 h-8 shrink-0 px-3 rounded-full bg-muted/40 hover:bg-muted/70 border border-border/50 active:scale-[0.99] transition-all flex items-center gap-2 group cursor-pointer select-none text-left"
-          >
-            <RotateCw className="size-3 text-muted-foreground/70 group-hover:text-foreground transition-colors shrink-0" />
-            <span className="flex-1 min-w-0 text-[12px] font-semibold text-muted-foreground group-hover:text-foreground transition-colors truncate">
-              Check refund status
-            </span>
-            {refundReadyCount > 0 && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-muted text-foreground border border-border/60 shrink-0 fazer-num">
-                {refundReadyCount} ready
-              </span>
-            )}
-            <ChevronRight className="size-3.5 text-muted-foreground/50 group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0" />
-          </button>
         </div>
 
         {/* Fazer User Profile Drawer (Bottom Sheet) */}

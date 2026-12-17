@@ -23,13 +23,14 @@ import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
-  const { vaults, positions, marketsUnavailable, retryMarkets, requestVaultData } = useVaults();
+  const { vaults, positions, borrowMarkets, marketsUnavailable, retryMarkets, requestVaultData } = useVaults();
   const [networkMode] = useNetworkMode();
   const isMainnet = networkMode === "mainnet";
 
   const searchParams = useSearchParams();
   const initialTabParam = searchParams?.get("tab") as VaultTabKey | null;
   const initialVaultParam = searchParams?.get("vault");
+  const initialMarketParam = searchParams?.get("market");
 
   const [activeTab, setActiveTab] = useState<VaultTabKey>(
     initialTabParam && ["vaults", "positions", "rewards", "portfolio", ...(isMainnet ? ["borrow"] : [])].includes(initialTabParam)
@@ -51,6 +52,29 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
   useEffect(() => {
     requestVaultData();
   }, [requestVaultData]);
+
+  // Borrow preselect deep-link (`/vaults?tab=borrow&market=NVDAc`): the asset detail sheet's
+  // Borrow quick action lands here. Matches by market id, bare symbol or canonical ticker once
+  // markets load; consumes exactly once so manual drawer closes stay closed.
+  const [marketPreselectConsumed, setMarketPreselectConsumed] = useState(false);
+  useEffect(() => {
+    if (!initialMarketParam || marketPreselectConsumed || !isMainnet) return;
+    if (borrowMarkets.length === 0) return;
+    const clean = initialMarketParam.trim().toLowerCase();
+    const match = borrowMarkets.find(
+      (market) =>
+        market.id.toLowerCase() === clean ||
+        market.symbol.toLowerCase() === clean ||
+        `${market.symbol}c`.toLowerCase() === clean,
+    );
+    /* eslint-disable react-hooks/set-state-in-effect -- one-time deep-link consume reacting to async market data */
+    if (match) {
+      setActiveTab("borrow");
+      setBorrowMarket(match);
+    }
+    setMarketPreselectConsumed(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [initialMarketParam, marketPreselectConsumed, isMainnet, borrowMarkets]);
   const [repayPosition, setRepayPosition] = useState<UserBorrowPosition | null>(null);
   const [detailsVault, setDetailsVault] = useState<Vault | null>(() => {
     if (!initialVaultParam) return null;

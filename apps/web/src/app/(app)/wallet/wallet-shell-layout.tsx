@@ -1,7 +1,6 @@
 "use client";
 
 import type { ReactNode, RefObject } from "react";
-import { WalletPromoBanner } from "@/components/wallet-promo-banner";
 
 /** The wallet page's frame around its hero and tabs, shared with the landing demo. */
 export function WalletShellLayout({
@@ -9,11 +8,14 @@ export function WalletShellLayout({
   scrollRef,
   hero,
   tabs,
+  sheet,
 }: {
   rootRef?: RefObject<HTMLDivElement | null>;
   scrollRef?: RefObject<HTMLDivElement | null>;
   hero: ReactNode;
   tabs: ReactNode;
+  /** Overlays rooted at the shell (asset detail sheet): outside the scroll area, above the hero. */
+  sheet?: ReactNode;
 }) {
   return (
     <div
@@ -31,11 +33,6 @@ export function WalletShellLayout({
         {/* Constant spacer matching the expanded hero height (set as --hero-h by the hero itself). */}
         <div aria-hidden="true" className="shrink-0 xl:hidden" style={{ height: "var(--hero-h, 232px)" }} />
 
-        {/* Feature Promo Banner: Morpho Vault × Fazer (Mobile only, scrolls with list) */}
-        <div className="w-full xl:hidden">
-          <WalletPromoBanner />
-        </div>
-
         {/* Main Section with Tabs: Tokens (Default) & Activity */}
         <section
           aria-labelledby="wallet-tabs"
@@ -44,6 +41,7 @@ export function WalletShellLayout({
           {tabs}
         </section>
       </div>
+      {sheet}
     </div>
   );
 }

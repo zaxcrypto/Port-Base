@@ -93,7 +93,7 @@ describe("tokenized-stocks fan-out guards", () => {
     // Several surfaces (wallet-overview, send-wizard, swap-view, chat-pay-wizard) mount this hook
     // together; before the shared fetch each fired its own GET at the same millisecond.
     const source = hookSource();
-    expect(source).toContain('dedupedJsonMeta<TokenizedStocksResponse>(STOCKS_URL');
+    expect(source).toContain('dedupedJsonMeta<TokenizedStocksResponse>(url');
     expect(source).toContain("ttlMs: STOCKS_SHARED_TTL_MS");
     expect(source).toContain("invalidateSharedFetch(STOCKS_URL");
     // Locked sessions get 423s; the hook stays quiet until the unlock event resumes it.

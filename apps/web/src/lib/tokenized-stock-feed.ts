@@ -1,4 +1,19 @@
+import { fetchAllFeedPages } from "@/lib/tokenized-stock-catalog";
 import type { TokenizedStockAsset, TokenizedStockSeed } from "@/lib/tokenized-stocks";
+
+/**
+ * nav_price staleness horizon: the 24/5 feed legitimately freezes over the weekend, so only a
+ * nav older than 7 days is treated as stale - at that point a live market price wins if one
+ * exists, because a week-old print can not represent the token's value.
+ */
+export const NAV_STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function navPriceIsStale(updatedAt: string | null | undefined, now = Date.now()): boolean {
+  if (!updatedAt) return false;
+  const ts = Date.parse(updatedAt);
+  if (!Number.isFinite(ts)) return false;
+  return now - ts > NAV_STALE_AFTER_MS;
+}
 
 export type CoinbaseTokenizedStock = {
   contract_address?: string;
@@ -9,6 +24,8 @@ export type CoinbaseTokenizedStock = {
   nav_price?: number;
   nav_price_updated_at?: string;
   decimals?: number;
+  total_supply?: number;
+  paused_features?: number[];
 };
 
 const cache: { at: number; tokens: CoinbaseTokenizedStock[] } = { at: 0, tokens: [] };
@@ -18,13 +35,9 @@ const FEED_TTL_MS = 45_000;
 
 async function fetchTokenizedStockFeed(): Promise<CoinbaseTokenizedStock[]> {
   try {
-    const res = await fetch("https://api.coinbase.com/v1/tokenized-stocks?page_size=500", {
-      signal: AbortSignal.timeout(5_000),
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(String(res.status));
-    const json = await res.json() as { tokens?: CoinbaseTokenizedStock[] };
-    cache.tokens = Array.isArray(json.tokens) ? json.tokens : [];
+    // Paginated and zero-supply-inclusive per the API contract; fail-closed inside the helper,
+    // so a partial page set can never replace the cached feed.
+    cache.tokens = (await fetchAllFeedPages(fetch, { timeoutMs: 8_000 })) as CoinbaseTokenizedStock[];
   } catch {
     // Deterministic local fallback keeps local mock mode offline-safe.
   }
@@ -125,13 +138,15 @@ export async function tokenizedStockMarketPrices(
 export function hydrateTokenizedStock(seed: TokenizedStockSeed, apiToken: CoinbaseTokenizedStock | undefined, balance: number, marketPrice?: number | null): TokenizedStockAsset {
   const multiplier = typeof apiToken?.multiplier === "number" ? apiToken.multiplier : seed.multiplier;
   const navPrice = typeof apiToken?.nav_price === "number" ? apiToken.nav_price : null;
-  // The multiplier converts between share NAV and one token unit; a live market price already
-  // prices one token unit, so it is used as-is and always beats the static seed fallback.
-  const price = navPrice != null
-    ? navPrice * (multiplier || 1)
-    : marketPrice ?? seed.fallbackPrice * (multiplier || 1);
+  // B20 pricing rule: the API nav_price is the per-token NAV and already includes the multiplier
+  // (API multipliers are plain ratios, never WAD-scaled), so it is used exactly as published.
+  // The multiplier only matters for share-equivalent display, never for pricing a token unit.
+  const price = navPrice ?? marketPrice ?? seed.fallbackPrice;
+  const pausedFeatures = Array.isArray(apiToken?.paused_features) ? apiToken.paused_features : [];
+  const totalSupply = typeof apiToken?.total_supply === "number" ? apiToken.total_supply : 0;
   return {
     symbol: seed.symbol,
+    bareSymbol: seed.symbol,
     apiSymbol: seed.apiSymbol,
     name: apiToken?.name ?? seed.name,
     contractAddress: apiToken?.contract_address ?? seed.contractAddress,
@@ -145,6 +160,60 @@ export function hydrateTokenizedStock(seed: TokenizedStockSeed, apiToken: Coinba
     balance,
     usdValue: balance * price,
     live: Boolean(apiToken),
+    tier: 1,
+    totalSupply,
+    zeroSupply: totalSupply <= 0,
+    pausedFeatures,
+    transferPaused: pausedFeatures.includes(0),
+  };
+}
+
+/**
+ * Catalog-first hydration: the canonical B20 entry carries its own verified contract, display
+ * metadata and tier, and the feed row is matched by CONTRACT (never by symbol) so a look-alike
+ * symbol can never inject pricing. Balances stay in raw balanceOf token units end to end.
+ */
+export function hydrateCatalogStock(
+  entry: import("@/lib/tokenized-stock-catalog").TokenizedStockCatalogEntry,
+  feedToken: CoinbaseTokenizedStock | undefined,
+  balance: number,
+  marketPrice?: number | null,
+  fallbackPrice?: number | null,
+): TokenizedStockAsset {
+  const rawNav = typeof feedToken?.nav_price === "number" ? feedToken.nav_price : entry.navPrice;
+  const navUpdatedAt = feedToken?.nav_price_updated_at ?? entry.navPriceUpdatedAt;
+  const navPrice = rawNav != null && navPriceIsStale(navUpdatedAt) && marketPrice != null ? null : rawNav;
+  // Per-token price resolution order: live feed nav, catalog nav, live market price, static
+  // offline fallback. Multiplier is never applied - nav already includes it. A nav older than
+  // the staleness horizon steps aside for a live market price when one exists.
+  const price = navPrice ?? marketPrice ?? fallbackPrice ?? 0;
+  const multiplier = typeof feedToken?.multiplier === "number" ? feedToken.multiplier : entry.multiplier;
+  const pausedFeatures = Array.isArray(feedToken?.paused_features) ? feedToken.paused_features : entry.pausedFeatures;
+  const totalSupply = typeof feedToken?.total_supply === "number" ? feedToken.total_supply : entry.totalSupply;
+  return {
+    symbol: entry.symbol,
+    bareSymbol: entry.bareSymbol,
+    apiSymbol: entry.symbol,
+    name: entry.name,
+    contractAddress: entry.contractAddress,
+    // Local synced icons only: the stored catalog never sends the browser to a remote image
+    // burst. The two upstream 404s fall through to the inline monogram, which is the spec's
+    // single fallback - no retry loops, no remote dependency.
+    icon: entry.localIcon ?? "",
+    remoteIconUrl: entry.iconUrl,
+    decimals: typeof feedToken?.decimals === "number" ? feedToken.decimals : entry.decimals,
+    multiplier,
+    navPrice,
+    price,
+    priceUpdatedAt: feedToken?.nav_price_updated_at ?? entry.navPriceUpdatedAt,
+    balance,
+    usdValue: balance * price,
+    live: Boolean(feedToken),
+    tier: entry.tier,
+    totalSupply,
+    zeroSupply: totalSupply <= 0,
+    pausedFeatures,
+    transferPaused: pausedFeatures.includes(0),
   };
 }
 

@@ -42,10 +42,10 @@ describe("panel palette oscillation regression (shell echo can never move the he
     expect(testnetResolutions[0]).toBe("cyan");
   });
 
-  it("rejects cross-mode echo values even if one ever entered resolution inputs", () => {
-    // Defense in depth: base-blue is not a valid testnet palette at all, so a stale mainnet
-    // echo can never resolve there even hypothetically.
-    expect(resolveStoredPaletteForMode("testnet", storeReader({ "fazer-palette-testnet-v1": "base-blue" }))).toBe("cyan");
+  it("honours every palette stored under the mode's own key, base-blue included", () => {
+    // Cross-mode echo protection comes from the mode-scoped storage keys themselves: only the
+    // active mode's key feeds resolution, and every stored pick is a deliberate user choice.
+    expect(resolveStoredPaletteForMode("testnet", storeReader({ "fazer-palette-testnet-v1": "base-blue" }))).toBe("base-blue");
   });
 
   it("storage keys feeding resolution are enumerable for the cross-surface subscription", () => {

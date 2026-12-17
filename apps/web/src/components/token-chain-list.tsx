@@ -1,14 +1,34 @@
 "use client";
 
+import { Plus } from "lucide-react";
+
 import Image from "next/image";
 import { useState } from "react";
+import { SwipeableRow } from "@/components/swipeable-row";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { NetworkMode } from "@/lib/network-mode";
 import { STATIC_CHAIN_ICONS } from "@/lib/static-chain-icons";
 import { BASE_BADGE_ICON_DATA_URI, getInlineTokenIcon } from "@/lib/token-icons";
-import { formatStockAmount, TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
+import { assetVisibilityKeyForAsset, assetVisibilityKeyForChain, useAssetVisibility } from "@/lib/asset-visibility";
+import type { AssetDetailTarget } from "@/components/asset-detail-sheet";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
+import { useTokenizedStockCatalog } from "@/lib/use-tokenized-stock-catalog";
+import { catalogDisplayName } from "@/lib/tokenized-stock-catalog";
 import { cn } from "@/lib/utils";
+
+/**
+ * What a swipe on an asset row carries: mainnet rows identify an asset (`symbol`, chain stays
+ * null because Base is the only rail), testnet rows identify a settlement chain (every row is
+ * USDC, so the chain is the meaningful preselection). The icon feeds the receive QR emblem.
+ */
+export interface TokenRowSwipe {
+  symbol: string;
+  chain: string | null;
+  icon: string;
+  name: string;
+}
+
+export type TokenRowSwipeHandler = (row: TokenRowSwipe) => void;
 
 export interface ChainTokenBalance {
   id: string;
@@ -104,12 +124,20 @@ const DEFAULT_CHAINS: ChainTokenBalance[] = [
   },
 ];
 
+/** Chain metadata the manage-assets drawer lists for testnet visibility toggles. */
+export const TESTNET_CHAIN_META = DEFAULT_CHAINS.map((chain) => ({
+  id: chain.id,
+  networkName: chain.networkName,
+  badgeIcon: chain.chainBadgeIcon,
+  chainColor: chain.chainColor,
+}));
+
 /**
  * Local static token icon with a monogram fallback: `unoptimized` bypasses the /_next/image
  * optimizer pipeline so every PNG/SVG renders instantaneously, and a missing file degrades to
  * a crisp circular monogram instead of a broken image.
  */
-function TokenIcon({ src, symbol }: { src: string; symbol: string }) {
+function TokenIcon({ src, symbol, square = false }: { src: string; symbol: string; square?: boolean }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
@@ -128,7 +156,7 @@ function TokenIcon({ src, symbol }: { src: string; symbol: string }) {
       loading="eager"
       decoding="sync"
       onError={() => setFailed(true)}
-      className="size-full rounded-full drop-shadow-xs object-cover"
+      className={cn("size-full object-cover", square ? "" : "rounded-full drop-shadow-xs")}
     />
   );
 }
@@ -141,7 +169,103 @@ function formatUsd(value: number): string {
  * The Base Mainnet rail: USDC + gas ETH + every live B20 tokenized stock, sorted by USD value.
  * `useTokenizedStocks` mounts only here so testnet consumers never pay for the fetch.
  */
-const LIVE_STOCK_SEEDS = TOKENIZED_STOCK_SEEDS.filter((seed) => seed.contractAddress !== null);
+const ASSET_DISPLAY_NAMES: Record<string, string> = {
+  USDC: "USD Coin",
+  ETH: "Ethereum",
+};
+
+/** Row display name: brand-clean catalog mapping first, then the legal entity name. */
+function stockDisplayName(entry: { symbol: string; name: string }): string {
+  return catalogDisplayName(entry);
+}
+
+/**
+ * One canonical portfolio row, shared by the mainnet and testnet lists so both modes read
+ * identically: brand asset icon (coins stay circular because the artwork is a full-bleed
+ * coin; square stock tiles take the organic squircle crop), the clean asset name in bold,
+ * a muted qualifier line, and a single bold right-aligned USD total.
+ */
+function AssetRow({
+  icon,
+  symbol,
+  displayName,
+  qualifier,
+  usdValue,
+  badge,
+  badgeAlt,
+  tile = false,
+  loading = false,
+  className,
+}: {
+  icon: string;
+  symbol: string;
+  displayName: string;
+  qualifier: string;
+  usdValue: number;
+  badge: string;
+  badgeAlt: string;
+  tile?: boolean;
+  loading?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn(
+      "flex items-center justify-between px-[18px] py-5 sm:px-5 sm:py-[22px] rounded-[24px] bg-card border border-border shadow-[0_-5px_16px_rgba(13,16,23,0.07),0_1px_4px_rgba(13,16,23,0.05)] dark:shadow-[0_-5px_16px_rgba(0,0,0,0.4),0_1px_4px_rgba(0,0,0,0.3)] transition-all",
+      className,
+    )}>
+      <div className="flex items-center gap-3.5 min-w-0">
+        <div className="relative size-10 sm:size-11 shrink-0">
+          {tile ? (
+            <div className="size-full rounded-[13px] overflow-hidden drop-shadow-xs">
+              <TokenIcon src={icon} symbol={symbol} square />
+            </div>
+          ) : (
+            <TokenIcon src={icon} symbol={symbol} />
+          )}
+          <div className="absolute -bottom-1 -right-1 size-[18px] sm:size-5 rounded-full border-2 border-card bg-card shadow-xs overflow-hidden flex items-center justify-center">
+            <Image src={badge} alt={badgeAlt} width={20} height={20} unoptimized loading="eager" decoding="sync" className="size-full object-cover" />
+          </div>
+        </div>
+        <div className="min-w-0 flex flex-col">
+          <span className="text-[16px] sm:text-[17px] font-bold tracking-tight text-foreground leading-snug truncate">
+            {displayName}
+          </span>
+          <span className="text-[12px] sm:text-[13px] text-muted-foreground truncate leading-tight mt-1">
+            {qualifier}
+          </span>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="flex flex-col items-end gap-1.5 shrink-0 pl-2">
+          <Skeleton className="h-4 w-16 rounded-full bg-muted" />
+        </div>
+      ) : (
+        <div className="text-right shrink-0 pl-2">
+          <div className="text-[18px] sm:text-[19px] font-semibold tracking-tight text-foreground leading-snug fazer-num">
+            ${formatUsd(usdValue)}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ManageTokensFooter({ onManageAssets }: { onManageAssets?: () => void }) {
+  if (!onManageAssets) return null;
+  return (
+    <div className="mt-4 flex justify-center">
+      <button
+        type="button"
+        onClick={onManageAssets}
+        className="inline-flex items-center gap-1.5 rounded-full bg-card/95 dark:bg-card/85 border border-border/80 px-4 py-2 text-[13px] font-semibold text-foreground shadow-xs hover:bg-muted/70 active:scale-[0.98] transition-all cursor-pointer select-none"
+      >
+        <Plus className="size-3.5 text-muted-foreground" strokeWidth={2.4} aria-hidden="true" />
+        Manage Tokens
+      </button>
+    </div>
+  );
+}
 
 function BaseMainnetTokenList({
   currentWalletBalance,
@@ -151,6 +275,10 @@ function BaseMainnetTokenList({
   isMultiChainLoading = false,
   selectedWalletFilter = "All Wallets",
   inDrawer = false,
+  onSwipeSend,
+  onSwipeReceive,
+  onRowTap,
+  onManageAssets,
 }: {
   currentWalletBalance?: number;
   ethBalance?: number;
@@ -159,16 +287,25 @@ function BaseMainnetTokenList({
   isMultiChainLoading?: boolean;
   selectedWalletFilter?: string;
   inDrawer?: boolean;
+  onSwipeSend?: TokenRowSwipeHandler;
+  onSwipeReceive?: TokenRowSwipeHandler;
+  onRowTap?: (target: AssetDetailTarget) => void;
+  onManageAssets?: () => void;
 }) {
-  const { stocks, loading: stocksLoading } = useTokenizedStocks(true);
+  const { stocks, loading: stocksLoading } = useTokenizedStocks(true, true);
+  const { entries: catalogEntries } = useTokenizedStockCatalog();
+  const { isVisible } = useAssetVisibility();
   const liveBySymbol = new Map(stocks.map((stock) => [stock.symbol, stock]));
+  const visibleStocks = catalogEntries.filter((entry) =>
+    entry.contractAddress && isVisible(assetVisibilityKeyForAsset(entry.symbol), entry.defaultEnabled),
+  );
   const rows = [
     {
       key: "base-usdc",
       symbol: "USDC",
-      name: "USD Coin on Base",
       icon: getInlineTokenIcon("USDC", "/tokens/usdc.svg"),
       badge: BASE_BADGE_ICON_DATA_URI,
+      tile: false,
       balance: currentWalletBalance ?? 0,
       usdValue: currentWalletBalance ?? 0,
       price: 1,
@@ -177,25 +314,27 @@ function BaseMainnetTokenList({
     {
       key: "base-eth",
       symbol: "ETH",
-      name: "Ethereum on Base",
       icon: getInlineTokenIcon("ETH", "/tokens/eth.svg"),
       badge: BASE_BADGE_ICON_DATA_URI,
+      tile: false,
       balance: ethBalance ?? 0,
       usdValue: (ethBalance ?? 0) * (ethPrice ?? 0),
-      price: ethPrice ?? 0,
+      price: ethPrice ?? null,
       loading: typeof ethBalance !== "number" && isLoading,
     },
-    ...LIVE_STOCK_SEEDS.map((seed) => {
-      const live = liveBySymbol.get(seed.symbol);
+    ...visibleStocks.map((entry) => {
+      const live = liveBySymbol.get(entry.symbol);
       return {
-        key: seed.symbol,
-        symbol: seed.symbol,
-        name: `${live?.name ?? seed.name} on Base`,
-        icon: getInlineTokenIcon(seed.symbol, seed.icon),
+        key: entry.symbol,
+        symbol: entry.symbol,
+        bareSymbol: entry.bareSymbol,
+        displayName: stockDisplayName(entry),
+        icon: getInlineTokenIcon(entry.bareSymbol, entry.localIcon ?? ""),
         badge: BASE_BADGE_ICON_DATA_URI,
+        tile: true,
         balance: live?.balance ?? 0,
         usdValue: live?.usdValue ?? 0,
-        price: live?.price ?? seed.fallbackPrice,
+        price: live ? (live.price > 0 ? live.price : null) : entry.navPrice,
         loading: !live && stocksLoading,
       };
     }),
@@ -208,46 +347,51 @@ function BaseMainnetTokenList({
     });
 
   return (
-    <div className={cn("space-y-2", inDrawer ? "pb-4" : "pb-28 xl:pb-6")}>
-      {rows.map((asset) => (
-        <div
-          key={asset.key}
-          className="flex items-center justify-between p-3.5 sm:p-4 rounded-[22px] bg-card border border-border/80 shadow-[0_2px_8px_rgba(0,0,0,0.02)] hover:border-border hover:shadow-xs transition-all"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="relative size-11 sm:size-12 shrink-0">
-              <TokenIcon src={asset.icon} symbol={asset.symbol} />
-              <div className="absolute -bottom-1 -right-1 size-5 sm:size-5.5 rounded-full border-2 border-card bg-card shadow-xs overflow-hidden flex items-center justify-center">
-                <Image src={asset.badge} alt="Base" width={20} height={20} unoptimized loading="eager" decoding="sync" className="size-full object-cover" />
-              </div>
-            </div>
-            <div className="min-w-0 flex flex-col">
-              <span className="text-[15px] sm:text-[16px] font-bold tracking-tight text-foreground leading-snug">
-                {asset.symbol}
-              </span>
-              <span className="text-[12px] sm:text-[13px] text-muted-foreground truncate leading-tight mt-0.5">
-                {asset.name} · ${formatUsd(asset.price)}
-              </span>
-            </div>
-          </div>
-
-          {asset.loading ? (
-            <div className="flex flex-col items-end gap-1.5 shrink-0 pl-2">
-              <Skeleton className="h-4 w-16 rounded-full bg-muted" />
-              <Skeleton className="h-3.5 w-20 rounded-full bg-muted" />
-            </div>
-          ) : (
-            <div className="text-right shrink-0 pl-2">
-              <div className="text-[15px] sm:text-[16px] font-bold tracking-tight text-foreground leading-snug">
-                ${formatUsd(asset.usdValue)}
-              </div>
-              <div className="text-[12px] sm:text-[13px] text-muted-foreground font-medium leading-tight mt-0.5">
-                {formatStockAmount(asset.balance)} {asset.symbol}
-              </div>
-            </div>
-          )}
-        </div>
-      ))}
+    <div className={cn("flex flex-col", inDrawer ? "pb-4" : "pb-32 xl:pb-6")}>
+      {rows.map((asset, index) => {
+        const displayName = "displayName" in asset && asset.displayName
+          ? asset.displayName
+          : ASSET_DISPLAY_NAMES[asset.symbol] ?? asset.symbol;
+        const ticker = asset.symbol;
+        const swipe: TokenRowSwipe = {
+          symbol: asset.symbol,
+          chain: null,
+          icon: asset.icon,
+          name: displayName,
+        };
+        const tapTarget: AssetDetailTarget = {
+          symbol: asset.symbol,
+          bareSymbol: "bareSymbol" in asset && asset.bareSymbol ? asset.bareSymbol : asset.symbol,
+          name: displayName,
+          icon: asset.icon,
+          tile: asset.tile === true,
+          balance: asset.balance,
+          usdValue: asset.usdValue,
+          price: asset.price,
+        };
+        return (
+          <SwipeableRow
+            key={asset.key}
+            className={index === 0 ? undefined : "-mt-3"}
+            onSend={onSwipeSend ? () => onSwipeSend(swipe) : undefined}
+            onReceive={onSwipeReceive ? () => onSwipeReceive(swipe) : undefined}
+            onTap={onRowTap ? () => onRowTap(tapTarget) : undefined}
+          >
+            <AssetRow
+              icon={asset.icon}
+              symbol={ticker}
+              displayName={displayName}
+              qualifier={asset.price != null ? `${ticker} · $${formatUsd(asset.price)}` : ticker}
+              usdValue={asset.usdValue}
+              badge={asset.badge}
+              badgeAlt="Base"
+              tile={asset.tile === true}
+              loading={asset.loading}
+            />
+          </SwipeableRow>
+        );
+      })}
+      <ManageTokensFooter onManageAssets={onManageAssets} />
     </div>
   );
 }
@@ -262,6 +406,10 @@ export function TokenChainList({
   networkMode = "testnet",
   ethBalance,
   ethPrice,
+  onSwipeSend,
+  onSwipeReceive,
+  onRowTap,
+  onManageAssets,
 }: {
   currentWalletBalance?: number;
   multiChainBalances?: Record<string, { usdc: number; gas: number }>;
@@ -272,7 +420,13 @@ export function TokenChainList({
   networkMode?: NetworkMode;
   ethBalance?: number;
   ethPrice?: number;
+  onSwipeSend?: TokenRowSwipeHandler;
+  onSwipeReceive?: TokenRowSwipeHandler;
+  onRowTap?: (target: AssetDetailTarget) => void;
+  onManageAssets?: () => void;
 }) {
+  // Hooks run before the mode branch so the order never depends on the active network.
+  const { isHidden } = useAssetVisibility();
   if (networkMode === "mainnet") {
     return (
       <BaseMainnetTokenList
@@ -283,6 +437,10 @@ export function TokenChainList({
         isMultiChainLoading={isMultiChainLoading}
         selectedWalletFilter={selectedWalletFilter}
         inDrawer={inDrawer}
+        onSwipeSend={onSwipeSend}
+        onSwipeReceive={onSwipeReceive}
+        onRowTap={onRowTap}
+        onManageAssets={onManageAssets}
       />
     );
   }
@@ -309,7 +467,7 @@ export function TokenChainList({
     return c;
   });
 
-  // Filter based on selected filter
+  // Filter based on selected filter, then drop chains the user hid in Manage Assets
   const filteredChains = chains.filter((chain) => {
     if (selectedWalletFilter === "Circle Wallet") {
       return chain.id === "arc";
@@ -327,83 +485,48 @@ export function TokenChainList({
       return chain.id === "solana";
     }
     return true;
-  });
+  }).filter((chain) => !isHidden(assetVisibilityKeyForChain(chain.id)));
 
   // Sort descending by USD Value / balance
   const sortedChains = [...filteredChains].sort((a, b) => b.balanceUsdc - a.balanceUsdc);
 
   return (
-    <div className={cn("space-y-2", inDrawer ? "pb-4" : "pb-28 xl:pb-6")}>
+    <div className={cn("flex flex-col", inDrawer ? "pb-4" : "pb-32 xl:pb-6")}>
       {/* Chain Tokens Cards List */}
-      {sortedChains.map((chain) => {
+      {sortedChains.map((chain, chainIndex) => {
         const isChainBalanceLoading =
           chain.id === "arc"
             ? typeof currentWalletBalance !== "number" &&
               (isLoading || (effectiveMultiChainLoading && !liveChainBalances[chain.id]))
             : effectiveMultiChainLoading && !liveChainBalances[chain.id];
 
+        const swipe: TokenRowSwipe = {
+          symbol: chain.symbol,
+          chain: chain.id,
+          icon: STATIC_CHAIN_ICONS.usdc,
+          name: chain.networkName,
+        };
         return (
-        <div
+        <SwipeableRow
           key={chain.id}
-          className="flex items-center justify-between p-3.5 sm:p-4 rounded-[22px] bg-card border border-border/80 shadow-[0_2px_8px_rgba(0,0,0,0.02)] hover:border-border hover:shadow-xs transition-all"
+          className={chainIndex === 0 ? undefined : "-mt-3"}
+          onSend={onSwipeSend ? () => onSwipeSend(swipe) : undefined}
+          onReceive={onSwipeReceive ? () => onSwipeReceive(swipe) : undefined}
         >
-          {/* Left: USDC Logo with Chain Badge */}
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="relative size-11 sm:size-12 shrink-0">
-              {/* Main USDC Icon */}
-              <img
-                src={STATIC_CHAIN_ICONS.usdc}
-                alt="USDC"
-                width={48}
-                height={48}
-                loading="eager"
-                decoding="sync"
-                className="size-full rounded-full drop-shadow-xs"
-              />
-              {/* Overlaid Network Badge at bottom-right */}
-              <div className="absolute -bottom-1 -right-1 size-5 sm:size-5.5 rounded-full border-2 border-card bg-card shadow-xs overflow-hidden flex items-center justify-center">
-                <img
-                  src={chain.chainBadgeIcon}
-                  alt={chain.networkName}
-                  width={20}
-                  height={20}
-                  loading="eager"
-                  decoding="sync"
-                  className="size-full object-cover"
-                />
-              </div>
-            </div>
-
-            {/* Title & Network Name */}
-            <div className="min-w-0 flex flex-col">
-              <span className="text-[15px] sm:text-[16px] font-bold tracking-tight text-foreground leading-snug">
-                {chain.symbol}
-              </span>
-              <span className="text-[12px] sm:text-[13px] text-muted-foreground truncate leading-tight mt-0.5">
-                USDC on {chain.networkName}
-              </span>
-            </div>
-          </div>
-
-          {/* Right: USD value and token balance (or skeleton while fetching) */}
-          {isChainBalanceLoading ? (
-            <div className="flex flex-col items-end gap-1.5 shrink-0 pl-2">
-              <Skeleton className="h-4 w-16 rounded-full bg-muted" />
-              <Skeleton className="h-3.5 w-20 rounded-full bg-muted" />
-            </div>
-          ) : (
-            <div className="text-right shrink-0 pl-2">
-              <div className="text-[15px] sm:text-[16px] font-bold tracking-tight text-foreground leading-snug">
-                ${chain.usdValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-              <div className="text-[12px] sm:text-[13px] text-muted-foreground font-medium leading-tight mt-0.5">
-                {chain.balanceUsdc.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {chain.symbol}
-              </div>
-            </div>
-          )}
-        </div>
+          <AssetRow
+            icon={STATIC_CHAIN_ICONS.usdc}
+            symbol={chain.symbol}
+            displayName="USD Coin"
+            qualifier={`${chain.symbol} · ${chain.networkName}`}
+            usdValue={chain.usdValue}
+            badge={chain.chainBadgeIcon}
+            badgeAlt={chain.networkName}
+            loading={isChainBalanceLoading}
+          />
+        </SwipeableRow>
         );
       })}
+      <ManageTokensFooter onManageAssets={onManageAssets} />
     </div>
   );
 }

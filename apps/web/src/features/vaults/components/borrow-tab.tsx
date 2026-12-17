@@ -64,6 +64,12 @@ export function BorrowTab({ onBorrow, onRepay }: BorrowTabProps) {
         <p className="py-8 text-center text-[13px] text-muted-foreground">No markets match your search.</p>
       ) : null}
 
+      {markets.length > 0 ? (
+        <p className="px-1 text-[11.5px] text-muted-foreground">
+          Tokenized stocks are collateral-only here - you always borrow and repay USDC.
+        </p>
+      ) : null}
+
       {markets.map((market) => {
         const balance = stockBalances[market.symbol] ?? 0;
         const hasBalance = balance > 0;
@@ -87,7 +93,9 @@ export function BorrowTab({ onBorrow, onRepay }: BorrowTabProps) {
                   <div className="flex items-center gap-1.5">
                     <span className="font-bold text-[15px] text-foreground">{market.symbol}</span>
                     <span className="text-[11.5px] font-semibold text-muted-foreground fazer-num">
-                      ${market.priceUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {market.priceUsd !== null
+                        ? `$${market.priceUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : "No issuer price"}
                     </span>
                   </div>
                   <p className="text-[11.5px] text-muted-foreground truncate mt-0.5">{market.name}</p>

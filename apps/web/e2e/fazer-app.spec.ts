@@ -9,7 +9,7 @@ test.describe("Fazer Super App core flows", () => {
   test("wallet renders live balance, quick actions, and tabs @phone", async ({ page }) => {
     await page.goto("/wallet");
     const main = page.getByRole("main");
-    await expect(main.getByText("USDC", { exact: true }).first()).toBeVisible();
+    await expect(main.getByText("USD Coin", { exact: true }).first()).toBeVisible();
     await expect(main.getByRole("button", { name: "Send" })).toBeVisible();
     await expect(main.getByRole("button", { name: "Claim" })).toBeVisible();
     await expect(main.getByRole("button", { name: "Receive" })).toBeVisible();

@@ -10,6 +10,7 @@ import { WizardFooter } from "@/components/wizard-footer";
 import { motion } from "motion/react";
 import { X } from "lucide-react";
 import { useVaults } from "../vault-context";
+import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { formatStockAmount } from "@/lib/tokenized-stocks";
 import { useOnAnotherSite } from "@/lib/on-another-site";
 import { useInPlainView } from "@/lib/use-in-plain-view";
@@ -72,15 +73,32 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
 
   const available = market ? (stockBalances[market.symbol] ?? 0) : 0;
   const collateralShares = parseFloat(collateralStr) || 0;
-  const collateralUsd = market ? collateralShares * market.priceUsd : 0;
-  const maxBorrowUsdc = market ? collateralUsd * market.lltv : 0;
+  // Null-NAV honesty: without an issuer price the USD figures simply do not exist - the UI
+  // shows them as unavailable rather than computing fantasy zeros. Morpho itself prices
+  // through the market oracle, so execution is unaffected.
+  const priceUsd = market?.priceUsd ?? null;
+  const collateralUsd = market && priceUsd !== null ? collateralShares * priceUsd : null;
+  const lltvCapUsd = market && collateralUsd !== null ? collateralUsd * market.lltv : null;
+  // The real borrow ceiling is the tighter of the LLTV allowance and the market's live free
+  // liquidity - dust-liquidity markets must cap the input honestly instead of letting the user
+  // type an amount the server would reject.
+  const liquidityCapUsd = market?.liquidityUsd ?? 0;
+  const maxBorrowUsdc = lltvCapUsd !== null ? Math.min(lltvCapUsd, liquidityCapUsd) : liquidityCapUsd;
+  // Quick-select safety buffer: the pills and slider never prefill tighter than 95% of the LLTV
+  // allowance (health factor ~1.05 at the top pill instead of exactly 1.00, where one price tick
+  // liquidates the position). The typed input still honors the hard ceiling with the live health
+  // factor beside it, and live liquidity caps both paths exactly as before.
+  const lltvQuickCapUsd = lltvCapUsd !== null ? lltvCapUsd * 0.95 : null;
+  const quickSelectCapUsd = lltvQuickCapUsd !== null ? Math.min(lltvQuickCapUsd, liquidityCapUsd) : liquidityCapUsd;
   const borrowUsdc = parseFloat(borrowStr) || 0;
-  const hf = market && borrowUsdc > 0 ? (collateralUsd * market.lltv) / borrowUsdc : Infinity;
-  const liquidationPrice = market && collateralShares > 0 ? borrowUsdc / (collateralShares * market.lltv) : 0;
-  const sliderPct = maxBorrowUsdc > 0 ? Math.min(100, (borrowUsdc / maxBorrowUsdc) * 100) : 0;
+  const hf = market && borrowUsdc > 0 && collateralUsd !== null ? (collateralUsd * market.lltv) / borrowUsdc : Infinity;
+  const liquidationPrice = market && collateralShares > 0 && priceUsd !== null ? borrowUsdc / (collateralShares * market.lltv) : null;
+  const sliderPct = quickSelectCapUsd > 0 ? Math.min(100, (borrowUsdc / quickSelectCapUsd) * 100) : 0;
 
+  const priceUnavailable = Boolean(market) && priceUsd === null;
   const valid =
     Boolean(market) &&
+    !priceUnavailable &&
     collateralShares > 0 &&
     collateralShares <= available + 1e-9 &&
     borrowUsdc > 0 &&
@@ -96,11 +114,15 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
   if (!mounted || !market) return null;
 
   const inputError =
-    collateralShares > available + 1e-9
-      ? `Exceeds available ${market.symbol} balance`
-      : borrowUsdc > maxBorrowUsdc + 1e-9
-        ? "Exceeds max borrowable USDC for this collateral"
-        : null;
+    priceUnavailable
+      ? `${market.symbol} has no live issuer price right now - borrowing is unavailable until the feed resumes.`
+      : collateralShares > available + 1e-9
+        ? `Exceeds available ${market.symbol} balance`
+        : borrowUsdc > maxBorrowUsdc + 1e-9
+          ? liquidityCapUsd < (lltvCapUsd ?? Infinity)
+            ? `Only $${liquidityCapUsd.toFixed(2)} USDC is available to borrow in this market right now`
+            : "Exceeds max borrowable USDC for this collateral"
+          : null;
   const inputHint = !inputError && (collateralShares <= 0 || borrowUsdc <= 0) ? "Enter collateral and borrow amounts" : null;
 
   const handleNumeric = (setter: (v: string) => void) => (val: string) => {
@@ -127,7 +149,7 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
   };
 
   const setBorrowPct = (pct: number) => {
-    setBorrowStr((maxBorrowUsdc * pct).toFixed(2));
+    setBorrowStr((quickSelectCapUsd * pct).toFixed(2));
     setErrorMsg("");
   };
 
@@ -141,6 +163,7 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
     try {
       const res = await borrow(market.id, collateralShares, borrowUsdc, gasPreflight?.route);
       setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
+      notifyAssetActivityChanged();
       setStep("success");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Borrow failed";
@@ -212,7 +235,7 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
                     className="min-w-0 flex-1 bg-transparent text-[22px] font-bold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/50 fazer-num"
                   />
                   <span className="shrink-0 text-[13px] font-semibold text-muted-foreground fazer-num">
-                    ${collateralUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {collateralUsd !== null ? `$${collateralUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "-"}
                   </span>
                 </div>
                 <div className="mt-2.5 flex items-center gap-1.5">
@@ -292,18 +315,27 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
                 <div className="flex items-center justify-between text-[12.5px]">
                   <span className="font-medium text-muted-foreground">Liquidation Price</span>
                   <span className="font-semibold fazer-num text-foreground">
-                    {collateralShares > 0 && borrowUsdc > 0 ? `$${liquidationPrice.toFixed(2)}` : "-"}
+                    {collateralShares > 0 && borrowUsdc > 0 && liquidationPrice !== null ? `$${liquidationPrice.toFixed(2)}` : "-"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[12.5px]">
                   <span className="font-medium text-muted-foreground">You&apos;ll Receive</span>
                   <span className="font-semibold fazer-num text-foreground">${borrowUsdc.toFixed(2)} USDC</span>
                 </div>
+                <div className="flex items-center justify-between text-[12.5px]">
+                  <span className="font-medium text-muted-foreground">Available Liquidity</span>
+                  <span className="font-semibold fazer-num text-foreground">${market.liquidityUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
                 {valid ? (
                   <div className="flex items-center justify-between text-[12.5px]">
                     <span className="font-medium text-muted-foreground whitespace-nowrap">Network Fee</span>
                     <span className="font-semibold fazer-num text-foreground whitespace-nowrap text-right">{gasPreflight?.displayFee ?? "Checking gas..."}</span>
                   </div>
+                ) : null}
+                {market.liquidityUsd < 100 ? (
+                  <p className="text-[11.5px] font-medium text-amber-800 dark:text-amber-400 pt-0.5">
+                    Very low liquidity in this market right now - only small borrows can execute.
+                  </p>
                 ) : null}
               </div>
 

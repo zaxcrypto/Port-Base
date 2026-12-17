@@ -6,6 +6,8 @@ import { dedupedJsonMeta, invalidateSharedFetch } from "@/lib/api/shared-fetch";
 import { APP_LOCK_EVENT } from "@/lib/app-lock-state";
 import { appLockBlocksLiveReads } from "@/lib/use-live-wallet";
 import { scopedUserKey } from "@/lib/user-scoped-key";
+import { assetVisibilityKeyForAsset, useAssetVisibility } from "@/lib/asset-visibility";
+import { useTokenizedStockCatalog } from "@/lib/use-tokenized-stock-catalog";
 import { TOKENIZED_STOCKS_CHANGED_EVENT, type TokenizedStocksResponse } from "./tokenized-stocks";
 
 const STOCKS_SNAPSHOT_SUFFIX = "base-stocks-snapshot";
@@ -45,8 +47,32 @@ function writeStocksSnapshot(userId: string, data: TokenizedStocksResponse): voi
   }
 }
 
-export function useTokenizedStocks(enabled = true) {
+const EMPTY_STOCKS_RESPONSE: TokenizedStocksResponse = { stocks: [], totalUsdValue: 0, asOf: "" };
+
+/**
+ * `respectVisibility` is the portfolio's privacy gate: the manage-assets hidden set travels with
+ * the request as `?symbols=`, so hidden stocks are never priced or balance-read at all. Explicit
+ * money flows (send/swap) keep the default unfiltered read - hiding is a display preference, it
+ * must never block moving funds.
+ */
+export function useTokenizedStocks(enabled = true, respectVisibility = false) {
   const [userId, setUserId] = useState<string | null>(() => getActiveUserId());
+  const { isVisible } = useAssetVisibility();
+  const catalogHook = useTokenizedStockCatalog(enabled && respectVisibility);
+  // The privacy gate resolves against the validated catalog, not the static seeds: Tier 1 rows
+  // default on, Tier 2/3 stay off unless the user showed them, and an explicit override always
+  // wins. While the catalog is still loading the request simply waits - an absent filter would
+  // leak hidden positions, an empty one would blank the portfolio, so neither is acceptable.
+  const catalogPending = respectVisibility && catalogHook.loading && catalogHook.entries.length === 0;
+  const symbolsParam = respectVisibility
+    ? catalogPending
+      ? null
+      : catalogHook.entries
+          .filter((entry) => entry.contractAddress)
+          .filter((entry) => isVisible(assetVisibilityKeyForAsset(entry.symbol), entry.defaultEnabled))
+          .map((entry) => entry.symbol)
+          .join(",")
+    : null;
   // `userId` rides inside the state so one account's stocks can never render for another:
   // after an account switch `state.userId !== userId` hides the previous payload until the
   // new user's fetch (or their own scoped snapshot) lands.
@@ -63,8 +89,15 @@ export function useTokenizedStocks(enabled = true) {
     if (!enabled || !userId) return;
     // Locked sessions get a 423 on every protected read; wait for the unlock event instead.
     if (appLockBlocksLiveReads()) return;
+    if (catalogPending) return;
+    if (symbolsParam !== null && symbolsParam.length === 0) {
+      // Every stock hidden: no request fires at all - the strongest form of the privacy gate.
+      setState({ userId, data: EMPTY_STOCKS_RESPONSE, error: false });
+      return;
+    }
+    const url = symbolsParam === null ? STOCKS_URL : `${STOCKS_URL}?symbols=${encodeURIComponent(symbolsParam)}`;
     try {
-      const { status, data: fresh } = await dedupedJsonMeta<TokenizedStocksResponse>(STOCKS_URL, {
+      const { status, data: fresh } = await dedupedJsonMeta<TokenizedStocksResponse>(url, {
         ttlMs: STOCKS_SHARED_TTL_MS,
         timeoutMs: 8_000,
       });
@@ -78,7 +111,7 @@ export function useTokenizedStocks(enabled = true) {
         error: true,
       }));
     }
-  }, [enabled, userId]);
+  }, [enabled, userId, symbolsParam, catalogPending]);
 
   useEffect(() => {
     if (!enabled || !userId) return;

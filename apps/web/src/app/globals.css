@@ -1700,3 +1700,15 @@ html.fazer-ext-surface body.drawer-open .fixed {
     will-change: transform;
   }
 }
+
+/* iOS-style ping-pong marquee for overlong single-line row text (claim notices):
+   pauses at the start, glides to the clipped tail, pauses, glides back. The shift
+   distance is measured per row and handed in as --marquee-shift. */
+@keyframes fazer-marquee {
+  0%, 18% { transform: translateX(0); }
+  46%, 54% { transform: translateX(var(--marquee-shift, 0px)); }
+  82%, 100% { transform: translateX(0); }
+}
+.fazer-marquee {
+  animation: fazer-marquee 9s ease-in-out infinite;
+}

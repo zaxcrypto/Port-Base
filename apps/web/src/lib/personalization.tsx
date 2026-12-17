@@ -86,9 +86,9 @@ export const COLOR_PALETTES: ColorPaletteOption[] = [
 export const VALID_PALETTES: ColorPalette[] = ["base-blue", "cyan", "purple", "blue", "red", "green", "mono", "brown"];
 
 /**
- * Mode-scoped palettes: Base Blue is the mainnet default and only shows on mainnet;
- * testnet keeps the Arc Cyan family untouched. A palette stored for the other mode
- * can never leak across the network switch.
+ * Mode-scoped palettes: Base Blue is the mainnet default and Arc Cyan the testnet default,
+ * but every palette is a valid pick in both modes. The picks are stored per mode, so a
+ * palette chosen in one mode can never leak across the network switch.
  */
 const PALETTE_STORAGE_KEYS: Record<NetworkMode, string> = {
   mainnet: "fazer-palette-mainnet-v1",
@@ -106,7 +106,8 @@ export function defaultPaletteForMode(mode: NetworkMode): ColorPalette {
 }
 
 export function palettesForMode(mode: NetworkMode): ColorPaletteOption[] {
-  return mode === "testnet" ? COLOR_PALETTES.filter((p) => p.id !== "base-blue") : COLOR_PALETTES;
+  void mode;
+  return COLOR_PALETTES;
 }
 
 export function resolveStoredPaletteForMode(
