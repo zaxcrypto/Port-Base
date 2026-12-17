@@ -1,11 +1,37 @@
+import { and, eq, gt, sql } from "drizzle-orm";
 import { connection } from "next/server";
-import { db } from "@/db/client";
+import { db, type Database } from "@/db/client";
+import { payments } from "@/db/schema";
 import { apiError, guarded } from "@/lib/http";
 import { log } from "@/lib/log";
+import { cachedLookupAccount } from "@/lib/lookup-cache";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { getXProfilePublic, normalizeXHandle, normalizeXUserId } from "@/lib/x-profile-public";
 
 export const maxDuration = 10;
+
+/**
+ * Cheap existence probe for a handle the extension sees by name only (no xUserId): any live,
+ * unexpired, non-private escrow waiting on this handle means the paid X lookup is worth the
+ * call so we can resurface the numeric user ID and render the waiting payments.
+ */
+async function hasPublicWaitingEscrowForXHandle(database: Database, handle: string): Promise<boolean> {
+  const rows = await database
+    .select({ id: payments.id })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.recipientPlatform, "x"),
+        sql`lower(${payments.recipientHandle}) = ${handle}`,
+        eq(payments.route, "escrow"),
+        sql`${payments.status} in ('pending', 'held')`,
+        eq(payments.isPrivate, false),
+        gt(payments.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
 
 /** One rate-limit warn per instance per minute, so a flood of 429s cannot itself spam the logs. */
 let lastRateLimitWarnMs = 0;
@@ -51,7 +77,19 @@ export async function GET(request: Request) {
     const xUserId = rawXUserId === null ? null : normalizeXUserId(rawXUserId);
     if (rawXUserId !== null && !xUserId) return apiError(400, "BAD_REQUEST", "Invalid X user ID");
 
-    const payload = await getXProfilePublic(db(), handle, { xUserId });
+    let payload = await getXProfilePublic(db(), handle, { xUserId });
+    // Unlinked handle with nothing pending by handle alone: one indexed existence check, then a
+    // cached paid lookup only when escrow candidates exist, so @handle -> userId lets the widget
+    // surface the waiting payments the first pass could not join.
+    if (!xUserId && !payload.connected && payload.pendingCount === 0) {
+      const hasCandidate = await hasPublicWaitingEscrowForXHandle(db(), handle);
+      if (hasCandidate) {
+        const lookup = await cachedLookupAccount("x", handle);
+        if (lookup.ok) {
+          payload = await getXProfilePublic(db(), handle, { xUserId: lookup.user.userId });
+        }
+      }
+    }
     return Response.json(payload, {
       headers: {
         "cache-control": "public, s-maxage=15, stale-while-revalidate=30",

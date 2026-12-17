@@ -315,6 +315,22 @@ describe("public x-profile route hardening", () => {
     expect(queryIdx).toBeGreaterThan(validateIdx);
   });
 
+  it("resolves unlinked handles to a user ID only when waiting escrow exists", () => {
+    expect(routeSrc).toContain("hasPublicWaitingEscrowForXHandle");
+    expect(routeSrc).toContain("cachedLookupAccount");
+    // The paid lookup is strictly gated: it only runs for unlinked handles whose first pass
+    // found no pending rows AND an indexed existence probe confirmed escrow candidates.
+    expect(routeSrc).toContain("!xUserId && !payload.connected && payload.pendingCount === 0");
+    const probeIdx = routeSrc.indexOf("await hasPublicWaitingEscrowForXHandle(db(), handle)");
+    const lookupIdx = routeSrc.indexOf('await cachedLookupAccount("x", handle)');
+    const requeryIdx = routeSrc.indexOf("xUserId: lookup.user.userId");
+    expect(probeIdx).toBeGreaterThan(-1);
+    expect(lookupIdx).toBeGreaterThan(probeIdx);
+    expect(requeryIdx).toBeGreaterThan(lookupIdx);
+    expect(routeSrc).toContain('eq(payments.route, "escrow")');
+    expect(routeSrc).toContain("eq(payments.isPrivate, false)");
+  });
+
   it("carries no development dummy override", () => {
     expect(routeSrc).not.toContain("0x_zax");
     expect(routeSrc).not.toContain("NODE_ENV");
