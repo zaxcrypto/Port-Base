@@ -10,6 +10,7 @@ import {
   type NotificationsResponse,
 } from "@/lib/api/contract";
 import { isAuthLatched } from "@/lib/auth-latch";
+import { extensionFetch } from "@/lib/extension-bridge";
 import { beginNotificationsListFetch } from "@/lib/notifications-inflight";
 import {
   getSharedUnreadNotifications,
@@ -94,7 +95,7 @@ async function requestNotificationsPage(
     limit: String(PAGE_SIZE),
     filter,
   });
-  const res = await fetch(`/api/notifications?${params.toString()}`, {
+  const res = await extensionFetch(`/api/notifications?${params.toString()}`, {
     headers: networkModeHeaders(undefined, mode),
     cache: "no-store",
     signal,
@@ -248,7 +249,7 @@ export function useNotifications(options?: {
       setSharedUnreadNotifications(nextCount);
 
       try {
-        const res = await fetch("/api/notifications/read", {
+        const res = await extensionFetch("/api/notifications/read", {
           method: "POST",
           headers: networkModeHeaders({ "content-type": "application/json" }, networkMode),
           body: JSON.stringify({ id }),
@@ -283,7 +284,7 @@ export function useNotifications(options?: {
     setSharedUnreadNotifications(0);
 
     try {
-      const res = await fetch("/api/notifications/read", {
+      const res = await extensionFetch("/api/notifications/read", {
         method: "POST",
         headers: networkModeHeaders({ "content-type": "application/json" }, networkMode),
         body: JSON.stringify({ all: true }),
@@ -304,7 +305,7 @@ export function useNotifications(options?: {
     setIsDeletingAll(true);
     abortRef.current?.abort();
     try {
-      const res = await fetch("/api/notifications", {
+      const res = await extensionFetch("/api/notifications", {
         method: "DELETE",
         headers: networkModeHeaders(undefined, networkMode),
         cache: "no-store",

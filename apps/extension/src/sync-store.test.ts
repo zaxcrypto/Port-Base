@@ -134,6 +134,17 @@ test("isAllowedProxyRequest strictly permits only Fazer API routes and rejects a
   assert.equal(isAllowedProxyRequest("GET", "/api/wallet?fresh=1"), true);
   assert.equal(isAllowedProxyRequest("GET", "/api/resolve/x?handle=alice"), true);
   assert.equal(isAllowedProxyRequest("GET", "/api/security/app-lock/status"), true);
+  // v0.2.8 additions: notifications, refunds, asset detail/activity, escrow allowlist, users.
+  assert.equal(isAllowedProxyRequest("GET", "/api/chat/calls/active"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/claim/linked"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/accounts"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/notifications"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/refunds"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/asset-detail?symbol=USDC"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/asset-activity?symbol=USDC&page=1"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/send/escrow-allowlist?symbol=NVDA"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/users/search?q=ali"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/users/fazeruser"), true);
   assert.equal(isAllowedProxyRequest("POST", "/api/security/app-lock/verify"), true);
   assert.equal(isAllowedProxyRequest("POST", "/api/security/app-lock/lock"), true);
   assert.equal(isAllowedProxyRequest("POST", "/api/security/app-lock/extend"), true);
@@ -141,10 +152,26 @@ test("isAllowedProxyRequest strictly permits only Fazer API routes and rejects a
   assert.equal(isAllowedProxyRequest("POST", "/api/auth/2fa/verify/passkey/options"), true);
   assert.equal(isAllowedProxyRequest("POST", "/api/verify/intents"), true);
   assert.equal(isAllowedProxyRequest("POST", "/api/verify/intents/123/execute"), true);
+  assert.equal(isAllowedProxyRequest("POST", "/api/claim/linked"), true);
+  assert.equal(isAllowedProxyRequest("POST", "/api/notifications/read"), true);
+  assert.equal(isAllowedProxyRequest("POST", "/api/refunds/claim"), true);
+  assert.equal(isAllowedProxyRequest("POST", "/api/gas/preflight"), true);
+  assert.equal(isAllowedProxyRequest("POST", "/api/payments/abc/refund"), true);
+  assert.equal(isAllowedProxyRequest("DELETE", "/api/notifications"), true);
   assert.equal(isAllowedProxyRequest("GET", "https://evil.example/api/me"), false);
   assert.equal(isAllowedProxyRequest("GET", "//evil.example/api/me"), false);
   assert.equal(isAllowedProxyRequest("POST", "/api/pin/set"), false);
   assert.equal(isAllowedProxyRequest("POST", "/api/auth/logout"), false);
+  // Vaults, swaps and unlisted routes stay denied in v0.2.8.
+  assert.equal(isAllowedProxyRequest("GET", "/api/vaults/state"), false);
+  assert.equal(isAllowedProxyRequest("GET", "/api/vaults/markets"), false);
+  assert.equal(isAllowedProxyRequest("POST", "/api/vaults/action"), false);
+  assert.equal(isAllowedProxyRequest("GET", "/api/swap/quote"), false);
+  assert.equal(isAllowedProxyRequest("POST", "/api/swap/execute"), false);
+  assert.equal(isAllowedProxyRequest("GET", "/api/notifications/latest"), false);
+  assert.equal(isAllowedProxyRequest("DELETE", "/api/notifications/read"), false);
+  assert.equal(isAllowedProxyRequest("DELETE", "/api/me"), false);
+  assert.equal(isAllowedProxyRequest("PUT", "/api/me"), false);
 });
 
 test("mergeUnifiedState wipes wallets and etag when App Lock engages", () => {

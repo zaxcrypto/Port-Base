@@ -4,8 +4,10 @@ import {
   extensionBridgePreferProxy,
   getExtensionBootstrapState,
   initExtensionBridge,
+  isProxyableApiPath,
   resetExtensionBridgeForTests,
 } from "./extension-bridge";
+import { isAuthLatched } from "./auth-latch";
 import { readNetworkMode, subscribeNetworkMode } from "./network-mode-client";
 
 // The bridge only talks to the pinned extension origin - pin the test ID used throughout.
@@ -381,7 +383,7 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     });
   });
 
-  it("falls back to the proxy on a direct 401 only for the allowlisted notifications read", async () => {
+  it("falls back to the proxy on a direct 401 for allowlisted reads and rejects unlisted paths", async () => {
     const posted: Array<{ data: unknown; origin: string }> = [];
     const listeners = new Set<(event: MessageEvent) => void>();
     const storage = new Map<string, string>();
@@ -462,16 +464,42 @@ describe("extension-bridge handshake and first-party proxy fallback", () => {
     expect(allowedRes.status).toBe(200);
     expect(await allowedRes.json()).toEqual({ unreadCount: 3 });
 
-    // Any other notifications URL stays a plain fetch: the 401 is returned, nothing proxied.
-    const deniedRes = await extensionFetch("/api/notifications?limit=2");
+    // v0.2.8: the whole /api/notifications read is allowlisted, so a different query proxies too.
+    const secondAllowed = extensionFetch("/api/notifications?limit=2&page=1");
+    const secondReq = [...posted].reverse().find(
+      (entry) =>
+        typeof entry.data === "object" &&
+        (entry.data as { type?: string }).type === "fazer/api-proxy/request" &&
+        (entry.data as { path?: string }).path === "/api/notifications?limit=2&page=1",
+    )!.data as { requestId: string; path: string };
+    for (const listener of listeners) {
+      listener({
+        source: parentWin,
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
+        data: {
+          type: "fazer/api-proxy/response",
+          requestId: secondReq.requestId,
+          ok: true,
+          status: 200,
+          data: { unreadCount: 1 },
+          etag: null,
+        },
+      } as MessageEvent);
+    }
+    const secondRes = await secondAllowed;
+    expect(secondRes.status).toBe(200);
+
+    // Off-allowlist paths still stay a plain fetch: the 401 is returned, nothing proxied.
+    // These run last because a direct 401 on a protected read trips the auth latch by design.
+    const deniedRes = await extensionFetch("/api/notifications/latest");
     expect(deniedRes.status).toBe(401);
-    const bareRes = await extensionFetch("/api/notifications");
-    expect(bareRes.status).toBe(401);
+    const vaultRes = await extensionFetch("/api/vaults/state");
+    expect(vaultRes.status).toBe(401);
     const proxyPaths = posted
       .map((entry) => entry.data as { type?: string; path?: string })
       .filter((data) => data?.type === "fazer/api-proxy/request")
       .map((data) => data.path);
-    expect(proxyPaths).toEqual(["/api/notifications?limit=1"]);
+    expect(proxyPaths).toEqual(["/api/notifications?limit=1", "/api/notifications?limit=2&page=1"]);
   });
 
   it("does not re-emit a network-mode switch for bootstrap pushes carrying the already-active mode", async () => {
@@ -1009,5 +1037,197 @@ describe("extensionFetch coalesced in-flight reads", () => {
     ]);
     await extensionFetch("/api/me", { method: "POST", body: "{}" });
     expect(fetchSpy).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe("v0.2.8 synced proxy allowlist", () => {
+  const ALLOWED_GET_EXACT = [
+    "/api/me",
+    "/api/wallet",
+    "/api/security/app-lock/status",
+    "/api/extension/sync",
+    "/api/settings/network-mode",
+    "/api/tokenized-stocks",
+    "/api/send/quote",
+    "/api/verify/intents",
+    "/api/payments",
+    "/api/chat/calls/active",
+    "/api/claim/linked",
+    "/api/accounts",
+    "/api/notifications",
+    "/api/refunds",
+    "/api/asset-detail",
+    "/api/asset-activity",
+    "/api/send/escrow-allowlist",
+    "/api/users/search",
+  ];
+  const ALLOWED_GET_PATTERNED = [
+    "/api/resolve/x/alice",
+    "/api/resolve/telegram/0xabc/extra",
+    "/api/verify/intents/550e8400-e29b-41d4-a716-446655440000",
+    "/api/payments/550e8400-e29b-41d4-a716-446655440000",
+    "/api/users/fazeruser",
+  ];
+  const ALLOWED_POST_EXACT = [
+    "/api/send/quote",
+    "/api/security/app-lock/verify",
+    "/api/security/app-lock/lock",
+    "/api/security/app-lock/extend",
+    "/api/pin/verify",
+    "/api/auth/2fa/verify/passkey/options",
+    "/api/verify/intents",
+    "/api/claim/linked",
+    "/api/notifications/read",
+    "/api/refunds/claim",
+    "/api/gas/preflight",
+  ];
+  const ALLOWED_POST_PATTERNED = [
+    "/api/verify/intents/abc/execute",
+    "/api/verify/intents/abc/passkey",
+    "/api/verify/intents/abc/cancel",
+    "/api/payments/abc/refund",
+  ];
+
+  it("matches the extension worker allowlist exactly (same matrix as sync-store.ts)", () => {
+    for (const path of ALLOWED_GET_EXACT) {
+      expect(isProxyableApiPath(path, "GET"), path).toBe(true);
+    }
+    for (const path of ALLOWED_GET_PATTERNED) {
+      expect(isProxyableApiPath(path, "GET"), path).toBe(true);
+    }
+    // Queries are permitted on exact GET paths (the pathname alone is allowlisted).
+    expect(isProxyableApiPath("/api/notifications?limit=1", "GET")).toBe(true);
+    expect(isProxyableApiPath("/api/users/search?q=ali", "GET")).toBe(true);
+
+    expect(isProxyableApiPath("/api/settings/network-mode", "PUT")).toBe(true);
+    for (const path of ALLOWED_POST_EXACT) {
+      expect(isProxyableApiPath(path, "POST"), path).toBe(true);
+    }
+    for (const path of ALLOWED_POST_PATTERNED) {
+      expect(isProxyableApiPath(path, "POST"), path).toBe(true);
+    }
+    expect(isProxyableApiPath("/api/notifications", "DELETE")).toBe(true);
+
+    // Everything unlisted - vaults, swaps, mutations, wrong methods, traversal - stays denied.
+    const denied: Array<[string, string]> = [
+      ["GET", "/api/vaults/state"],
+      ["GET", "/api/vaults/markets"],
+      ["POST", "/api/vaults/action"],
+      ["GET", "/api/swap/quote"],
+      ["POST", "/api/swap/execute"],
+      ["POST", "/api/pin/set"],
+      ["POST", "/api/auth/logout"],
+      ["GET", "/api/notifications/latest"],
+      ["GET", "/api/me-admin"],
+      ["GET", "/api/tokenized-stocks/"],
+      ["GET", "/api/wallet/export"],
+      ["GET", "/api/wallet/../admin"],
+      ["GET", "/api/resolve/"],
+      ["GET", "/api/verify/intents/"],
+      ["GET", "/api/payments/"],
+      ["GET", "/api/%2e%2e/admin"],
+      ["GET", "/api/wallet/%2fexport"],
+      ["GET", "/api/wallet/%5cexport"],
+      ["GET", "/api/wallet\export"],
+      ["GET", "https://evil.example/api/me"],
+      ["GET", "//evil.example/api/me"],
+      ["POST", "/api/verify/intents/abc/refund"],
+      ["POST", "/api/payments/abc"],
+      ["POST", "/api/tokenized-stocks"],
+      ["HEAD", "/api/tokenized-stocks"],
+      ["DELETE", "/api/me"],
+      ["DELETE", "/api/notifications/read"],
+      ["PUT", "/api/me"],
+      ["PATCH", "/api/me"],
+    ];
+    for (const [method, path] of denied) {
+      expect(isProxyableApiPath(path, method), `${method} ${path}`).toBe(false);
+    }
+  });
+
+  it("rewrites a v0.2.7 'Disallowed proxy route' 403 into an upgrade notice without tripping auth", async () => {
+    const posted: Array<{ data: unknown; origin: string }> = [];
+    const listeners = new Set<(event: MessageEvent) => void>();
+    const storage = new Map<string, string>();
+    const parentWin = {
+      postMessage: (data: unknown, origin: string) => {
+        posted.push({ data, origin });
+      },
+    };
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      writable: true,
+      value: {
+        parent: parentWin,
+        location: { ancestorOrigins: ["chrome-extension://abcdefghijklmnopabcdefghijklmnop"] },
+        localStorage: {
+          getItem: (key: string) => storage.get(key) ?? null,
+          setItem: (key: string, value: string) => storage.set(key, value),
+        },
+        addEventListener: (type: string, fn: (event: MessageEvent) => void) => {
+          if (type === "message") listeners.add(fn);
+        },
+        removeEventListener: (type: string, fn: (event: MessageEvent) => void) => {
+          if (type === "message") listeners.delete(fn);
+        },
+        dispatchEvent: () => true,
+      },
+    });
+
+    initExtensionBridge();
+    for (const listener of listeners) {
+      listener({
+        source: parentWin,
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
+        data: {
+          type: "fazer/bootstrap-state",
+          state: {
+            auth: { authenticated: true, userId: "user_1", handle: "zax", email: "zax@fazer.pro", checkedAt: 100 },
+            appLock: { locked: false, lockedAt: null, updatedAt: 0 },
+            networkMode: "mainnet",
+            theme: { mode: "dark", palette: "cyan" },
+            wallets: { mainnet: null, testnet: null },
+            etag: null,
+            revision: 1,
+            updatedAt: 100,
+          },
+        },
+      } as MessageEvent);
+    }
+
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Sign in" } }), { status: 401 }),
+    );
+    Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: fetchSpy });
+
+    const pending = extensionFetch("/api/notifications");
+    const proxyReq = [...posted].reverse().find(
+      (entry) =>
+        typeof entry.data === "object" &&
+        (entry.data as { type?: string }).type === "fazer/api-proxy/request",
+    )!.data as { requestId: string; path: string };
+    for (const listener of listeners) {
+      listener({
+        source: parentWin,
+        origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
+        data: {
+          type: "fazer/api-proxy/response",
+          requestId: proxyReq.requestId,
+          ok: false,
+          status: 403,
+          data: { error: { code: "FORBIDDEN", message: "Disallowed proxy route" } },
+          etag: null,
+        },
+      } as MessageEvent);
+    }
+    const res = await pending;
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "FORBIDDEN",
+        message: "Update the Fazer extension to v0.2.8 to use this feature.",
+      },
+    });
+    expect(isAuthLatched()).toBe(false);
   });
 });

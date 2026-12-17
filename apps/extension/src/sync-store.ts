@@ -426,6 +426,10 @@ export function shouldPauseIdlePolling(
   return !gate.hasRelevantTab;
 }
 
+/**
+ * v0.2.8 synced proxy allowlist - kept in exact 1-to-1 parity with `isProxyableApiPath` in
+ * `apps/web/src/lib/extension-bridge.ts`. Any change here must be mirrored there (and vice versa).
+ */
 const ALLOWED_PROXY_GET_EXACT = new Set([
   "/api/me",
   "/api/wallet",
@@ -436,7 +440,23 @@ const ALLOWED_PROXY_GET_EXACT = new Set([
   "/api/send/quote",
   "/api/verify/intents",
   "/api/payments",
+  "/api/chat/calls/active",
+  "/api/claim/linked",
+  "/api/accounts",
+  "/api/notifications",
+  "/api/refunds",
+  "/api/asset-detail",
+  "/api/asset-activity",
+  "/api/send/escrow-allowlist",
+  "/api/users/search",
 ]);
+
+const ALLOWED_PROXY_GET_PATTERNS = [
+  /^\/api\/resolve\/[^/]+(?:\/[^/]+)*$/,
+  /^\/api\/verify\/intents\/[^/]+$/,
+  /^\/api\/payments\/[^/]+$/,
+  /^\/api\/users\/[^/]+$/,
+];
 
 const ALLOWED_PROXY_PUT_EXACT = new Set([
   // The mode toggle must persist the server preference from inside the cookie-blocked panel frame;
@@ -452,7 +472,18 @@ const ALLOWED_PROXY_POST_EXACT = new Set([
   "/api/pin/verify",
   "/api/auth/2fa/verify/passkey/options",
   "/api/verify/intents",
+  "/api/claim/linked",
+  "/api/notifications/read",
+  "/api/refunds/claim",
+  "/api/gas/preflight",
 ]);
+
+const ALLOWED_PROXY_POST_PATTERNS = [
+  /^\/api\/verify\/intents\/[^/]+\/(execute|passkey|cancel)$/,
+  /^\/api\/payments\/[^/]+\/refund$/,
+];
+
+const ALLOWED_PROXY_DELETE_EXACT = new Set(["/api/notifications"]);
 
 /** Strict allowlist of Fazer API endpoints the extension worker may proxy for the in-page sheet. */
 export function isAllowedProxyRequest(method: string, pathAndQuery: string): boolean {
@@ -482,11 +513,7 @@ export function isAllowedProxyRequest(method: string, pathAndQuery: string): boo
   if (upper === "GET") {
     return (
       ALLOWED_PROXY_GET_EXACT.has(pathname) ||
-      // The wallet hook's unread-count read (and nothing else of the notification list).
-      (pathname === "/api/notifications" && parsed.search === "?limit=1") ||
-      /^\/api\/resolve\/[^/]+(?:\/[^/]+)*$/.test(pathname) ||
-      /^\/api\/verify\/intents\/[^/]+$/.test(pathname) ||
-      /^\/api\/payments\/[^/]+$/.test(pathname)
+      ALLOWED_PROXY_GET_PATTERNS.some((pattern) => pattern.test(pathname))
     );
   }
   if (upper === "PUT") {
@@ -495,8 +522,11 @@ export function isAllowedProxyRequest(method: string, pathAndQuery: string): boo
   if (upper === "POST") {
     return (
       ALLOWED_PROXY_POST_EXACT.has(pathname) ||
-      /^\/api\/verify\/intents\/[^/]+\/(execute|passkey|cancel)$/.test(pathname)
+      ALLOWED_PROXY_POST_PATTERNS.some((pattern) => pattern.test(pathname))
     );
+  }
+  if (upper === "DELETE") {
+    return ALLOWED_PROXY_DELETE_EXACT.has(pathname);
   }
   return false;
 }

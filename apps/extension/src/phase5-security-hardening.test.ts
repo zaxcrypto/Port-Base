@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { isAllowedProxyRequest } from "./sync-store.ts";
+import { isAllowedProxyRequest, isIframeHostSenderUrl } from "./sync-store.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -15,9 +15,19 @@ test("proxy allowlist normalizes paths and rejects traversal, encoded separators
     "/api/send/quote",
     "/api/verify/intents",
     "/api/payments",
+    "/api/chat/calls/active",
+    "/api/claim/linked",
+    "/api/accounts",
+    "/api/notifications",
+    "/api/refunds",
+    "/api/asset-detail",
+    "/api/asset-activity",
+    "/api/send/escrow-allowlist",
+    "/api/users/search",
     "/api/resolve/x/alice",
     "/api/verify/intents/550e8400-e29b-41d4-a716-446655440000",
     "/api/payments/550e8400-e29b-41d4-a716-446655440000",
+    "/api/users/fazeruser",
   ]) {
     assert.equal(isAllowedProxyRequest("GET", path), true, path);
   }
@@ -37,6 +47,14 @@ test("proxy allowlist normalizes paths and rejects traversal, encoded separators
     "/api/wallet\export",
     "https://evil.example/api/me",
     "//evil.example/api/me",
+    // v0.2.8 stays least-privilege: vaults and swaps were never added.
+    "/api/vaults/state",
+    "/api/vaults/markets",
+    "/api/vaults/action",
+    "/api/vaults",
+    "/api/swap/quote",
+    "/api/swap/execute",
+    "/api/notifications/latest",
   ]) {
     assert.equal(isAllowedProxyRequest("GET", path), false, path);
   }
@@ -45,28 +63,49 @@ test("proxy allowlist normalizes paths and rejects traversal, encoded separators
   assert.equal(isAllowedProxyRequest("POST", "/api/verify/intents/abc/cancel"), true);
   assert.equal(isAllowedProxyRequest("POST", "/api/verify/intents/abc/refund"), false);
   assert.equal(isAllowedProxyRequest("POST", "/api/payments/abc"), false);
+  assert.equal(isAllowedProxyRequest("POST", "/api/payments/abc/refund"), true);
+  assert.equal(isAllowedProxyRequest("POST", "/api/vaults/action"), false);
+  assert.equal(isAllowedProxyRequest("POST", "/api/swap/execute"), false);
   assert.equal(isAllowedProxyRequest("POST", "/api/tokenized-stocks"), false);
+  assert.equal(isAllowedProxyRequest("POST", "/api/pin/set"), false);
+  assert.equal(isAllowedProxyRequest("POST", "/api/auth/logout"), false);
   assert.equal(isAllowedProxyRequest("HEAD", "/api/tokenized-stocks"), false);
 });
 
-test("proxy allowlist admits only the unread-count read of /api/notifications", () => {
+test("v0.2.8 notifications proxy allowlist: full read, mark-read and clear, nothing else", () => {
+  assert.equal(isAllowedProxyRequest("GET", "/api/notifications"), true);
   assert.equal(isAllowedProxyRequest("GET", "/api/notifications?limit=1"), true);
+  assert.equal(isAllowedProxyRequest("GET", "/api/notifications?limit=20&page=2"), true);
+  assert.equal(isAllowedProxyRequest("POST", "/api/notifications/read"), true);
+  assert.equal(isAllowedProxyRequest("DELETE", "/api/notifications"), true);
   for (const path of [
-    "/api/notifications",
-    "/api/notifications?limit=2",
-    "/api/notifications?limit=1&page=2",
-    "/api/notifications?limit=0",
-    "/api/notifications?Limit=1",
-    "/api/notifications/?limit=1",
     "/api/notifications/latest",
-    "/api/notifications?limit=1/../x",
-    "/api/notifications%3flimit=1",
+    "/api/notifications/unread",
+    "/api/notifications/abc",
   ]) {
     assert.equal(isAllowedProxyRequest("GET", path), false, path);
   }
+  assert.equal(isAllowedProxyRequest("POST", "/api/notifications"), false);
   assert.equal(isAllowedProxyRequest("POST", "/api/notifications?limit=1"), false);
   assert.equal(isAllowedProxyRequest("HEAD", "/api/notifications?limit=1"), false);
-  assert.equal(isAllowedProxyRequest("DELETE", "/api/notifications?limit=1"), false);
+  assert.equal(isAllowedProxyRequest("DELETE", "/api/notifications/read"), false);
+  assert.equal(isAllowedProxyRequest("PUT", "/api/notifications"), false);
+});
+
+test("proxy requests still require a bundled iframe-host sender URL", () => {
+  const extBase = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
+  assert.equal(isIframeHostSenderUrl(`${extBase}popup.html`, extBase), true);
+  assert.equal(isIframeHostSenderUrl(`${extBase}panel.html`, extBase), true);
+  assert.equal(isIframeHostSenderUrl(`${extBase}float.html`, extBase), true);
+  for (const url of [
+    "https://evil.example",
+    "https://fazer.pro",
+    "chrome-extension://zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/float.html",
+    `${extBase}offscreen.html`,
+    `${extBase}mic-permission.html`,
+  ]) {
+    assert.equal(isIframeHostSenderUrl(url, extBase), false, url);
+  }
 });
 
 test("background uses exact origin matching instead of origin prefix matching", () => {

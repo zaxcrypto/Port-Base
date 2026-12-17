@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { extensionFetch } from "@/lib/extension-bridge";
 
 export type GasRouteValue = "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH" | "INSUFFICIENT_GAS";
 
@@ -30,7 +31,7 @@ export function useGasPreflight(
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
-    void fetch("/api/gas/preflight", {
+    void extensionFetch("/api/gas/preflight", {
       method: "POST",
       credentials: "include",
       cache: "no-store",

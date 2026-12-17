@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Fazer",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "USDC companion wallet to pay people directly from supported social profiles and manage balances from your browser.",
   "icons": {
     "16": "icons/icon-16.png",

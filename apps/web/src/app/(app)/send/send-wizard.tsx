@@ -349,7 +349,7 @@ export function SendWizard({
       if (focusedPay || !username || fazerPrefillRef.current === username) return;
       fazerPrefillRef.current = username;
       try {
-        const res = await fetch(`/api/users/${encodeURIComponent(username)}`, { cache: "no-store" });
+        const res = await extensionFetch(`/api/users/${encodeURIComponent(username)}`, { cache: "no-store" });
         if (!res.ok) {
           toast.error("Fazer user not found");
           return;
@@ -393,7 +393,7 @@ export function SendWizard({
     const timer = setTimeout(async () => {
       setIsSearchingFazerUsers(true);
       try {
-        const res = await fetch(
+        const res = await extensionFetch(
           `/api/users/search?q=${encodeURIComponent(fazerSearchQuery.trim())}`,
           { signal: controller.signal, cache: "no-store" },
         );
@@ -533,7 +533,7 @@ export function SendWizard({
 
       void (async () => {
         try {
-          const res = await fetch(
+          const res = await extensionFetch(
             `/api/users/${encodeURIComponent(parsed.username)}`,
             { cache: "no-store" },
           );
@@ -1005,7 +1005,7 @@ export function SendWizard({
     const key = selectedRegistryEntry.bareTicker;
     if (escrowAllowlist[key] !== undefined) return;
     let cancelled = false;
-    void fetch(`/api/send/escrow-allowlist?symbol=${encodeURIComponent(key)}`, { cache: "no-store", headers: networkModeHeaders(undefined, networkMode) })
+    void extensionFetch(`/api/send/escrow-allowlist?symbol=${encodeURIComponent(key)}`, { cache: "no-store", headers: networkModeHeaders(undefined, networkMode) })
       .then(async (res) => {
         if (!res.ok) return;
         const body = (await res.json()) as { escrowAllowlisted?: boolean };
