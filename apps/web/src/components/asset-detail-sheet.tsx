@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -131,7 +131,6 @@ function DetailRow({
   copyValue?: string;
   href?: string;
 }) {
-  const [copied, setCopied] = useState(false);
   return (
     <div className="flex items-center justify-between gap-3 py-2.5">
       <span className="text-[13px] text-muted-foreground shrink-0">{label}</span>
@@ -149,29 +148,17 @@ function DetailRow({
             {value}
             <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
           </a>
+        ) : copyValue ? (
+          <CopyPillButton label={label} value={copyValue}>
+            <span className={cn("min-w-0 truncate text-[12px] font-semibold text-foreground", mono && "fazer-mono")}>
+              {value}
+            </span>
+          </CopyPillButton>
         ) : (
           <span className={cn("min-w-0 truncate text-[13.5px] font-semibold text-foreground text-right", mono && "fazer-mono text-[12.5px]")}>
             {value}
           </span>
         )}
-        {copyValue ? (
-          <button
-            type="button"
-            aria-label={`Copy ${label}`}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(copyValue);
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 1400);
-              } catch {
-                // clipboard denial simply shows no feedback
-              }
-            }}
-            className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
-          </button>
-        ) : null}
       </span>
     </div>
   );
@@ -313,15 +300,16 @@ export function TokenInfoDetailView({ detail }: { detail: AssetDetailPayload }) 
           ) : null}
         </div>
       ) : null}
-      <section className="rounded-[22px] bg-muted/40 dark:bg-muted/20 border border-border/60 px-4 py-1.5 divide-y divide-border/50">
+      <section className="rounded-[24px] bg-card border border-border/90 px-4 py-1.5 divide-y divide-border/50 shadow-[0_2px_14px_rgba(13,16,23,0.06),0_1px_3px_rgba(13,16,23,0.04)] dark:shadow-[0_2px_14px_rgba(0,0,0,0.38),0_1px_3px_rgba(0,0,0,0.28)]">
         {asset.contractAddress ? (
           <div className="flex items-center justify-between gap-3 py-2.5">
             <span className="text-[13px] text-muted-foreground shrink-0">Contract address</span>
             <span className="inline-flex items-center gap-1.5 shrink-0">
-              <span className="whitespace-nowrap shrink-0 fazer-mono text-[12.5px] font-semibold text-foreground">
-                {shortContractAddress(asset.contractAddress)}
-              </span>
-              <CopyValueButton label="Contract address" value={asset.contractAddress} />
+              <CopyPillButton label="Contract address" value={asset.contractAddress}>
+                <span className="whitespace-nowrap shrink-0 fazer-mono text-[12px] font-semibold text-foreground">
+                  {shortContractAddress(asset.contractAddress)}
+                </span>
+              </CopyPillButton>
             </span>
           </div>
         ) : (
@@ -351,8 +339,16 @@ export function TokenInfoDetailView({ detail }: { detail: AssetDetailPayload }) 
   );
 }
 
-/** The circular copy affordance shared by every copyable metadata value. */
-function CopyValueButton({ label, value }: { label: string; value: string }) {
+/** The tactile frosted copy pill shared by every copyable metadata value (CA, ISIN, ADGM ISIN). */
+function CopyPillButton({
+  label,
+  value,
+  children,
+}: {
+  label: string;
+  value: string;
+  children: ReactNode;
+}) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -367,9 +363,10 @@ function CopyValueButton({ label, value }: { label: string; value: string }) {
           // clipboard denial simply shows no feedback
         }
       }}
-      className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      className="inline-flex min-w-0 items-center gap-1.5 shrink-0 rounded-full bg-muted/75 hover:bg-muted dark:bg-muted/45 dark:hover:bg-muted/70 px-2.5 py-1 transition-colors cursor-pointer active:scale-95"
     >
-      {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+      {children}
+      {copied ? <Check className="size-3.5 shrink-0 text-success" /> : <Copy className="size-3.5 shrink-0 text-muted-foreground" />}
     </button>
   );
 }
@@ -562,7 +559,7 @@ export function TransactionDetailNestedView({ item, unitPrice }: { item: ScopedA
         ) : null}
       </div>
 
-      <dl className="rounded-[22px] bg-muted/40 dark:bg-muted/20 border border-border/60 px-4 py-3 space-y-2.5 text-[12.5px] sm:text-[13px]">
+      <dl className="rounded-[24px] bg-card border border-border/90 px-4 py-3 space-y-2.5 text-[12.5px] sm:text-[13px] shadow-[0_2px_14px_rgba(13,16,23,0.06),0_1px_3px_rgba(13,16,23,0.04)] dark:shadow-[0_2px_14px_rgba(0,0,0,0.38),0_1px_3px_rgba(0,0,0,0.28)]">
         <div className="flex justify-between gap-3">
           <dt className="text-muted-foreground">Status</dt>
           <dd className={cn("font-semibold", item.failed ? "text-destructive" : "text-success")}>{item.failed ? "Failed" : "Completed"}</dd>
