@@ -60,7 +60,9 @@ import { cn } from "@/lib/utils";
 /** Canonical display casing for a token: registry symbols keep their `Xyzc` form, the rest uppercase. */
 function displayTokenSymbol(token?: string | null): string {
   const raw = (token ?? "USDC").trim();
-  return registryEntryBySymbol(raw)?.symbol ?? raw.toUpperCase();
+  const entry = registryEntryBySymbol(raw);
+  if (entry && entry.symbol.toLowerCase() === raw.toLowerCase()) return entry.symbol;
+  return raw.toUpperCase();
 }
 import { DrawerPortal } from "@/components/drawer-shell";
 import { ClaimSummaryBanner } from "@/components/claim-drawer";
