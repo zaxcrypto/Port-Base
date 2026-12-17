@@ -11,6 +11,7 @@ import { AnimatedSuccessBadge } from "@/components/animated-success-badge";
 import { FazerReceiptCard } from "@/components/fazer-receipt";
 import { WizardFooter } from "@/components/wizard-footer";
 import { PlatformAvatar } from "@/components/platform-avatar";
+import { SocialAvatar } from "@/components/social-avatar";
 import { PlatformLogo } from "@/components/platform";
 import { useSession } from "@/components/session";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,17 @@ import { claimSignInErrorMessage } from "@/lib/oauth-messages";
 import { claimStartPath } from "@/lib/oauth-paths";
 import { useExtensionSurface, withSurface } from "@/lib/extension-surface";
 import { startVisibilityGatedInterval } from "@/lib/visibility-poll";
+import { registryEntryBySymbol } from "@/lib/tokenized-stock-registry";
+import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
 import { cn } from "@/lib/utils";
+
+/** Canonical display casing for a token: registry symbols keep their `Xyzc` form, the rest uppercase. */
+function displayTokenSymbol(token?: string | null): string {
+  const raw = (token ?? "USDC").trim();
+  const entry = registryEntryBySymbol(raw);
+  if (entry && entry.symbol.toLowerCase() === raw.toLowerCase()) return entry.symbol;
+  return raw.toUpperCase();
+}
 import { DrawerPortal } from "@/components/drawer-shell";
 import { ClaimSummaryBanner } from "@/components/claim-drawer";
 import { UserProfileDrawer, type FazerUserProfileData } from "@/components/user-profile-drawer";
@@ -315,7 +326,7 @@ export function PaymentSummaryHero({
         <span className="text-[15.5px] sm:text-[19px] font-bold text-foreground fazer-num tracking-tight">
           {showUsdc(amount)}
         </span>
-        <span className="text-[11.5px] sm:text-xs font-semibold text-muted-foreground">{(token ?? "USDC").toUpperCase()}</span>
+        <span className="text-[11.5px] sm:text-xs font-semibold text-muted-foreground">{displayTokenSymbol(token)}</span>
       </div>
     </>
   );
@@ -727,7 +738,7 @@ export function ClaimedReceipt({
   tokenSymbol?: string;
 }) {
   const feeMode: NetworkMode = networkMode ?? (/base/i.test(chainLabel) ? "mainnet" : "testnet");
-  const assetSymbol = (tokenSymbol ?? "USDC").toUpperCase();
+  const assetSymbol = displayTokenSymbol(tokenSymbol);
   return (
     <div
       className={cn(
@@ -1080,7 +1091,7 @@ export function ClaimLink({ token }: { token: string }) {
               <p className="text-[13.5px] text-muted-foreground">
                 {payment.redacted
                   ? `This private payment to ${recipientDisplay} has already been claimed.`
-                  : `${showUsdc(payment.receive)} ${(payment.token ?? "USDC").toUpperCase()} sent by @${senderHandle} has already been claimed.`}
+                  : `${showUsdc(payment.receive)} ${displayTokenSymbol(payment.token)} sent by @${senderHandle} has already been claimed.`}
               </p>
             </div>
           ) : payment.status !== "held" ? (
@@ -1721,7 +1732,7 @@ export function ClaimInbox({
                         {networkMode === "mainnet" ? (
                         /* Right: overlapping asset logos + Claim > */
                         <div className="flex items-center justify-end gap-2 shrink-0">
-                          <AssetLogoStack tokens={getPlatformPayments(item.id).map((p) => (p.token ?? "USDC").toUpperCase())} size={6} />
+                          <AssetLogoStack tokens={getPlatformPayments(item.id).map((p) => displayTokenSymbol(p.token))} size={6} />
                           <div className="flex items-center gap-1 pl-1">
                             <span
                               className={cn(
@@ -2045,7 +2056,7 @@ export function ClaimInbox({
                               )}
                               <AssetTokenIcon symbol={p.token} size={16} className="size-4 select-none shadow-xs" />
                               <span className="text-[13px] sm:text-[14px] font-bold fazer-num text-foreground">
-                                {showUsdc(p.receive)} {(p.token ?? "USDC").toUpperCase()}
+                                {showUsdc(p.receive)} {displayTokenSymbol(p.token)}
                               </span>
                             </div>
 
@@ -2122,7 +2133,7 @@ export function ClaimInbox({
               <motion.div
                 role="dialog"
                 aria-modal="true"
-                aria-label={`Claim ${showUsdc(p.receive)} ${(p.token ?? "USDC").toUpperCase()}`}
+                aria-label={`Claim ${showUsdc(p.receive)} ${displayTokenSymbol(p.token)}`}
                 initial={{ y: "100%" }}
                 animate={{ y: 0 }}
                 exit={{ y: "100%" }}
@@ -2376,12 +2387,12 @@ export function ClaimInbox({
                     )}
                   >
                     {isClaiming
-                      ? <><RotateCw className="size-3.5 animate-spin" aria-hidden="true" /><span>{`Claiming ${showUsdc(p.receive)} ${(p.token ?? "USDC").toUpperCase()}...`}</span></>
+                      ? <><RotateCw className="size-3.5 animate-spin" aria-hidden="true" /><span>{`Claiming ${showUsdc(p.receive)} ${displayTokenSymbol(p.token)}...`}</span></>
                       : isExternal
                         ? "Continue to External Claim"
                         : isPasswordLocked
                           ? "Enter password to claim"
-                          : `Claim ${showUsdc(p.receive)} ${(p.token ?? "USDC").toUpperCase()}`}
+                          : `Claim ${showUsdc(p.receive)} ${displayTokenSymbol(p.token)}`}
                   </button>
                 </WizardFooter>
               </motion.div>
@@ -2876,7 +2887,7 @@ export function AccountClaims({
               className={cn(
                 "rounded-[22px] p-4 transition-all duration-300",
                 checkState.status === "found" || isAuthenticated
-                  ? "bg-white dark:bg-white/[0.04] border border-black/[0.08] dark:border-white/[0.08] shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-none"
+                  ? "bg-card border border-border/80 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
                   : checkState.status === "missing" || checkState.status === "error"
                     ? "bg-card border border-destructive/25 shadow-2xs"
                     : "bg-slate-50/70 dark:bg-secondary border border-border/70 shadow-2xs",
@@ -2892,20 +2903,11 @@ export function AccountClaims({
                 >
                   <div className="relative size-11 shrink-0">
                     <div className="size-11 rounded-full flex items-center justify-center overflow-hidden bg-muted/60">
-                      {checkedAccount?.avatarUrl ? (
-                        <Image
-                          src={checkedAccount.avatarUrl}
-                          alt=""
-                          width={44}
-                          height={44}
-                          className="size-full rounded-full object-cover"
-                          unoptimized
-                        />
-                      ) : (
-                        <div className="size-full flex items-center justify-center text-muted-foreground font-semibold text-base bg-muted">
-                          {(checkedAccount?.name ?? displayHandle).slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
+                      <SocialAvatar
+                        src={checkedAccount?.avatarUrl}
+                        fallbackText={checkedAccount?.name ?? displayHandle}
+                        size={44}
+                      />
                     </div>
                     <Image
                       src={activePlatformInfo.icon}
@@ -2918,14 +2920,14 @@ export function AccountClaims({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[14px] font-sans fazer-num font-bold text-foreground truncate">
+                      <span className="text-[15px] font-semibold tracking-tight text-foreground truncate">
                         {checkedAccount?.name ?? (isBareInput ? displayHandle : `@${displayHandle}`)}
                       </span>
                       {!checkedAccount?.unverifiedProfile ? (
                         <BadgeCheck className="size-4 fill-[#315cff] text-white shrink-0" aria-label="Verified" />
                       ) : null}
                     </div>
-                    <div className="text-[11.5px] font-sans fazer-num text-muted-foreground truncate">
+                    <div className="text-[12.5px] font-medium text-muted-foreground truncate">
                       {isBareInput ? displayHandle : `@${displayHandle}`} · {activePlatformInfo.name}
                     </div>
                   </div>
@@ -3118,15 +3120,20 @@ export function AccountClaims({
                       )}
                     </div>
 
-                    <div className="flex flex-col gap-2.5">
-                      {unclaimedPayments.map((p) => {
+                    <div className="flex flex-col">
+                      {unclaimedPayments.map((p, index) => {
                         const senderHandle = p.sender?.handle ?? "fazer";
 
                         return (
                           <div
                             key={p.id}
                             onClick={() => setActiveAccountPayment(p)}
-                            className="rounded-[22px] bg-card border border-border/80 shadow-xs overflow-hidden transition-all px-3.5 py-3 sm:p-4 flex items-center justify-between gap-2 sm:gap-3 cursor-pointer select-none hover:bg-muted/40 active:scale-[0.99] group"
+                            style={{ zIndex: index + 1 }}
+                            className={cn(
+                              "overflow-hidden px-3.5 py-3 sm:p-4 flex items-center justify-between gap-2 sm:gap-3 cursor-pointer select-none active:scale-[0.99] group",
+                              STACKED_CARD_CLASS,
+                              index > 0 && STACKED_CARD_OVERLAP,
+                            )}
                           >
                             {/* Left: Avatar + @handle */}
                             <div className="flex items-center gap-2.5 min-w-0 overflow-hidden">
@@ -3142,7 +3149,7 @@ export function AccountClaims({
                                 </div>
                               )}
                               <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[14px] sm:text-[14.5px] font-bold text-foreground truncate">
+                                <span className="text-[14px] font-semibold tracking-tight text-foreground truncate">
                                   @{senderHandle}
                                 </span>
                                 {p.isPrivate && (
@@ -3161,14 +3168,14 @@ export function AccountClaims({
                                   <Lock className="size-3.5 text-muted-foreground shrink-0" />
                                 )}
                                 <AssetTokenIcon symbol={p.token} size={18} className="size-4.5 select-none shadow-xs" />
-                                <span className="text-[14px] sm:text-[14.5px] font-bold fazer-num text-foreground">
+                                <span className="text-[14px] sm:text-[14.5px] font-semibold fazer-num tabular-nums tracking-tight text-foreground">
                                   {showUsdc(p.receive)}{" "}
-                                  <span className="text-[11.5px] sm:text-xs font-semibold text-muted-foreground">{(p.token ?? "USDC").toUpperCase()}</span>
+                                  <span className="text-[12px] font-medium text-muted-foreground">{displayTokenSymbol(p.token)}</span>
                                 </span>
                               </div>
 
-                              <div className="size-7 sm:size-8 rounded-full bg-muted/60 group-hover:bg-muted grid place-items-center text-muted-foreground group-hover:text-foreground transition-all">
-                                <ChevronRight className="size-4 group-hover:translate-x-0.5 transition-transform" />
+                              <div className="size-7 rounded-full bg-muted/70 group-hover:bg-muted grid place-items-center text-muted-foreground group-hover:text-foreground transition-all">
+                                <ChevronRight className="size-3.5 group-hover:translate-x-0.5 transition-transform" />
                               </div>
                             </div>
                           </div>
@@ -3726,7 +3733,7 @@ export function AccountClaims({
                   }}
                   className="px-8 h-10 rounded-full text-[13.5px] font-semibold transition-all active:scale-[0.98] select-none flex items-center justify-center cursor-pointer shadow-none bg-theme-btn text-white hover:opacity-95 opacity-100"
                 >
-                  Claim {showUsdc(p.receive)} {(p.token ?? "USDC").toUpperCase()}
+                  Claim {showUsdc(p.receive)} {displayTokenSymbol(p.token)}
                 </button>
               </WizardFooter>
             </motion.div>

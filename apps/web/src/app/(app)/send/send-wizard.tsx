@@ -26,6 +26,7 @@ import { QrScanIcon, QrScannerOverlay } from "@/components/qr-scanner-overlay";
 import { NumericKeypad } from "@/components/numeric-keypad";
 import { ReceiveDrawer } from "@/components/receive-drawer";
 import { DrawerPortal } from "@/components/drawer-shell";
+import { SocialAvatar } from "@/components/social-avatar";
 import { VerifyIntentView } from "@/app/verify/[intentId]/verify-intent-view";
 import {
   extensionBridgePreferProxy,
@@ -2311,13 +2312,10 @@ export function SendWizard({
                     key={`verified-social-${selectedPlatform}-${cleanTypedHandle}`}
                     avatar={
                       socialLookup.profile.avatarUrl ? (
-                        <Image
+                        <SocialAvatar
                           src={socialLookup.profile.avatarUrl}
-                          alt=""
-                          width={44}
-                          height={44}
-                          className="size-full rounded-full object-cover"
-                          unoptimized
+                          fallbackText={socialLookup.profile.name || socialLookup.profile.handle}
+                          size={44}
                         />
                       ) : isGoogle ? (
                         <div className="size-full flex items-center justify-center bg-white dark:bg-[#12151c]">
