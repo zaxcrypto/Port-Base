@@ -67,6 +67,7 @@ import {
   type ApiMessageEnvelope,
 } from "./conversation-map";
 import { mergeChatMessages } from "./message-merge";
+import { isUuid } from "@/lib/uuid";
 import {
   dedupeKeyed,
   loadFirstMessagePage,
@@ -1994,7 +1995,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         const clientId = crypto.randomUUID();
         const nowIso = new Date().toISOString();
         const replyToId =
-          opts.replyTo?.id && /^[0-9a-f-]{36}$/i.test(opts.replyTo.id) ? opts.replyTo.id : null;
+          opts.replyTo?.id && isUuid(opts.replyTo.id) ? opts.replyTo.id : null;
         const encrypted = await encryptChatPayload(
           selfKey,
           payload,
@@ -2097,7 +2098,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             senderKeyVersion: activeKey.keyVersion,
             recipientKeyVersion: peerKeyVersion,
             clientId,
-            replyToId: opts.replyTo?.id && /^[0-9a-f-]{36}$/i.test(opts.replyTo.id) ? opts.replyTo.id : null,
+            replyToId: opts.replyTo?.id && isUuid(opts.replyTo.id) ? opts.replyTo.id : null,
             paymentTransferId: opts.paymentTransferId ?? null,
           }),
         });

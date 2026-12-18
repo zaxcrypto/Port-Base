@@ -5,6 +5,7 @@ import { isCrossSiteRequest } from "@/lib/fetch-metadata";
 import { apiError } from "@/lib/http";
 import { log } from "@/lib/log";
 import { mockMode } from "@/lib/mock-mode";
+import { UUID_SEGMENT } from "./lib/uuid";
 
 let warnedBadEntry = false;
 
@@ -66,7 +67,7 @@ export function proxy(request: NextRequest) {
       (rawPath === "/api/notifications/latest" || rawPath === "/api/public/x-profile")) ||
     (request.method === "POST" &&
       (rawPath === "/api/notifications/push/subscribe" ||
-        /^\/api\/chat\/calls\/[0-9a-f-]{36}\/(decline|end)$/i.test(rawPath))) ||
+        new RegExp(`^/api/chat/calls/${UUID_SEGMENT}/(decline|end)$`, "i").test(rawPath))) ||
     (request.method === "DELETE" && rawPath === "/api/notifications/push/unsubscribe");
   if (extensionAllowed && (isProxyableApiPath(rawPath, request.method) || extraExtensionRoute)) {
     return;

@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { db } from "@/db/client";
 import type { ChatCallResponse } from "@/lib/api/contract";
 import { acceptCall } from "@/lib/chat-calls";
+import { isUuid } from "@/lib/uuid";
 import { apiError, guarded } from "@/lib/http";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
@@ -24,7 +25,7 @@ async function handlePost(_request: Request, ctx: RouteContext<"/api/chat/calls/
 }
 
 export async function POST(request: Request, ctx: RouteContext<"/api/chat/calls/[id]/accept">) {
-  if (!/^[0-9a-f-]{36}$/i.test((await ctx.params).id)) {
+  if (!isUuid((await ctx.params).id)) {
     return apiError(400, "BAD_REQUEST", "Invalid call ID");
   }
   return guarded("chat/calls:accept", () => handlePost(request, ctx));

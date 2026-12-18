@@ -66,6 +66,7 @@ import {
 import { encodeTmaSendStartParam } from "./telegram-web-app";
 import { consumeSetupTokenForTelegram, createTwoStepOtp } from "./two-step";
 import { ensureWallet, readUsdcBalance } from "./wallets";
+import { UUID_SEGMENT } from "./uuid";
 
 const SESSION_TTL_MS = 15 * 60 * 1000;
 
@@ -913,7 +914,7 @@ async function handlePrivateCommand(
 
   if (command === "start") {
     await clearBotSession(rt.db, tgUserId);
-    const claimMatch = args.match(/^claim_([0-9a-f-]{36})$/i);
+    const claimMatch = args.match(new RegExp(`^claim_(${UUID_SEGMENT})$`, "i"));
     if (claimMatch) {
       await startDmClaimByPaymentId(rt, chatId, tgUserId, message.from, claimMatch[1], now);
       return;

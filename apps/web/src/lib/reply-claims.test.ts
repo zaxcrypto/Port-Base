@@ -44,13 +44,24 @@ describe("parseClaimCode", () => {
 });
 
 describe("parseClaimMention", () => {
-  it("parses general, code-specific, token-filtered, and bot-reply claim mentions", () => {
-    expect(parseClaimMention(mention(), BOT)).toEqual({
-      destination: DEST,
-      claimCode: null,
-      token: "USDC",
-      explicitAll: true,
-    });
+  it("requires a single #claimCode: blanket claims are rejected, 7 and 8 digit codes accepted", () => {
+    // A bare "@bot claim <address>" or a code-free bot reply can never settle.
+    expect(parseClaimMention(mention(), BOT)).toBeNull();
+    expect(parseClaimMention(mention({ text: `@FazerBot claim ${DEST}` }), BOT)).toBeNull();
+    expect(
+      parseClaimMention(
+        mention({
+          text: `@FazerBot ${DEST}`,
+          inReplyToUserId: BOT.userId,
+          inReplyToUsername: BOT.username,
+          referencedTypes: ["replied_to"],
+          repliedTo: { id: "699", authorId: BOT.userId, mentionIds: ["100"] },
+        }),
+        BOT,
+      ),
+    ).toBeNull();
+
+    // Legacy 7-digit, new 8-digit Mainnet-range, and new 8-digit Testnet-range codes all parse.
     expect(parseClaimMention(mention({ text: `@FazerBot claim #6473874 usdc ${DEST}` }), BOT)).toEqual({
       destination: DEST,
       claimCode: "6473874",
@@ -63,23 +74,11 @@ describe("parseClaimMention", () => {
       token: "USDC",
       explicitAll: false,
     });
-    // Replying directly to the bot's escrow announcement with an address is allowed for claiming.
-    expect(
-      parseClaimMention(
-        mention({
-          text: `@FazerBot ${DEST}`,
-          inReplyToUserId: BOT.userId,
-          inReplyToUsername: BOT.username,
-          referencedTypes: ["replied_to"],
-          repliedTo: { id: "699", authorId: BOT.userId, mentionIds: ["100"] },
-        }),
-        BOT,
-      ),
-    ).toEqual({
+    expect(parseClaimMention(mention({ text: `@FazerBot claim #91234567 ${DEST}` }), BOT)).toEqual({
       destination: DEST,
-      claimCode: null,
+      claimCode: "91234567",
       token: "USDC",
-      explicitAll: false,
+      explicitAll: true,
     });
   });
 
@@ -195,14 +194,18 @@ import {
   X_SEARCH_MAX_QUERY_LEN,
 } from "./reply-claims";
 import { isReplyClaimAmountEligible, REPLY_CLAIM_MIN_USD, REPLY_CLAIM_MIN_USD_UNITS } from "./reply-claim-policy";
+import { generateClaimCode } from "./payments";
 import { XRateLimitError } from "./x-bot";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sendErrorResponse } from "./send-errors";
+import { claimLinkResponse } from "./api/contract";
 
 const paymentsSrc = readFileSync(join(__dirname, "payments.ts"), "utf8");
 const intentsSrc = readFileSync(join(__dirname, "..", "app", "api", "verify", "intents", "route.ts"), "utf8");
 const cronSrc = readFileSync(join(__dirname, "..", "app", "api", "cron", "x-reply-claims", "route.ts"), "utf8");
+const replyClaimsSrc = readFileSync(join(__dirname, "reply-claims.ts"), "utf8");
+const claimLinkRouteSrc = readFileSync(join(__dirname, "..", "app", "api", "claim", "link", "[token]", "route.ts"), "utf8");
 const wizardSrc = readFileSync(join(__dirname, "..", "app", "(app)", "send", "send-wizard.tsx"), "utf8");
 
 /** Recording drizzle stand-in: selects yield queued row batches, insert values are captured. */
@@ -377,7 +380,7 @@ describe("pollWaitlistClaimMentions", () => {
 describe("ingestClaimMentions networkMode isolation", () => {
   const bot = { userId: "900", username: "FazerBot" };
 
-  it("queues the mention on each network mode the author has an eligible escrow in", async () => {
+  it("queues nothing for a code-free mention even when the author is eligible on both modes", async () => {
     const { db, inserted } = fakeDb([
       [
         { accountId: "100", handle: "alice", networkMode: "testnet" },
@@ -386,6 +389,22 @@ describe("ingestClaimMentions networkMode isolation", () => {
       [],
     ]);
     const queued = await ingestClaimMentions(db, [mention({ authorId: "100" })], bot);
+    expect(queued).toBe(0);
+    expect(inserted).toEqual([]);
+  });
+
+  it("queues a coded mention on every mode that owns (authorId, claimCode)", async () => {
+    const { db, inserted } = fakeDb([
+      [
+        { accountId: "100", handle: "alice", networkMode: "testnet" },
+        { accountId: "100", handle: "alice", networkMode: "mainnet" },
+      ],
+      [
+        { accountId: "100", claimCode: "6473874", networkMode: "testnet" },
+        { accountId: "100", claimCode: "6473874", networkMode: "mainnet" },
+      ],
+    ]);
+    const queued = await ingestClaimMentions(db, [mention({ authorId: "100", text: `@FazerBot claim #6473874 ${DEST}` })], bot);
     expect(queued).toBe(2);
     const modes = inserted.map((v) => (v as { networkMode?: string }).networkMode).sort();
     expect(modes).toEqual(["mainnet", "testnet"]);
@@ -434,5 +453,71 @@ describe("x-reply-claims cron route", () => {
     expect(cronSrc).toContain('skipped: "x_bot_unconfigured"');
     expect(cronSrc).toContain("X_CLAIM_BACKOFF_CURSOR_NAME");
     expect(cronSrc).toContain("NETWORK_MODES");
+  });
+});
+
+describe("payment id hardening wiring", () => {
+  it("generateClaimCode draws from disjoint per-mode 8-digit ranges inside the DB CHECK", () => {
+    for (let i = 0; i < 200; i++) {
+      const m = Number(generateClaimCode("mainnet"));
+      const t = Number(generateClaimCode("testnet"));
+      expect(m).toBeGreaterThanOrEqual(10_000_000);
+      expect(m).toBeLessThanOrEqual(89_999_999);
+      expect(t).toBeGreaterThanOrEqual(90_000_000);
+      expect(t).toBeLessThanOrEqual(99_999_999);
+      expect(generateClaimCode("mainnet")).toMatch(/^[1-8][0-9]{7}$/);
+      expect(generateClaimCode("testnet")).toMatch(/^9[0-9]{7}$/);
+    }
+  });
+
+  it("createPayment retries on the real payments_mode_claim_code_uidx constraint up to 8 times", () => {
+    expect(paymentsSrc).toContain("generateClaimCode(mode)");
+    expect(paymentsSrc).toContain('constraint === "payments_mode_claim_code_uidx" && attempt < 7');
+    expect(paymentsSrc).toContain("for (let attempt = 0; attempt < 8; attempt++)");
+    expect(paymentsSrc).not.toContain("payments_claim_code_unique");
+  });
+
+  it("runClaimMentions codes strictly, refuses token mismatches, and pins networkMode", () => {
+    const src = replyClaimsSrc;
+    expect(src).toContain('reason: "claim_code_required"');
+    expect(src).toContain("targets = candidatesAfterTime.filter((p) => p.claimCode === row.claimCode)");
+    expect(src).toContain('(p.tokenSymbol ?? "USDC").toUpperCase() !== (row.token ?? "USDC").toUpperCase()');
+    expect(src).toContain('lastFailure = "token_mismatch"');
+    expect(src).toContain("networkMode: row.networkMode,");
+    expect(src).toContain("tokenSymbol: payments.tokenSymbol,");
+  });
+
+  it("claim-link summary redacts terminal non-private payments from non-owners", () => {
+    const src = claimLinkRouteSrc;
+    expect(src).toContain('const isTerminal = summary.status === "claimed" || summary.status === "refunded";');
+    expect(src).toContain("(summary.isPrivate || isTerminal) && !ownerVerified");
+    expect(src).toContain("{ redacted: true }");
+    expect(src).not.toContain("summary.isPrivate ? { isPrivate: true, redacted }");
+  });
+});
+
+describe("claimLinkResponse redacted terminal payload", () => {
+  it("a redacted claimed non-private payment satisfies the wire contract", () => {
+    const body = {
+      payment: {
+        id: "550e8400-e29b-41d4-a716-446655440000",
+        platform: "x",
+        handle: "private",
+        amount: "0",
+        fee: "0",
+        receive: "0",
+        status: "claimed",
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date().toISOString(),
+        networkMode: "testnet",
+        claimFeeUnits: "0",
+        token: "USDC",
+        txHash: null,
+        sender: { handle: "private", displayName: "Private Sender", platform: "x", avatarUrl: null, walletAddress: null },
+        redacted: true,
+      },
+    };
+    const parsed = claimLinkResponse.safeParse(body);
+    expect(parsed.success).toBe(true);
   });
 });

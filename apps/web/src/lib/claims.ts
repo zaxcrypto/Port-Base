@@ -6,6 +6,7 @@ import type { Database } from "@/db/client";
 import { identities, payments, profiles, wallets } from "@/db/schema";
 import type { ClaimableResponse, ClaimChain } from "./api/contract";
 import { lockMinutes, MAX_TRIES } from "./approval-password";
+import { isUuid } from "./uuid";
 import { BASE_MAINNET_USDC_ADDRESS, chainForMode, primaryChainIdForMode, USDC_ADDRESS } from "./chain";
 import { getEscrowEnvironmentConfig } from "./env";
 import { storedClaimFee } from "./fees";
@@ -342,7 +343,7 @@ export async function claimLinkSummary(db: Database, token: string, now: Date = 
  * a linked-identity wallet claim, where the stored username may be stale.
  */
 export async function isUsernameBoundPayment(db: Database, paymentId: string): Promise<boolean> {
-  if (!/^[0-9a-f-]{36}$/i.test(paymentId)) return false;
+  if (!isUuid(paymentId)) return false;
   const [row] = await db
     .select({ platform: payments.recipientPlatform, accountId: payments.recipientAccountId })
     .from(payments)
@@ -403,7 +404,7 @@ export async function verifyClaimPassword(
   p: ClaimantAccount & { paymentId: string; password: string; now?: Date; networkMode?: NetworkMode },
 ): Promise<VerifyClaimPasswordResult> {
   const now = p.now ?? new Date();
-  if (!/^[0-9a-f-]{36}$/i.test(p.paymentId)) return { ok: false, reason: "not_found" };
+  if (!isUuid(p.paymentId)) return { ok: false, reason: "not_found" };
 
   return db.transaction(async (tx): Promise<VerifyClaimPasswordResult> => {
     const [row] = await tx
@@ -484,7 +485,7 @@ export async function requestClaim(
   const policy = deps.policy ?? NO_CLAIM_POLICY;
   const to = validDestination(p.to, deps.escrow);
   if (!to) return { ok: false, reason: "invalid_destination" };
-  if (!/^[0-9a-f-]{36}$/i.test(p.paymentId)) return { ok: false, reason: "not_found" };
+  if (!isUuid(p.paymentId)) return { ok: false, reason: "not_found" };
 
   // The mode's home chain claims directly from escrow; anything else bridges out.
   const primaryChain: ClaimChain = p.networkMode ? primaryChainIdForMode(p.networkMode) : "arc";

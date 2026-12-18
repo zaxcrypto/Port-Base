@@ -14,6 +14,7 @@ import { networkModeFromRequest } from "@/lib/network-mode";
 import type { Platform } from "@/lib/platforms";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { requireUserAllowingSetup } from "@/lib/session";
+import { isUuid } from "@/lib/uuid";
 
 /**
  * POST /api/claim/verify-password
@@ -60,7 +61,7 @@ async function handlePost(request: NextRequest) {
     return apiError(401, "CLAIM_SESSION_REQUIRED", "Sign in on the social platform first to verify this payment");
   }
 
-  if (!/^[0-9a-f-]{36}$/i.test(parsed.data.paymentId)) {
+  if (!isUuid(parsed.data.paymentId)) {
     return apiError(404, "NOT_FOUND", "Payment not found");
   }
 

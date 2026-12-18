@@ -20,6 +20,7 @@ import { linkedIdentities } from "@/lib/identities";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { requireUserAllowingSetup } from "@/lib/session";
 import { miniAppTelegramUserId } from "@/lib/telegram";
+import { isUuid } from "@/lib/uuid";
 
 /**
  * GET /api/claim/status/[id]
@@ -31,7 +32,7 @@ async function handleGet(request: NextRequest, ctx: RouteContext<"/api/claim/sta
   if (limited) return limited;
 
   const { id } = await ctx.params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+  if (!isUuid(id)) {
     return apiError(404, "NOT_FOUND", "Payment not found");
   }
 

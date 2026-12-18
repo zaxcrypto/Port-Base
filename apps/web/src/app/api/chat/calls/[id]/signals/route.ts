@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { db } from "@/db/client";
 import type { ChatCallSignalsResponse } from "@/lib/api/contract";
 import { listSignals } from "@/lib/chat-calls";
+import { isUuid } from "@/lib/uuid";
 import { apiError, guarded } from "@/lib/http";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
@@ -40,7 +41,7 @@ async function handleGet(request: Request, ctx: RouteContext<"/api/chat/calls/[i
 }
 
 export async function GET(request: Request, ctx: RouteContext<"/api/chat/calls/[id]/signals">) {
-  if (!/^[0-9a-f-]{36}$/i.test((await ctx.params).id)) {
+  if (!isUuid((await ctx.params).id)) {
     return apiError(400, "BAD_REQUEST", "Invalid call ID");
   }
   return guarded("chat/calls:signals", () => handleGet(request, ctx));

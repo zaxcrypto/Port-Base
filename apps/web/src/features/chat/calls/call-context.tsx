@@ -46,6 +46,7 @@ import {
 import { noteEndedCallId } from "./call-ended-ledger";
 import { CallTone } from "./call-tones";
 import { CALL_MIC_PERMISSION_CHANNEL } from "./call-mic-permission";
+import { isUuid } from "@/lib/uuid";
 import {
   asExtensionCallAction,
   CALL_MAX_DURATION_SEC,
@@ -236,7 +237,7 @@ function extensionOwnedCallId(): string | null {
   if (typeof window === "undefined") return null;
   try {
     const value = window.localStorage.getItem(EXTENSION_CALL_OWNER_STORAGE_KEY);
-    return value && /^[0-9a-f-]{36}$/i.test(value) ? value : null;
+    return value && isUuid(value) ? value : null;
   } catch {
     return null;
   }
