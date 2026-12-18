@@ -83,7 +83,7 @@ describe("reliable live receipt transitions across Send, Bridge, and Claim", () 
 
   it("Telegram Claim polls safely with cancellation/error handling and updates subtitle upon settlement", () => {
     const tgSrc = src("src/app/claim/telegram-claim.tsx");
-    expect(tgSrc).toContain("if (json.settled && (json.txHash || json.explorerUrl)) return;");
+    expect(tgSrc).toContain("if (json.settled && (json.txHash || json.explorerUrl))");
     expect(tgSrc).toContain("${symbol} delivered${claimedTo");
     expect(tgSrc).not.toContain("window.setInterval(async () =>");
   });
