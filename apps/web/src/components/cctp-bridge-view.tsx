@@ -1870,7 +1870,7 @@ export function CctpBridgeView({
                       <div className="flex items-start justify-between gap-2 text-destructive">
                         <div className="flex items-start gap-1.5 min-w-0 flex-1">
                           <AlertCircle className="size-3.5 shrink-0 mt-0.5" />
-                          <span className="text-[12px] font-medium leading-snug line-clamp-3 break-words">
+                          <span className="text-[12px] font-medium leading-snug break-words whitespace-pre-wrap">
                             {txState.errorMessage}
                           </span>
                         </div>

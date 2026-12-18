@@ -58,6 +58,12 @@ type LoadState =
 
 type Step = "password" | "destination" | "external" | "confirm" | "done";
 
+type PollOutcome =
+  | { kind: "pending" }
+  | { kind: "settled" }
+  | { kind: "failed"; errorMessage: string }
+  | { kind: "timed_out" };
+
 async function post<T>(path: string, body: unknown, mode?: NetworkMode): Promise<{ res: Response; json: T | null }> {
   const res = await fetch(path, {
     method: "POST",
@@ -84,6 +90,8 @@ export function TelegramClaim({ token }: { token: string }) {
   const [needsFazerAccount, setNeedsFazerAccount] = useState(false);
   const [claimedTo, setClaimedTo] = useState<string | null>(null);
   const [settlement, setSettlement] = useState<{ settled: boolean; txHash: string | null; explorerUrl: string | null }>({ settled: false, txHash: null, explorerUrl: null });
+  const [pollOutcome, setPollOutcome] = useState<PollOutcome>({ kind: "pending" });
+  const [pollNonce, setPollNonce] = useState(0);
   const [profileUser, setProfileUser] = useState<FazerUserProfileData | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [addressCopied, setAddressCopied] = useState(false);
@@ -116,31 +124,65 @@ export function TelegramClaim({ token }: { token: string }) {
     return () => clearTimeout(t);
   }, [loadPreview]);
 
-  // Once queued, follow the payment until the escrow marks it claimed with txHash.
+  // Once queued, follow the payment until the escrow marks it claimed with txHash. Signed initData
+  // authenticates the poll (the Mini App has no session cookie), a failureReason or HTTP error stops
+  // the spinner, and forty quiet polls means the settlement timed out.
   useEffect(() => {
     if (step !== "done" || !payment?.id) return;
     let cancelled = false;
     let attempts = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
+    const fail = (message: string) => {
+      setPollOutcome({ kind: "failed", errorMessage: message });
+    };
+
     const poll = async () => {
-      if (cancelled || attempts >= 40) return;
+      if (cancelled || attempts >= 40) {
+        if (!cancelled) setPollOutcome({ kind: "timed_out" });
+        return;
+      }
       attempts += 1;
       try {
-        const res = await fetch(`/api/claim/status/${encodeURIComponent(payment.id)}`, { cache: "no-store" });
-        const json = (await res.json().catch(() => null)) as { status?: string; settled?: boolean; txHash?: string | null; explorerUrl?: string | null } | null;
+        const res = await fetch(`/api/claim/status/${encodeURIComponent(payment.id)}`, {
+          cache: "no-store",
+          headers: initData ? { "x-telegram-init-data": initData } : undefined,
+        });
+        const json = (await res.json().catch(() => null)) as {
+          status?: string;
+          settled?: boolean;
+          txHash?: string | null;
+          explorerUrl?: string | null;
+          failureReason?: string | null;
+          error?: { message?: string };
+        } | null;
         if (cancelled) return;
         if (res.ok && json) {
+          if (!json.settled && json.status === "held" && json.failureReason) {
+            fail(json.failureReason);
+            return;
+          }
           if (json.settled || json.txHash) {
             setSettlement({ settled: Boolean(json.settled), txHash: json.txHash ?? null, explorerUrl: json.explorerUrl ?? null });
-            if (json.settled && (json.txHash || json.explorerUrl)) return;
+            if (json.settled && (json.txHash || json.explorerUrl)) {
+              setPollOutcome({ kind: "settled" });
+              return;
+            }
           }
+        } else if (res.status === 401 || res.status === 403) {
+          fail(json?.error?.message ?? "This Telegram account can't view this claim status.");
+          return;
+        } else if (res.status >= 500) {
+          fail(json?.error?.message ?? "Fazer couldn't check the claim status. Try again.");
+          return;
         }
       } catch {
         // Keep polling quietly on transient network errors
       }
       if (!cancelled && attempts < 40) {
         timer = setTimeout(() => void poll(), 2_000);
+      } else if (!cancelled) {
+        setPollOutcome({ kind: "timed_out" });
       }
     };
 
@@ -149,7 +191,7 @@ export function TelegramClaim({ token }: { token: string }) {
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [step, payment?.id]);
+  }, [step, payment?.id, initData, pollNonce]);
 
   const verifyPassword = async () => {
     if (!payment || !password || busy) return;
@@ -216,6 +258,20 @@ export function TelegramClaim({ token }: { token: string }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Back to the destination step so a failed claim can be submitted again cleanly. */
+  const retryClaim = () => {
+    setPollOutcome({ kind: "pending" });
+    setSettlement({ settled: false, txHash: null, explorerUrl: null });
+    setSubmitError("");
+    setStep("destination");
+  };
+
+  /** Re-runs the status poll without leaving the done screen. */
+  const checkStatus = () => {
+    setPollOutcome({ kind: "pending" });
+    setPollNonce((n) => n + 1);
   };
 
   const submitExternal = () => {
@@ -392,7 +448,29 @@ export function TelegramClaim({ token }: { token: string }) {
           </div>
         )}
 
-        {(payment.status === "claimed" || step === "done") && (
+        {step === "done" && (pollOutcome.kind === "failed" || pollOutcome.kind === "timed_out") && (
+          <div className="text-center space-y-3 py-1">
+            <h3 className="text-[18px] font-bold text-foreground tracking-tight">
+              {pollOutcome.kind === "failed" ? "Claim didn't complete" : "Still confirming"}
+            </h3>
+            <p className="mx-auto max-w-[46ch] text-[13.5px] text-muted-foreground break-words whitespace-pre-wrap">
+              {pollOutcome.kind === "failed"
+                ? pollOutcome.errorMessage
+                : "Fazer checked for a while without seeing the claim settle. The payment is still safe in escrow - check again or retry the claim."}
+            </p>
+            <div className="flex gap-2.5 pt-1">
+              <Button variant="secondary" size="lg" className="flex-1 rounded-full" onClick={checkStatus}>
+                <RotateCw aria-hidden="true" />
+                Check Status
+              </Button>
+              <Button size="lg" className="flex-1 rounded-full" onClick={retryClaim}>
+                Retry Claim
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {(payment.status === "claimed" || (step === "done" && pollOutcome.kind !== "failed" && pollOutcome.kind !== "timed_out")) && (
           <FazerReceiptCard
             title={step === "done" && !settlement.settled ? "Claiming Payment" : "Claimed"}
             subtitle={step === "done"

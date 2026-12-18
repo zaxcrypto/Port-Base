@@ -8,6 +8,7 @@ import { sweepPendingBridgeMints } from "@/lib/bridge-sweeper";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { explorerTxUrl, type CctpChainId } from "@/lib/cctp";
 import { nudgeClaimSettlement } from "@/lib/claim-bridge";
+import { sanitizeClaimFailureReason } from "@/lib/claim-errors";
 import { claimSession } from "@/lib/claim-sessions";
 import { getBaseMainnetClient } from "@/lib/cdp";
 import { claimCookieName } from "@/lib/cookies";
@@ -18,6 +19,7 @@ import { apiError, guarded } from "@/lib/http";
 import { linkedIdentities } from "@/lib/identities";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { requireUserAllowingSetup } from "@/lib/session";
+import { miniAppTelegramUserId } from "@/lib/telegram";
 
 /**
  * GET /api/claim/status/[id]
@@ -54,6 +56,18 @@ async function handleGet(request: NextRequest, ctx: RouteContext<"/api/claim/sta
       authorized = linked.some(
         (a) => a.platform === initial.recipientPlatform && a.accountId === initial.recipientAccountId,
       );
+    }
+  }
+  if (!authorized && initial.recipientPlatform === "telegram") {
+    // The Mini App poll has no session cookies: signed initData in the header proves the same
+    // Telegram account the payment is locked to. A missing bot token throws, so wrap it and
+    // fail closed instead of 500ing.
+    const initData = request.headers.get("x-telegram-init-data");
+    try {
+      const telegramUserId = initData ? miniAppTelegramUserId(initData) : null;
+      authorized = telegramUserId !== null && telegramUserId === initial.recipientAccountId;
+    } catch {
+      authorized = false;
     }
   }
   if (!authorized) {
@@ -139,6 +153,8 @@ async function handleGet(request: NextRequest, ctx: RouteContext<"/api/claim/sta
     id: row.id,
     status: row.status,
     settled,
+    failureReason: sanitizeClaimFailureReason(row.failureReason),
+    claimPending: Boolean(row.claimRequestedAt && row.status === "held" && !row.failureReason),
     chain,
     destination: row.claimExternalAddress ?? row.claimedTo,
     claimTxHash: row.claimTxHash,

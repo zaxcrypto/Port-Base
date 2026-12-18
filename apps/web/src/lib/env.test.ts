@@ -218,6 +218,33 @@ describe("env groups", () => {
     expect(cfg.previousAddress).toBeUndefined();
     expect(cfg.deployBlock).toBe(42n);
   });
+
+  it("honors ESCROW_V2_TESTNET_* symmetrically on testnet", () => {
+    const legacy = `0x${"ab".repeat(20)}`;
+    const v2 = `0x${"ef".repeat(20)}`;
+    const signer = `0x${"cd".repeat(32)}`;
+    const base = {
+      CIRCLE_API_KEY: "TEST_API_KEY:1",
+      ESCROW_ADDRESS: legacy,
+      CLAIM_SIGNER_PRIVATE_KEY: signer,
+      ESCROW_DEPLOY_BLOCK: "42",
+      RELAYER_WALLET_ID: "relayer-test",
+    };
+
+    // Only one var set: still legacy-only.
+    expect(getEscrowEnvironmentConfig("testnet", { ...base, ESCROW_V2_TESTNET_ADDRESS: v2 }).address).toBe(legacy);
+    expect(getEscrowEnvironmentConfig("testnet", { ...base, ESCROW_V2_TESTNET_DEPLOY_BLOCK: "7" }).address).toBe(legacy);
+
+    // Both set: V2 becomes current, the legacy escrow becomes the previous one.
+    expect(getEscrowEnvironmentConfig("testnet", { ...base, ESCROW_V2_TESTNET_ADDRESS: v2, ESCROW_V2_TESTNET_DEPLOY_BLOCK: "7" })).toEqual({
+      mode: "testnet",
+      address: v2,
+      previousAddress: legacy,
+      claimSignerPrivateKey: signer,
+      deployBlock: 7n,
+      legacyDeployBlock: 42n,
+    });
+  });
 });
 
 describe("environment configured probes", () => {

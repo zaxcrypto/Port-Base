@@ -572,6 +572,8 @@ function ClaimedSuccessCard({
   const effectiveMode: NetworkMode = liveStatus.networkMode ?? paymentNetworkMode ?? viewerNetworkMode;
   const primaryChain = primaryChainIdForMode(effectiveMode);
   const [pollExhausted, setPollExhausted] = useState(false);
+  const [claimFailure, setClaimFailure] = useState<string | null>(null);
+  const [pollNonce, setPollNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -601,6 +603,8 @@ function ClaimedSuccessCard({
         const res = await fetch(`/api/claim/status/${encodeURIComponent(claim.paymentId)}`, { cache: "no-store" });
         const body = (await res.json().catch(() => null)) as {
           settled?: boolean;
+          status?: string;
+          failureReason?: string | null;
           explorerUrl?: string | null;
           txHash?: string | null;
           chain?: string;
@@ -613,6 +617,12 @@ function ClaimedSuccessCard({
           claimFeeBps?: number;
         } | null;
         if (cancelled) return;
+        // A recorded settlement failure ends the poll: the claim is not coming, so surface the
+        // reason instead of spinning until the attempt budget runs out.
+        if (res.ok && body && !body.settled && body.status === "held" && body.failureReason) {
+          setClaimFailure(body.failureReason);
+          return;
+        }
         if (res.ok && body) {
           const nextTxHash = body.txHash ?? null;
           const nextChain = body.chain ?? claim.chain;
@@ -660,7 +670,7 @@ function ClaimedSuccessCard({
       if (timer !== null) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [claim.paymentId, claim.chain, claim.externalAddress, claim.to, primaryChain, effectiveMode]);
+  }, [claim.paymentId, claim.chain, claim.externalAddress, claim.to, primaryChain, effectiveMode, pollNonce]);
 
   const settled = (settledProp || liveStatus.settled) && Boolean(liveStatus.txHash || liveStatus.explorerUrl || pollExhausted);
   // On mainnet the home chain is Base: a stored "arc" claim chain can only be legacy data,
@@ -681,6 +691,39 @@ function ClaimedSuccessCard({
     if (onDone) onDone();
     else router.push(surface ? withSurface("/panel", surface) : "/wallet");
   };
+
+  if (claimFailure) {
+    return (
+      <div className={cn(!embedded && "surface rounded-[28px] border border-border/80 p-6 sm:p-7 shadow-xs")}>
+        <div className="text-center space-y-3 py-1">
+          <h3 className="text-[18px] font-bold text-foreground tracking-tight">Claim didn&apos;t complete</h3>
+          <p className="mx-auto max-w-[46ch] text-[13.5px] text-muted-foreground break-words whitespace-pre-wrap">
+            {claimFailure}
+          </p>
+          <div className="flex gap-2.5 pt-1">
+            <Button
+              variant="secondary"
+              size="lg"
+              className="flex-1 rounded-full"
+              onClick={() => {
+                setClaimFailure(null);
+                setPollExhausted(false);
+                setPollNonce((n) => n + 1);
+              }}
+            >
+              <RotateCw aria-hidden="true" />
+              Check status
+            </Button>
+            {onDone && (
+              <Button variant="secondary" size="lg" className="flex-1 rounded-full" onClick={handleDone}>
+                Done
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <ClaimedReceipt

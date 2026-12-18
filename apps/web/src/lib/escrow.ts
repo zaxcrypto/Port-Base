@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { encodePacked, keccak256, parseAbi, type Address, type Hex, type LocalAccount } from "viem";
+import { arcTestnet } from "viem/chains";
 import { chain } from "./chain";
 import { ACCOUNT_ID, type Platform } from "./platforms";
 import { MAX_REFUND_DAYS, MIN_REFUND_DAYS } from "./refund-days";
@@ -61,17 +62,35 @@ export const claimTypes = {
 } as const;
 
 /**
+ * The active Arc Testnet escrow is a FazerMultiEscrow deployment even though it was never wired
+ * through ESCROW_V2_* env vars, so its EIP-712 domain is pinned here to keep claim signatures
+ * matching the contract instead of reverting under the legacy DotsPayEscrow domain.
+ */
+export const ARC_TESTNET_MULTI_ESCROW_ADDRESS = "0x0C22a556d502c53a83D87557Ed5c379c70E13c7b" as const;
+const ARC_TESTNET_CHAIN_ID = arcTestnet.id; // 5042002
+
+/**
  * The multi-asset successor escrow (contracts/src/FazerMultiEscrow.sol) signs claims under its own
  * EIP-712 domain name, so a claim for one contract can never be replayed on the other. Every other
- * address keeps the original DotsPayEscrow domain.
+ * address keeps the original DotsPayEscrow domain. The pinned testnet address only promotes on
+ * Arc Testnet itself, so it can never relabel a claim on any other chain.
  */
-export function isMultiEscrow(escrow: Address, env: Record<string, string | undefined> = process.env): boolean {
-  const v2 = env.ESCROW_V2_LIVE_ADDRESS?.trim();
-  return /^0x[0-9a-fA-F]{40}$/.test(v2 ?? "") && v2!.toLowerCase() === escrow.toLowerCase();
+export function isMultiEscrow(
+  escrow: Address,
+  env: Record<string, string | undefined> = process.env,
+  chainId?: number,
+): boolean {
+  const matches = (candidate: string | undefined): boolean =>
+    /^0x[0-9a-fA-F]{40}$/.test(candidate?.trim() ?? "") && candidate!.trim().toLowerCase() === escrow.toLowerCase();
+  return (
+    matches(env.ESCROW_V2_LIVE_ADDRESS) ||
+    ((chainId === undefined || chainId === ARC_TESTNET_CHAIN_ID) && matches(env.ESCROW_V2_TESTNET_ADDRESS)) ||
+    (chainId === ARC_TESTNET_CHAIN_ID && matches(ARC_TESTNET_MULTI_ESCROW_ADDRESS))
+  );
 }
 
 export function claimDomain(escrow: Address, chainId: number = chain.id) {
-  return { name: isMultiEscrow(escrow) ? "FazerMultiEscrow" : "DotsPayEscrow", version: "1", chainId, verifyingContract: escrow } as const;
+  return { name: isMultiEscrow(escrow, process.env, chainId) ? "FazerMultiEscrow" : "DotsPayEscrow", version: "1", chainId, verifyingContract: escrow } as const;
 }
 
 export interface ClaimMessage {
