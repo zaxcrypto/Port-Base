@@ -4,8 +4,17 @@
  * here is dependency-free so both sides (worker and content) and the tests share one source of truth.
  */
 
-/** Client+server cache agreement: a handle's payload is fresh for two minutes. */
+/** Client+server cache agreement: an active handle's payload is fresh for two minutes. */
 export const X_PROFILE_CACHE_TTL_MS = 120_000;
+
+/** Negative cache: an unlinked handle with nothing pending stays cached for fifteen minutes. */
+export const X_PROFILE_EMPTY_CACHE_TTL_MS = 900_000;
+
+/** Bounded worker cache: beyond this many handles the least recently asked entry is evicted. */
+export const X_PROFILE_CACHE_MAX_ENTRIES = 500;
+
+/** SPA navigation debounce: rapid profile hops settle for 300ms before the widget fetches. */
+export const X_PROFILE_NAV_DEBOUNCE_MS = 300;
 
 /** The content script -> worker message asking for one handle's public profile payload. */
 export const X_PROFILE_FETCH_MESSAGE = "fazer/x-profile/fetch" as const;

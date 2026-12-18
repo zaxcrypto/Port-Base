@@ -1,7 +1,7 @@
 import { ORB_TOKEN_ICON_DATA_URIS } from "./orb-token-icons.gen.ts";
 import { FAZER_ORB_AVATAR_PRESETS, resolveOrbAvatarPreset, type OrbAvatarPresetKey } from "./orb-notifications.ts";
 import { pageSurfaceColor, parseCssColor } from "./x-site.ts";
-import { xProfileHandleFromPath, X_PROFILE_DEFAULT_VISIBLE_PENDING, X_PROFILE_FETCH_MESSAGE, X_PROFILE_MAX_PENDING, type XProfileFetchResult, type XProfileNetworkMode, type XProfilePayload, type XProfilePendingItem, type XProfilePendingSender } from "./x-profile-shared.ts";
+import { xProfileHandleFromPath, X_PROFILE_DEFAULT_VISIBLE_PENDING, X_PROFILE_FETCH_MESSAGE, X_PROFILE_MAX_PENDING, X_PROFILE_NAV_DEBOUNCE_MS, type XProfileFetchResult, type XProfileNetworkMode, type XProfilePayload, type XProfilePendingItem, type XProfilePendingSender } from "./x-profile-shared.ts";
 
 /**
  * The Fazer X profile integration: two small surfaces injected into x.com profiles, each inside its
@@ -25,6 +25,10 @@ export interface XProfileWidgetDeps {
   webOrigin?: string;
   /** The extension's active network mode; read on every fetch so the widget follows the sync hint. */
   getNetworkMode?: () => XProfileNetworkMode;
+  /** Whether the Fazer site reports a signed-in session; defaults to signed-in when unprovided. */
+  isSignedIn?: () => boolean;
+  /** SPA navigation debounce before a new profile's fetch fires; defaults to X_PROFILE_NAV_DEBOUNCE_MS. */
+  navDebounceMs?: number;
 }
 
 const ZONE_A_ATTR = "data-fazer-x-address";
@@ -704,6 +708,8 @@ export interface XProfileWidgetHandle {
   teardown(): void;
   /** Switches the widget to a different network mode: clears the current payload and re-fetches under the new mode. */
   setNetworkMode(mode: XProfileNetworkMode): void;
+  /** Sign-in flips: signed-out removes both zones and fires zero requests; signing back in re-mounts. */
+  setSignedIn(signedIn: boolean): void;
   /** A payment/claim/refund just settled: drops this profile's data and re-fetches past every cache. */
   invalidate(opts?: { handle?: string | null; force?: boolean }): void;
 }
@@ -739,6 +745,12 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
   let fetchedWithId = false;
   let refetchedWithId = false;
   let idTimer: ReturnType<typeof setTimeout> | null = null;
+  // The navigation debounce: rapid profile hops (@a -> @b -> @c) settle for one quiet 300ms
+  // window before the first fetch, so mid-hop profiles never hit the network at all.
+  let navTimer: ReturnType<typeof setTimeout> | null = null;
+  const navDebounceMs = deps.navDebounceMs ?? X_PROFILE_NAV_DEBOUNCE_MS;
+  const signedInProbe = deps.isSignedIn ?? (() => true);
+  let signedIn = signedInProbe();
   // Zone B expansion state is pure DOM state per profile view; resets on every navigation.
   const expandedSenders = new Set<string>();
   // Zone B lists 5 senders by default and expands to the 10-item cap in place.
@@ -749,6 +761,13 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
     if (idTimer !== null) {
       clearTimeout(idTimer);
       idTimer = null;
+    }
+  }
+
+  function clearNavTimer(): void {
+    if (navTimer !== null) {
+      clearTimeout(navTimer);
+      navTimer = null;
     }
   }
 
@@ -1268,6 +1287,24 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
   }
 
   function place(): void {
+    // Signed out of Fazer: the widget mounts nothing and fetches nothing - the orb owns that state.
+    if (!signedIn) {
+      fetchSeq += 1;
+      handle = null;
+      data = null;
+      failed = false;
+      asking = false;
+      renderSig = "";
+      zoneBPrecise = false;
+      expandedSenders.clear();
+      showAllPending = false;
+      xUserId = null;
+      clearIdTimer();
+      clearNavTimer();
+      zoneAHost.remove();
+      zoneBHost.remove();
+      return;
+    }
     const current = xProfileHandleFromPath(location.pathname);
     if (!current) {
       if (handle !== null) {
@@ -1281,6 +1318,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
         showAllPending = false;
         xUserId = null;
         clearIdTimer();
+        clearNavTimer();
       }
       zoneAHost.remove();
       zoneBHost.remove();
@@ -1299,29 +1337,37 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       zoneAHost.remove();
       zoneBHost.remove();
       clearIdTimer();
+      clearNavTimer();
       xUserId = extractXUserIdFromDom(document, current);
       fetchedWithId = false;
       refetchedWithId = false;
-      if (xUserId !== null) {
-        void ensureData(current);
-      } else {
-        // X lazy-hydrates the profile header and ld+json on SPA nav: give it a moment before
-        // firing a bare handle fetch, so we rarely have to answer without the numeric ID.
-        idTimer = setTimeout(() => {
-          idTimer = null;
-          if (handle !== current || data || failed || asking) return;
-          xUserId = extractXUserIdFromDom(document, current);
+      // One quiet window per profile hop: rapid navigation cancels the previous debounce so only
+      // the settled destination ever reaches ensureData.
+      navTimer = setTimeout(() => {
+        navTimer = null;
+        if (!signedIn || handle !== current || data || failed || asking) return;
+        xUserId = extractXUserIdFromDom(document, current);
+        if (xUserId !== null) {
           void ensureData(current);
-        }, 1500);
-      }
+        } else {
+          // X lazy-hydrates the profile header and ld+json on SPA nav: give it a moment before
+          // firing a bare handle fetch, so we rarely have to answer without the numeric ID.
+          idTimer = setTimeout(() => {
+            idTimer = null;
+            if (!signedIn || handle !== current || data || failed || asking) return;
+            xUserId = extractXUserIdFromDom(document, current);
+            void ensureData(current);
+          }, 1500);
+        }
+      }, navDebounceMs);
       return;
     }
     // Same profile across tab switches: no re-asking, only re-anchoring and theme follow.
     render();
     anchorZones();
-    // A late-resolved user ID upgrades a pending fetch; while the grace timer is still armed
-    // we hold the bare fetch so the first request can carry the ID.
-    if (!data && !failed && !asking) {
+    // A late-resolved user ID upgrades a pending fetch; while the debounce or the grace timer is
+    // still armed we hold the bare fetch so the first request can carry the ID.
+    if (navTimer === null && !data && !failed && !asking) {
       const found = extractXUserIdFromDom(document, current);
       if (found !== null && xUserId === null) {
         xUserId = found;
@@ -1375,8 +1421,35 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       zoneBHost.remove();
       place();
     },
+    setSignedIn(next: boolean) {
+      const flag = next === true && signedInProbe();
+      if (flag === signedIn) return;
+      signedIn = flag;
+      if (!flag) {
+        // Signing out unmounts both zones and cancels every pending timer: zero requests.
+        fetchSeq += 1;
+        handle = null;
+        data = null;
+        failed = false;
+        asking = false;
+        renderSig = "";
+        zoneBPrecise = false;
+        zoneAExpanded = false;
+        expandedSenders.clear();
+        showAllPending = false;
+        xUserId = null;
+        clearIdTimer();
+        clearNavTimer();
+        zoneAHost.remove();
+        zoneBHost.remove();
+        return;
+      }
+      // Signing back in re-mounts through the normal place() path - no reload needed.
+      place();
+    },
     teardown() {
       clearIdTimer();
+      clearNavTimer();
       zoneAHost.remove();
       zoneBHost.remove();
       handle = null;

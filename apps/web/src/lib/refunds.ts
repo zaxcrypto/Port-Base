@@ -12,6 +12,7 @@ import { log } from "./log";
 import { notifySafe } from "./notifications";
 import { PLATFORM_INFO, type Platform } from "./platforms";
 import { notifySenderRefunded } from "./telegram-claim";
+import { invalidateXProfilePublicCacheSafe } from "./x-profile-cache";
 
 /** Deposit `Status` in contracts/src/DotsPayEscrow.sol. */
 const ONCHAIN_HELD = 1;
@@ -180,6 +181,13 @@ async function verifyHeldDeposits(
             .set({ status: next })
             .where(and(eq(payments.id, row.id), eq(payments.status, "held")))
             .then(async () => {
+              if (row.recipientPlatform === "x") {
+                invalidateXProfilePublicCacheSafe({
+                  networkMode: row.networkMode,
+                  handle: row.recipientHandle,
+                  xUserId: row.recipientAccountId,
+                });
+              }
               if (next === "refunded") {
                 await notifySenderRefunded(db, row).catch(() => {});
               } else {

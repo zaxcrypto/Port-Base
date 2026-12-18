@@ -141,7 +141,7 @@ describe("public x-profile payload safety", () => {
 
   it("matches pending escrows by the numeric recipient account ID, never the handle", () => {
     expect(libSrc).toContain("eq(payments.recipientAccountId, targetAccountId)");
-    expect(libSrc).toContain("const targetAccountId = identity?.accountId ?? xUserId");
+    expect(libSrc).toContain("const targetAccountId = joined[0]?.accountId ?? xUserId");
     expect(libSrc).not.toContain("recipientHandle");
   });
 
@@ -153,6 +153,7 @@ describe("public x-profile payload safety", () => {
   it("always excludes per-payment private rows and honors the user-level privacy switch", () => {
     expect(libSrc).toContain("eq(payments.isPrivate, false)");
     expect(libSrc).toContain("showPublicPendingOnX === false");
+    expect(libSrc).toContain("joined[0]?.showPublicPendingOnX === false");
     expect(libSrc).toContain("userHidesPending");
     // Hidden users collapse to zeroed items, never a partially populated list.
     const hiddenBranch = libSrc.slice(libSrc.indexOf("userHidesPending"));
@@ -163,8 +164,8 @@ describe("public x-profile payload safety", () => {
     // Intentional product behavior: X-linked profiles expose Base/Arc addresses for sender
     // verification unless the owner enables Private Mode. walletPublic must NOT gate this
     // surface - it governs send receipts and the on-Fazer wallet view instead.
-    expect(libSrc).toContain("connected && profileRows[0]?.isPrivate !== true");
-    expect(libSrc).not.toContain("addressesPublic = connected && profileRows[0]?.walletPublic");
+    expect(libSrc).toContain("connected && joined[0]?.profileIsPrivate !== true");
+    expect(libSrc).not.toContain("addressesPublic = connected && joined[0]?.walletPublic");
     expect(libSrc).toContain("addresses: addressesPublic ? { baseMainnet, arcTestnet } : { baseMainnet: null, arcTestnet: null }");
   });
 });
@@ -186,7 +187,7 @@ function queryRows(rows: unknown[]) {
   return proxy;
 }
 
-/** Results are consumed in .select() call order: identity first, then the Promise.all batch order. */
+/** Results are consumed in .select() call order: the joined identity+settings+profiles+wallets read, then pending rows. */
 function fakeDb(batches: unknown[][]) {
   let used = 0;
   const db = {
@@ -238,10 +239,7 @@ describe("getXProfilePublic behavior", () => {
 
   it("connected non-private user returns addresses even with walletPublic false", async () => {
     const { db } = fakeDb([
-      [{ userId: "u1", accountId: "44196397" }],
-      [{ networkMode: "mainnet", blockchain: "BASE", address: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
-      [{}],
-      [{ walletPublic: false, isPrivate: false }],
+      [{ userId: "u1", accountId: "44196397", showPublicPendingOnX: null, profileIsPrivate: false, walletMode: "mainnet", walletChain: "BASE", walletAddress: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
       [],
     ]);
     const res = await getXProfilePublic(db, "jesse", { xUserId: "44196397" });
@@ -251,10 +249,7 @@ describe("getXProfilePublic behavior", () => {
 
   it("connected user with a private profile returns no addresses", async () => {
     const { db } = fakeDb([
-      [{ userId: "u1", accountId: "44196397" }],
-      [{ networkMode: "mainnet", blockchain: "BASE", address: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
-      [{}],
-      [{ walletPublic: true, isPrivate: true }],
+      [{ userId: "u1", accountId: "44196397", showPublicPendingOnX: null, profileIsPrivate: true, walletMode: "mainnet", walletChain: "BASE", walletAddress: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
       [],
     ]);
     const res = await getXProfilePublic(db, "jesse");
@@ -264,10 +259,7 @@ describe("getXProfilePublic behavior", () => {
 
   it("connected user with a public profile returns addresses", async () => {
     const { db } = fakeDb([
-      [{ userId: "u1", accountId: "44196397" }],
-      [{ networkMode: "mainnet", blockchain: "BASE", address: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
-      [{ showPublicPendingOnX: true }],
-      [{ walletPublic: true, isPrivate: false }],
+      [{ userId: "u1", accountId: "44196397", showPublicPendingOnX: true, profileIsPrivate: false, walletMode: "mainnet", walletChain: "BASE", walletAddress: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" }],
       [],
     ]);
     const res = await getXProfilePublic(db, "jesse");
@@ -277,10 +269,7 @@ describe("getXProfilePublic behavior", () => {
 
   it("a recipient who switched off public pending collapses to isPrivate with zeroed items", async () => {
     const { db } = fakeDb([
-      [{ userId: "u1", accountId: "44196397" }],
-      [],
-      [{ showPublicPendingOnX: false }],
-      [{ walletPublic: true, isPrivate: false }],
+      [{ userId: "u1", accountId: "44196397", showPublicPendingOnX: false, profileIsPrivate: false, walletMode: null, walletChain: null, walletAddress: null }],
       [pendingRow],
     ]);
     const res = await getXProfilePublic(db, "jesse");
@@ -291,11 +280,11 @@ describe("getXProfilePublic behavior", () => {
 });
 
 describe("public x-profile route hardening", () => {
-  it("rate-limits per IP at 30/min plus a global breaker, and returns the 429 cleanly", () => {
+  it("rate-limits per IP at 60/min plus a global breaker, and returns the 429 cleanly", () => {
     expect(routeSrc).toContain("clientIp(request.headers)");
-    expect(routeSrc).toContain("limitRequest(`public-x-profile:${ip}`, 30, 60 * 1000)");
+    expect(routeSrc).toContain("limitRequest(`public-x-profile:${ip}`, 60, 60 * 1000)");
     expect(routeSrc).toContain("if (limited)");
-    expect(routeSrc).toContain('limitRequest("public-x-profile-global", 600, 60 * 1000)');
+    expect(routeSrc).toContain('limitRequest("public-x-profile-global", 12_000, 60 * 1000)');
     expect(routeSrc).toContain("if (globalLimited)");
   });
 
@@ -320,7 +309,7 @@ describe("public x-profile route hardening", () => {
     expect(routeSrc).toContain("cachedLookupAccount");
     // The paid lookup is strictly gated: it only runs for unlinked handles whose first pass
     // found no pending rows AND an indexed existence probe confirmed escrow candidates.
-    expect(routeSrc).toContain("!xUserId && !payload.connected && payload.pendingCount === 0");
+    expect(routeSrc).toContain("!xUserId && !loaded.connected && loaded.pendingCount === 0");
     const probeIdx = routeSrc.indexOf("await hasPublicWaitingEscrowForXHandle(db(), handle, networkMode)");
     const lookupIdx = routeSrc.indexOf('await cachedLookupAccount("x", handle)');
     const requeryIdx = routeSrc.indexOf("xUserId: lookup.user.userId");
@@ -336,8 +325,9 @@ describe("public x-profile route hardening", () => {
     expect(routeSrc).not.toContain("NODE_ENV");
   });
 
-  it("sets a short CDN TTL and never console-logs on normal hits", () => {
-    expect(routeSrc).toContain('"cache-control": "public, max-age=0, s-maxage=3, stale-while-revalidate=5"');
+  it("serves through the shared cache and sets a CDN TTL", () => {
+    expect(routeSrc).toContain("getCachedXProfilePublic({ networkMode, handle, xUserId }");
+    expect(routeSrc).toContain('"cache-control": "public, max-age=15, s-maxage=60, stale-while-revalidate=300"');
     expect(routeSrc).not.toContain("console.log");
     expect(routeSrc).not.toContain("console.info");
     expect(routeSrc).not.toContain("log.info");
@@ -409,10 +399,7 @@ describe("pending payments cap and hasMore", () => {
 
   it("a recipient who hides pending reports zeroed display without hasMore", async () => {
     const { db } = fakeDb([
-      [{ userId: "u1", accountId: "44196397" }],
-      [],
-      [{ showPublicPendingOnX: false }],
-      [{ walletPublic: true, isPrivate: false }],
+      [{ userId: "u1", accountId: "44196397", showPublicPendingOnX: false, profileIsPrivate: false, walletMode: null, walletChain: null, walletAddress: null }],
       [pendingRow],
     ]);
     const res = await getXProfilePublic(db, "jesse");

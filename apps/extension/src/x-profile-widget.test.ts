@@ -413,10 +413,38 @@ test("Zone B pending list: sender groups, chips, summary and the claim link", ()
 
 test("widget stays free of polling and retry loops", () => {
   assert.equal(widgetSrc.includes("setInterval"), false, "no polling interval");
-  // The only timers allowed are the copy button's 1.2s "Copied" reset and the one-shot 1500ms
-  // user-ID grace wait after navigation - never a data retry or poll.
-  assert.equal((widgetSrc.match(/setTimeout\(/g) ?? []).length, 2, "only the copy reset and the ID grace timer");
+  // The only timers allowed are the copy button's 1.2s "Copied" reset, the 300ms navigation
+  // debounce, and the one-shot 1500ms user-ID grace wait - never a data retry or poll.
+  assert.equal((widgetSrc.match(/setTimeout\(/g) ?? []).length, 3, "copy reset, nav debounce and the ID grace timer");
   assert.ok(widgetSrc.includes("}, 1500)"), "the ID grace wait is one fixed 1500ms shot");
+  assert.ok(widgetSrc.includes("}, navDebounceMs)"), "the navigation debounce is one fixed shot");
+});
+
+test("widget debounces profile navigation and skips everything while signed out", () => {
+  // Rapid @a -> @b -> @c hops: every place() cancels the prior navTimer so only the settled
+  // destination reaches ensureData after X_PROFILE_NAV_DEBOUNCE_MS.
+  assert.ok(widgetSrc.includes("X_PROFILE_NAV_DEBOUNCE_MS"), "shared 300ms debounce constant");
+  assert.ok(widgetSrc.includes("deps.navDebounceMs ?? X_PROFILE_NAV_DEBOUNCE_MS"), "debounce is overridable for tests");
+  assert.ok(widgetSrc.includes("let navTimer"), "nav debounce timer exists");
+  assert.ok(widgetSrc.includes("clearNavTimer"), "nav debounce is cancelled on nav, sign-out and teardown");
+  const placeStart = widgetSrc.indexOf("function place():");
+  const place = widgetSrc.slice(placeStart, widgetSrc.indexOf("  return {", placeStart));
+  assert.ok(place.indexOf("if (!signedIn)") < place.indexOf("xProfileHandleFromPath(location.pathname)"), "signed-out gate runs before any DOM work");
+  assert.ok(place.includes("navTimer = setTimeout(() => {"), "profile changes go through the debounce");
+  assert.ok(place.includes("if (!signedIn || handle !== current || data || failed || asking) return;"), "a cancelled hop never fetches");
+  // Signed-in gate and handle.
+  assert.ok(widgetSrc.includes("isSignedIn?: () => boolean"), "signed-in probe is an injectable dep");
+  assert.ok(widgetSrc.includes("deps.isSignedIn ?? (() => true)"), "defaults to signed-in for backwards compatibility");
+  assert.ok(widgetSrc.includes("setSignedIn(next: boolean)"), "sign-in flips re-mount the widget");
+  const setSignedInBody = widgetSrc.slice(widgetSrc.indexOf("setSignedIn(next: boolean)"), widgetSrc.indexOf("    teardown() {"));
+  assert.ok(setSignedInBody.includes("clearNavTimer()") && setSignedInBody.includes("clearIdTimer()"), "signing out cancels every pending timer");
+  assert.ok(setSignedInBody.includes("zoneAHost.remove()") && setSignedInBody.includes("zoneBHost.remove()"), "signing out unmounts both zones");
+  assert.equal(setSignedInBody.includes("sendRequest"), false, "signing out fires zero requests");
+});
+
+test("content script wires the signed-in hint and sign-in flips to the widget", () => {
+  assert.ok(contentSrc.includes("isSignedIn: () => sync.signedIn"), "widget follows the sync hint's sign-in flag");
+  assert.ok(contentSrc.includes("xProfileWidget?.setSignedIn(sync.signedIn)"), "hydration and SYNC_KEY changes propagate sign-in");
 });
 
 /** Minimal Document stand-in: enough surface for the ld+json scan plus a null findProfileNameBlock. */

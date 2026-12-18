@@ -6,7 +6,9 @@ import { approvalErrorResponse } from "@/lib/approval-errors";
 import { authEnv } from "@/lib/auth";
 import { apiError, badRequest, guarded, mockResponse } from "@/lib/http";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
+import { linkedIdentity } from "@/lib/identities";
 import { setProfilePrivacy, setWalletPublic } from "@/lib/profiles";
+import { invalidateXProfilePublicCacheSafe } from "@/lib/x-profile-cache";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
 import { verifyApproval } from "@/lib/approvals";
@@ -67,6 +69,9 @@ async function handlePut(request: Request) {
 
   const updated = await setProfilePrivacy(db(), { userId: user.id, isPrivate: wantPrivate });
   if (!updated) return apiError(404, "NOT_FOUND", "Claim your Fazer ID first");
+  // Privacy flips whether the X profile's linked addresses publish: refresh its cached answer.
+  const xIdent = await linkedIdentity(db(), user.id, "x").catch(() => null);
+  if (xIdent) invalidateXProfilePublicCacheSafe({ handle: xIdent.username, xUserId: xIdent.accountId });
   return Response.json({ isPrivate: updated.isPrivate });
 }
 
