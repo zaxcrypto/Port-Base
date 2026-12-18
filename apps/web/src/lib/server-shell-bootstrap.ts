@@ -21,10 +21,12 @@ export type ServerShellBootstrap = {
   appLockLocked: boolean;
   /** True only after the server verified this signed-in session may read the protected shell. */
   appLockVerifiedUnlocked: boolean;
+  /** Whether App Lock is armed for this account (enabled preference plus a set method). */
+  appLockRequired?: boolean;
   appLockMethods?: AppLockMethods;
 };
 
-const SIGNED_OUT_BOOTSTRAP: ServerShellBootstrap = { initialUser: null, appLockLocked: false, appLockVerifiedUnlocked: false };
+const SIGNED_OUT_BOOTSTRAP: ServerShellBootstrap = { initialUser: null, appLockLocked: false, appLockVerifiedUnlocked: false, appLockRequired: false };
 const MOCK_LOCK_METHODS: AppLockMethods = { passkey: false, pin: true, totp: false };
 
 function validAvatarUrl(value: string | null): string | null {
@@ -50,6 +52,7 @@ export const readServerShellBootstrap = cache(async (): Promise<ServerShellBoots
       initialUser: MOCK.me.user,
       appLockLocked: locked,
       appLockVerifiedUnlocked: !locked,
+      appLockRequired: locked,
       appLockMethods: legacy ? { pin: false, passkey: false, totp: false, legacyPassword: true } : MOCK_LOCK_METHODS,
     };
   }
@@ -87,6 +90,7 @@ export const readServerShellBootstrap = cache(async (): Promise<ServerShellBoots
     },
     appLockLocked: locked,
     appLockVerifiedUnlocked: !locked,
+    appLockRequired: lockArmed,
     appLockMethods: methods,
   };
 });
