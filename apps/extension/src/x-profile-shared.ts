@@ -10,6 +10,9 @@ export const X_PROFILE_CACHE_TTL_MS = 120_000;
 /** The content script -> worker message asking for one handle's public profile payload. */
 export const X_PROFILE_FETCH_MESSAGE = "fazer/x-profile/fetch" as const;
 
+/** Worker -> X-tab (or X-tab -> worker) message telling the widget/service a payment, claim, or refund just settled and cached payloads must be dropped. */
+export const X_PROFILE_INVALIDATE_MESSAGE = "fazer/x-profile/invalidate" as const;
+
 /** The network a widget reads: mainnet (Base) and testnet (Arc + EVM testnets) never mix. */
 export type XProfileNetworkMode = "mainnet" | "testnet";
 
@@ -18,6 +21,10 @@ export interface XProfilePendingSender {
   handle: string | null;
   avatar: string | null;
 }
+
+/** Zone B shows this many pending rows collapsed, and never more than the max even expanded. */
+export const X_PROFILE_DEFAULT_VISIBLE_PENDING = 5;
+export const X_PROFILE_MAX_PENDING = 10;
 
 export interface XProfilePendingItem {
   networkMode?: XProfileNetworkMode;
@@ -35,6 +42,14 @@ export interface XProfileFetchMessage {
   handle: string;
   xUserId?: string | null;
   networkMode?: XProfileNetworkMode;
+  /** Bypasses every cache layer for a post-settlement refresh. */
+  force?: boolean;
+}
+
+export interface XProfileInvalidateMessage {
+  type: typeof X_PROFILE_INVALIDATE_MESSAGE;
+  handle?: string | null;
+  networkMode?: XProfileNetworkMode | null;
 }
 
 export interface XProfilePayload {
@@ -44,6 +59,10 @@ export interface XProfilePayload {
   isPrivate: boolean;
   pendingCount: number;
   pendingItems: XProfilePendingItem[];
+  /** True when more pending payments exist beyond the listed page. */
+  hasMore: boolean;
+  /** Exact count under the cap, or "10+" once the cap is exceeded. */
+  pendingCountDisplay: string;
 }
 
 export interface XProfileFetchResult {
@@ -88,6 +107,16 @@ export function isXProfileFetchMessage(message: unknown): message is XProfileFet
   if (candidate.type !== X_PROFILE_FETCH_MESSAGE || typeof candidate.handle !== "string" || !X_HANDLE.test(candidate.handle)) return false;
   if (candidate.xUserId !== undefined && candidate.xUserId !== null && (typeof candidate.xUserId !== "string" || !X_USER_ID.test(candidate.xUserId))) return false;
   if (candidate.networkMode !== undefined && candidate.networkMode !== "mainnet" && candidate.networkMode !== "testnet") return false;
+  if ((candidate as { force?: unknown }).force !== undefined && typeof (candidate as { force?: unknown }).force !== "boolean") return false;
+  return true;
+}
+
+export function isXProfileInvalidateMessage(message: unknown): message is XProfileInvalidateMessage {
+  if (typeof message !== "object" || message === null) return false;
+  const candidate = message as { type?: unknown; handle?: unknown; networkMode?: unknown };
+  if (candidate.type !== X_PROFILE_INVALIDATE_MESSAGE) return false;
+  if (candidate.handle !== undefined && candidate.handle !== null && typeof candidate.handle !== "string") return false;
+  if (candidate.networkMode !== undefined && candidate.networkMode !== null && candidate.networkMode !== "mainnet" && candidate.networkMode !== "testnet") return false;
   return true;
 }
 
@@ -132,6 +161,16 @@ export function asXProfilePayload(value: unknown): XProfilePayload | null {
       sender: asXProfilePendingSender(item.sender),
     });
   }
+  // Older servers may return a longer list: clamp to the widget cap and flag the overflow.
+  const hasMore =
+    (typeof candidate.hasMore === "boolean" ? candidate.hasMore : false) || items.length > X_PROFILE_MAX_PENDING;
+  const cappedItems = items.slice(0, X_PROFILE_MAX_PENDING);
+  const display =
+    typeof candidate.pendingCountDisplay === "string" && candidate.pendingCountDisplay.trim()
+      ? candidate.pendingCountDisplay.trim()
+      : hasMore
+        ? `${X_PROFILE_MAX_PENDING}+`
+        : String(cappedItems.length);
   return {
     // A payload that predates networkMode still answers for the mode it was asked under;
     // defaulting to mainnet keeps old cached entries honest.
@@ -139,7 +178,9 @@ export function asXProfilePayload(value: unknown): XProfilePayload | null {
     connected: candidate.connected,
     addresses: { baseMainnet: addr(addresses.baseMainnet), arcTestnet: addr(addresses.arcTestnet) },
     isPrivate: candidate.isPrivate,
-    pendingCount: candidate.pendingCount,
-    pendingItems: items,
+    pendingCount: Math.min(candidate.pendingCount, X_PROFILE_MAX_PENDING),
+    pendingItems: cappedItems,
+    hasMore,
+    pendingCountDisplay: display,
   };
 }

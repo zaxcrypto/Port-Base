@@ -327,7 +327,7 @@ test("content script wiring: widget places on X only, fetches through the worker
   assert.ok(contentSrc.includes("createXProfileWidget"), "widget created");
   assert.ok(contentSrc.includes("xProfileWidget?.place()"), "placed in the shared mutation cycle");
   assert.ok(contentSrc.includes("xProfileWidget?.teardown()"), "torn down with everything else");
-  assert.ok(contentSrc.includes("sendRuntimeMessage(xProfileFetchMessage(handle, xUserId, networkMode))"), "fetches only via the worker");
+  assert.ok(contentSrc.includes("sendRuntimeMessage(xProfileFetchMessage(handle, xUserId, networkMode, force))"), "fetches only via the worker");
   assert.equal(/console\.(log|info|debug)/.test(contentSrc), false, "no console spam in content script");
 });
 
@@ -398,9 +398,9 @@ test("Zone B always renders on profiles for all three data states", () => {
   assert.equal(widgetSrc.includes("String(data.pendingCount)"), false, "the header never prints the count");
 });
 
-test("Zone B pending list: sender groups, chips, 'and more' and the claim link", () => {
+test("Zone B pending list: sender groups, chips, summary and the claim link", () => {
   assert.ok(widgetSrc.includes("groupPendingBySender"), "items are grouped by sender");
-  assert.ok(widgetSrc.includes("and more"), "multi-payment senders say 'and more'");
+  assert.ok(widgetSrc.includes("formatSenderGroupSummary(group.payments)"), "multi-payment senders get an accurate summary");
   assert.ok(widgetSrc.includes("slice(0, 2)"), "at most two token chips per sender row");
   assert.ok(widgetSrc.includes('className = "plus"'), "the + marker exists for >2 payments");
   assert.ok(widgetSrc.includes("Claim on Fazer"), "the claim deep link is rendered");
@@ -478,8 +478,8 @@ test("extractXUserIdFromDom also probes the follow button and /i/user/ link insi
 
 test("user ID flows end to end: DOM -> message -> worker -> URL", () => {
   assert.ok(widgetSrc.includes("extractXUserIdFromDom(document, current)"), "the content side extracts the ID");
-  assert.ok(widgetSrc.includes("sendRequest(next, xUserId, networkMode)"), "the widget passes the ID through");
-  assert.ok(contentSrc.includes("xProfileFetchMessage(handle, xUserId, networkMode)"), "the message carries it");
+  assert.ok(widgetSrc.includes("sendRequest(next, xUserId, modeAtStart, force)"), "the widget passes the ID through");
+  assert.ok(contentSrc.includes("xProfileFetchMessage(handle, xUserId, networkMode, force)"), "the message carries it");
   assert.ok(backgroundSrc.includes("xProfileEndpointUrl(WEB_ORIGIN, handle, xUserId, networkMode)"), "the worker puts it on the URL");
   assert.ok(backgroundSrc.includes("message.xUserId ?? null"), "the worker forwards the message field");
 });

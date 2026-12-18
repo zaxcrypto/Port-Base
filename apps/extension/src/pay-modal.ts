@@ -152,7 +152,7 @@ export function preconnectWebOrigin(origin: string = WEB_ORIGIN, doc: Document |
   doc.head.appendChild(link);
 }
 
-export function createPayModal(): { open(profile: Profile): void; close(): void; isOpen(): boolean; teardown(): void } {
+export function createPayModal(options?: { onClose?: () => void }): { open(profile: Profile): void; close(): void; isOpen(): boolean; teardown(): void } {
   preconnectWebOrigin();
   let host: HTMLDivElement | null = null;
   let card: HTMLDivElement | null = null;
@@ -248,6 +248,7 @@ export function createPayModal(): { open(profile: Profile): void; close(): void;
 
   function close(): void {
     if (!host || closing) return;
+    options?.onClose?.();
     clearBootTimers();
     window.removeEventListener("message", onMessage);
     window.removeEventListener("keydown", onKeyDown, true);

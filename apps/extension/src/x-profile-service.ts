@@ -21,9 +21,12 @@ interface CacheEntry {
 }
 
 export interface XProfileServiceDeps {
-  fetcher: (handle: string, xUserId: string | null, networkMode: XProfileNetworkMode) => Promise<{ status: number; body: unknown }>;
+  fetcher: (handle: string, xUserId: string | null, networkMode: XProfileNetworkMode, opts?: { force?: boolean }) => Promise<{ status: number; body: unknown }>;
   readSession: (key: string) => Promise<unknown>;
   writeSession: (key: string, value: unknown) => Promise<void>;
+  /** Optional session pruning for invalidate(): keys removed wholesale, no per-key value reads. */
+  removeSession?: (keys: string[]) => Promise<void>;
+  listSessionKeys?: () => Promise<string[]>;
   now: () => number;
 }
 
@@ -36,13 +39,22 @@ const cacheKey = (handle: string, xUserId: string | null, networkMode: XProfileN
 /** Short negative backoff after a failed fetch so a multi-tab burst never hammers the site during an outage or 429. */
 export const ERROR_COOLDOWN_MS = 15_000;
 
+export interface XProfileInvalidateOptions {
+  handle?: string | null;
+  networkMode?: XProfileNetworkMode | null;
+}
+
 export function createXProfileService(deps: XProfileServiceDeps): {
-  get(handle: string, xUserId?: string | null, networkMode?: XProfileNetworkMode): Promise<XProfileFetchResult>;
+  get(handle: string, xUserId?: string | null, networkMode?: XProfileNetworkMode, opts?: { force?: boolean }): Promise<XProfileFetchResult>;
+  /** Drops matching cache entries (all of them when no filter is given) so the next get() fetches fresh. */
+  invalidate(opts?: XProfileInvalidateOptions): Promise<void>;
 } {
   const memory = new Map<string, CacheEntry>();
   const inFlight = new Map<string, Promise<XProfileFetchResult>>();
   // Memory only: a failed answer is held back for ERROR_COOLDOWN_MS, never persisted to session.
   const lastErrorAt = new Map<string, { at: number; status: number }>();
+  // Bumped on invalidate(): a fetch started before the bump must never repopulate the dropped entry.
+  let cacheEpoch = 0;
 
   const fresh = (entry: CacheEntry | null): CacheEntry | null =>
     entry && deps.now() - entry.at < X_PROFILE_CACHE_TTL_MS ? entry : null;
@@ -58,18 +70,20 @@ export function createXProfileService(deps: XProfileServiceDeps): {
     return { at: candidate.at, result: { status: result.status, payload } };
   };
 
-  async function fetchAndCache(key: string, handle: string, xUserId: string | null, networkMode: XProfileNetworkMode): Promise<XProfileFetchResult> {
+  async function fetchAndCache(key: string, handle: string, xUserId: string | null, networkMode: XProfileNetworkMode, force = false): Promise<XProfileFetchResult> {
+    const epoch = cacheEpoch;
     let status = 0;
     let payload: XProfilePayload | null = null;
     try {
-      const response = await deps.fetcher(handle, xUserId, networkMode);
+      const response = await deps.fetcher(handle, xUserId, networkMode, { force });
       status = response.status;
       payload = asXProfilePayload(response.body);
     } catch {
       status = 0;
     }
     // Only clean 200 payloads are cached: rate limits and errors must retry on the next view, never stick.
-    if (status === 200 && payload) {
+    // An invalidate() that landed mid-flight wins: this pre-settlement answer is already stale.
+    if (status === 200 && payload && epoch === cacheEpoch) {
       const entry: CacheEntry = { at: deps.now(), result: { status, payload } };
       memory.set(key, entry);
       lastErrorAt.delete(key);
@@ -81,8 +95,16 @@ export function createXProfileService(deps: XProfileServiceDeps): {
   }
 
   return {
-    get(handle: string, xUserId: string | null = null, networkMode: XProfileNetworkMode = "mainnet"): Promise<XProfileFetchResult> {
+    get(
+      handle: string,
+      xUserId: string | null = null,
+      networkMode: XProfileNetworkMode = "mainnet",
+      opts?: { force?: boolean },
+    ): Promise<XProfileFetchResult> {
       const key = cacheKey(handle, xUserId, networkMode);
+      // A settlement just landed: skip every cache layer so the fresh answer replaces the stale
+      // pending list in memory and session storage, never stacking behind a cached miss.
+      if (opts?.force === true) return fetchAndCache(key, handle, xUserId, networkMode, true);
       const hit = fresh(memory.get(key) ?? null);
       if (hit) return Promise.resolve({ ok: true, status: hit.result.status, payload: hit.result.payload, cached: true });
 
@@ -112,6 +134,31 @@ export function createXProfileService(deps: XProfileServiceDeps): {
       };
       void task.then(clear, clear);
       return task;
+    },
+
+    async invalidate(opts?: XProfileInvalidateOptions): Promise<void> {
+      cacheEpoch += 1;
+      const wantHandle = opts?.handle ? opts.handle.toLowerCase() : null;
+      const wantMode = opts?.networkMode ?? null;
+      const matches = (key: string): boolean => {
+        // Keys are `${networkMode}:${handle}:${xUserId}` - match by mode prefix and/or handle segment.
+        if (wantMode !== null && !key.startsWith(`${wantMode}:`)) return false;
+        if (wantHandle !== null) {
+          const rest = key.slice(key.indexOf(":") + 1);
+          const handlePart = rest.slice(0, rest.lastIndexOf(":"));
+          if (handlePart !== wantHandle) return false;
+        }
+        return true;
+      };
+      for (const map of [memory, lastErrorAt] as Map<string, unknown>[]) {
+        for (const key of [...map.keys()]) if (matches(key)) map.delete(key);
+      }
+      for (const key of [...inFlight.keys()]) if (matches(key)) inFlight.delete(key);
+      if (deps.listSessionKeys && deps.removeSession) {
+        const keys = await deps.listSessionKeys().catch(() => [] as string[]);
+        const doomed = keys.filter((key) => key.startsWith("xprofile:") && matches(key.slice("xprofile:".length)));
+        if (doomed.length > 0) await deps.removeSession(doomed).catch(() => {});
+      }
     },
   };
 }

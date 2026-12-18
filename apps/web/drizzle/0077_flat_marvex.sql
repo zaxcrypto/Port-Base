@@ -1,0 +1,1 @@
+CREATE INDEX "payments_mode_escrow_account_created_id_idx" ON "payments" USING btree ("network_mode","recipient_platform","recipient_x_user_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "payments"."route" = 'escrow' and "payments"."status" in ('pending', 'held');

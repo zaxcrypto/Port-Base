@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/dynamic-island-toast";
 import { AnimatedSuccessBadge } from "@/components/animated-success-badge";
 import { FazerReceiptCard } from "@/components/fazer-receipt";
@@ -2505,7 +2505,16 @@ export const CLAIM_PLATFORMS: {
 type ClaimCheckState =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "found"; data: ClaimCheckResponse }
+  | {
+      status: "found";
+      data: ClaimCheckResponse;
+      /** Pages appended after the first one, newest first. */
+      extra: ClaimCheckResponse["payments"];
+      hasMore: boolean;
+      nextCursor: string | null;
+      loadingMore: boolean;
+      loadMore: () => void;
+    }
   | { status: "missing" }
   | { status: "error" };
 
@@ -2514,7 +2523,62 @@ function useClaimCheck(platform: Platform, handle: string): ClaimCheckState {
   const clean = cleanUsername(platform, handle);
   const valid = Boolean(clean) && HANDLE_PATTERNS[platform].test(clean);
   const key = `${networkMode}:${platform}:${clean}`;
-  const [result, setResult] = useState<{ key: string; state: ClaimCheckState } | null>(null);
+  const [result, setResult] = useState<{
+    key: string;
+    state: { status: "found"; data: ClaimCheckResponse } | { status: "missing" } | { status: "error" };
+  } | null>(null);
+  const [more, setMore] = useState<{
+    key: string;
+    cursor: string;
+    payments: ClaimCheckResponse["payments"];
+    hasMore: boolean;
+    nextCursor: string | null;
+    loading: boolean;
+  } | null>(null);
+
+  const loadMore = useCallback(() => {
+    const found = result?.state.status === "found" ? result.state.data : null;
+    const cursor = more && more.key === key ? more.nextCursor : (found?.nextCursor ?? null);
+    if (!found || !cursor || more?.loading) return;
+    setMore({
+      key,
+      cursor,
+      payments: more && more.key === key ? more.payments : [],
+      hasMore: more && more.key === key ? more.hasMore : found.hasMore === true,
+      nextCursor: cursor,
+      loading: true,
+    });
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/claim/check?platform=${encodeURIComponent(platform)}&handle=${encodeURIComponent(clean)}&cursor=${encodeURIComponent(cursor)}`,
+          { headers: networkModeHeaders(undefined, networkMode) },
+        );
+        const body: unknown = await res.json().catch(() => null);
+        if (res.ok) {
+          const parsed = claimCheckResponse.safeParse(body);
+          if (parsed.success) {
+            setMore((prev) => {
+              if (!prev || prev.key !== key || prev.cursor !== cursor) return prev;
+              const seen = new Set(prev.payments.map((p) => p.id));
+              const appended = parsed.data.payments.filter((p) => !seen.has(p.id));
+              return {
+                ...prev,
+                payments: [...prev.payments, ...appended],
+                hasMore: parsed.data.hasMore === true,
+                nextCursor: parsed.data.nextCursor ?? null,
+                loading: false,
+              };
+            });
+            return;
+          }
+        }
+        setMore((prev) => (prev && prev.key === key ? { ...prev, loading: false } : prev));
+      } catch {
+        setMore((prev) => (prev && prev.key === key ? { ...prev, loading: false } : prev));
+      }
+    })();
+  }, [result, more, key, platform, clean, networkMode]);
 
   useEffect(() => {
     if (!valid) return;
@@ -2552,7 +2616,21 @@ function useClaimCheck(platform: Platform, handle: string): ClaimCheckState {
 
   if (!clean) return { status: "idle" };
   if (!valid) return { status: "missing" };
-  return result?.key === key ? result.state : { status: "loading" };
+  const state = result?.key === key ? result.state : null;
+  if (state?.status === "found") {
+    const current = more && more.key === key ? more : null;
+    const appended = current?.payments ?? [];
+    return {
+      status: "found",
+      data: { ...state.data, payments: [...state.data.payments, ...appended] },
+      extra: appended,
+      hasMore: current ? current.hasMore : state.data.hasMore === true,
+      nextCursor: current ? current.nextCursor : (state.data.nextCursor ?? null),
+      loadingMore: current?.loading ?? false,
+      loadMore,
+    };
+  }
+  return state ?? { status: "loading" };
 }
 
 type ClaimStep = "platform-list" | "enter-id" | "claim-steps";
@@ -3225,6 +3303,23 @@ export function AccountClaims({
                         );
                       })}
                     </div>
+
+                    {/* Keyset pagination: one explicit tap per 30-payment page, never infinite scroll. */}
+                    {!isAuthenticated &&
+                      checkState.status === "found" &&
+                      checkState.hasMore &&
+                      checkState.nextCursor && (
+                        <div className="flex justify-center pt-1">
+                          <button
+                            type="button"
+                            disabled={checkState.loadingMore}
+                            onClick={checkState.loadMore}
+                            className="h-9 min-w-[132px] px-6 rounded-full border border-border/80 bg-white dark:bg-card text-foreground text-[13px] font-semibold tracking-tight shadow-2xs hover:bg-muted/40 active:scale-95 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center select-none"
+                          >
+                            {checkState.loadingMore ? "Loading..." : "Load 30 more"}
+                          </button>
+                        </div>
+                      )}
                   </div>
                 ) : (
                   <p className="py-2 text-center text-[13px] text-muted-foreground">

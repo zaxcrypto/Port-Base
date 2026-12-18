@@ -1,5 +1,5 @@
 import { verifyPassword } from "better-auth/crypto";
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { formatUnits, isAddress, type Address, type Hex, type LocalAccount } from "viem";
 import type { Database } from "@/db/client";
@@ -247,8 +247,17 @@ export async function listClaimableEnriched(
         ...(includePrivate ? [] : [eq(payments.isPrivate, false)]),
       ),
     )
-    .orderBy(desc(payments.createdAt));
+    .orderBy(desc(payments.createdAt), desc(payments.id));
 
+  return enrichClaimRows(rows, account, includePrivate, now);
+}
+
+function enrichClaimRows(
+  rows: JoinedClaimRow[],
+  account: ClaimantAccount,
+  includePrivate: boolean,
+  now: Date,
+): ClaimableResponse["payments"] {
   return rows.filter((r) => googleEmailMatches(account, r.payment.recipientHandle)).map((r) => {
     const p = r.payment;
     const { refundHours, sender } = senderMetadata(r, now);
@@ -624,4 +633,99 @@ export async function requestClaim(
       },
     };
   });
+}
+
+/** Page size for the handle-search claim list; one probe row past it proves another page exists. */
+export const CLAIM_CHECK_PAGE_SIZE = 30;
+
+/** Keyset cursor for the claim-check list: (created_at, id) descending. */
+export interface ClaimCursor {
+  createdAt: Date;
+  id: string;
+}
+
+export function encodeClaimCursor(cursor: { createdAt: Date | string; id: string }): string {
+  const iso = cursor.createdAt instanceof Date ? cursor.createdAt.toISOString() : cursor.createdAt;
+  return Buffer.from(JSON.stringify({ c: iso, i: cursor.id }), "utf8").toString("base64url");
+}
+
+export function decodeClaimCursor(raw: string): ClaimCursor | null {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 512 || !/^[A-Za-z0-9_-]+$/.test(raw)) return null;
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    if (!parsed || typeof parsed !== "object") return null;
+    const c = (parsed as { c?: unknown }).c;
+    const i = (parsed as { i?: unknown }).i;
+    if (typeof c !== "string" || typeof i !== "string" || i.length === 0) return null;
+    const createdAt = new Date(c);
+    if (Number.isNaN(createdAt.getTime())) return null;
+    return { createdAt, id: i };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One page of held payments waiting for this account, keyset-paginated newest first on
+ * (created_at, id): keyset-only paging, a single extra probe row decides `hasMore`.
+ */
+export async function listClaimableEnrichedPage(
+  db: Database,
+  account: ClaimantAccount,
+  opts?: {
+    includePrivate?: boolean;
+    now?: Date;
+    networkMode?: NetworkMode;
+    limit?: number;
+    cursor?: ClaimCursor | null;
+  },
+): Promise<{ payments: ClaimableResponse["payments"]; hasMore: boolean; nextCursor: string | null }> {
+  const now = opts?.now ?? new Date();
+  const includePrivate = opts?.includePrivate ?? true;
+  const mode = opts?.networkMode ? parseNetworkMode(opts.networkMode) : null;
+  const rawLimit = opts?.limit ?? CLAIM_CHECK_PAGE_SIZE;
+  const limit = Number.isInteger(rawLimit) ? Math.min(Math.max(rawLimit, 1), CLAIM_CHECK_PAGE_SIZE) : CLAIM_CHECK_PAGE_SIZE;
+  const cursor = opts?.cursor ?? null;
+
+  const rows = await db
+    .select(paymentsWithSenderColumns)
+    .from(payments)
+    .leftJoin(profiles, eq(profiles.userId, payments.senderUserId))
+    .leftJoin(wallets, and(eq(wallets.userId, payments.senderUserId), ...(mode ? [eq(wallets.networkMode, mode)] : [])))
+    .leftJoin(
+      senderIdent,
+      and(
+        eq(senderIdent.userId, payments.senderUserId),
+        eq(senderIdent.platform, payments.recipientPlatform),
+        isNull(senderIdent.unlinkedAt),
+      ),
+    )
+    .where(
+      and(
+        ...(mode ? [eq(payments.networkMode, mode)] : []),
+        eq(payments.route, "escrow"),
+        eq(payments.status, "held"),
+        eq(payments.recipientPlatform, account.platform),
+        recipientAccountMatch(account),
+        gt(payments.expiresAt, new Date(now.getTime() + CLAIM_SAFETY_MARGIN_MS)),
+        ...(includePrivate ? [] : [eq(payments.isPrivate, false)]),
+        ...(cursor
+          ? [
+              or(
+                lt(payments.createdAt, cursor.createdAt),
+                and(eq(payments.createdAt, cursor.createdAt), lt(payments.id, cursor.id)),
+              )!,
+            ]
+          : []),
+      ),
+    )
+    .orderBy(desc(payments.createdAt), desc(payments.id))
+    .limit(limit + 1);
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const enriched = enrichClaimRows(pageRows, account, includePrivate, now);
+  const last = pageRows[pageRows.length - 1];
+  const nextCursor = hasMore && last ? encodeClaimCursor({ createdAt: last.payment.createdAt, id: last.payment.id }) : null;
+  return { payments: enriched, hasMore, nextCursor };
 }

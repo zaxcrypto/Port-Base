@@ -147,11 +147,11 @@ export interface PaySite {
 export function payButtonFor(
   site: PaySite,
   onStale: () => void,
-  options?: { onBeforeOpen?: () => void },
+  options?: { onBeforeOpen?: () => void; onAfterClose?: () => void },
 ): { place(): void; teardown(): void } {
   const { host, button } = createPayButton();
   applyBrandVars(host, FAZER_LOGO_PALETTE, "light");
-  const modal = createPayModal();
+  const modal = createPayModal({ onClose: options?.onAfterClose });
   let username: string | null = null;
 
   const syncBrand = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {

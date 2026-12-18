@@ -1,7 +1,7 @@
 import { ORB_TOKEN_ICON_DATA_URIS } from "./orb-token-icons.gen.ts";
 import { FAZER_ORB_AVATAR_PRESETS, resolveOrbAvatarPreset, type OrbAvatarPresetKey } from "./orb-notifications.ts";
 import { pageSurfaceColor, parseCssColor } from "./x-site.ts";
-import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResult, type XProfileNetworkMode, type XProfilePayload, type XProfilePendingItem, type XProfilePendingSender } from "./x-profile-shared.ts";
+import { xProfileHandleFromPath, X_PROFILE_DEFAULT_VISIBLE_PENDING, X_PROFILE_FETCH_MESSAGE, X_PROFILE_MAX_PENDING, type XProfileFetchResult, type XProfileNetworkMode, type XProfilePayload, type XProfilePendingItem, type XProfilePendingSender } from "./x-profile-shared.ts";
 
 /**
  * The Fazer X profile integration: two small surfaces injected into x.com profiles, each inside its
@@ -20,7 +20,7 @@ import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResu
 
 export interface XProfileWidgetDeps {
   /** Asks the worker for one handle's payload; null when the extension context is gone. */
-  sendRequest: (handle: string, xUserId: string | null, networkMode: XProfileNetworkMode) => Promise<XProfileFetchResult | null>;
+  sendRequest: (handle: string, xUserId: string | null, networkMode: XProfileNetworkMode, force?: boolean) => Promise<XProfileFetchResult | null>;
   /** Site origin the "Claim on Fazer" link points at; injected at build time. */
   webOrigin?: string;
   /** The extension's active network mode; read on every fetch so the widget follows the sync hint. */
@@ -106,6 +106,42 @@ export function groupPendingBySender(items: XProfilePendingItem[]): XProfileSend
     group.payments.push(item);
   }
   return [...groups.values()];
+}
+
+/**
+ * Compact sender-group summary: one payment reads "250 USDC", a same-token stack sums exactly to
+ * "300 USDC - 3 pending", mixed tokens read "250 USDC + 2 more".
+ */
+export function formatSenderGroupSummary(payments: XProfilePendingItem[]): string {
+  const first = payments[0];
+  if (!first) return "";
+  if (payments.length === 1) return `${first.amount} ${first.symbol}`;
+  const sameSymbol = payments.every((p) => p.symbol === first.symbol);
+  if (sameSymbol) {
+    // Decimal-safe sum: scale every amount to the longest fraction and add as integers.
+    const parts = payments.map((p) => p.amount.split("."));
+    const scale = Math.max(...parts.map(([, frac]) => frac?.length ?? 0));
+    let sum = 0n;
+    let allFinite = true;
+    for (const [int, frac] of parts) {
+      const padded = (frac ?? "").padEnd(scale, "0");
+      const digits = `${int ?? ""}${padded}`;
+      if (!/^-?[0-9]+$/.test(digits) || int === undefined || int === "") {
+        allFinite = false;
+        break;
+      }
+      sum += BigInt(digits);
+    }
+    if (allFinite) {
+      const negative = sum < 0n;
+      const digits = (negative ? -sum : sum).toString().padStart(scale + 1, "0");
+      const intPart = digits.slice(0, digits.length - scale) || "0";
+      const fracPart = scale > 0 ? digits.slice(digits.length - scale).replace(/0+$/, "") : "";
+      const sumStr = `${negative ? "-" : ""}${intPart}${fracPart ? `.${fracPart}` : ""}`;
+      return `${sumStr} ${first.symbol} · ${payments.length} pending`;
+    }
+  }
+  return `${first.amount} ${first.symbol} + ${payments.length - 1} more`;
 }
 
 /** "just now" / "30m ago" / "2h ago" / "3d ago"; null when the timestamp is missing or unparseable. */
@@ -525,12 +561,6 @@ function zoneAStyle(theme: WidgetTheme): string {
 .acc-chips { display: flex; align-items: center; margin-left: 5px; flex: 0 0 auto; }
 .acc-chips img { width: 15px; height: 15px; border-radius: 4px; display: block; border: 1.5px solid ${theme.card}; }
 .acc-chips img + img { margin-left: -5px; }
-.mode-pill {
-  display: inline-flex; align-items: center; flex: 0 0 auto; padding: 1px 7px; margin-left: 4px;
-  border-radius: 9999px; font-size: 11px; font-weight: 600; line-height: 15px; letter-spacing: 0.02em;
-  color: ${theme.muted}; background: ${theme.dark ? "rgba(255,255,255,0.06)" : "rgba(15,20,25,0.05)"};
-  border: 1px solid ${theme.border};
-}
 .acc-body { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 8px 0 8px 36px; }
 .acc-body[hidden] { display: none; }
 .rail { position: absolute; left: 9px; top: -2px; bottom: 16px; border-left: 2px dotted ${theme.dark ? "rgba(255,255,255,0.18)" : "rgba(15,20,25,0.18)"}; }
@@ -568,11 +598,11 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
   display: flex; flex-direction: column; border-radius: 16px; border: ${cardBorder};
   background: ${cardBg}; overflow: hidden; ${SHARED_FONT}
 }
-.head { position: relative; display: flex; align-items: center; gap: 5px; padding: 12px 16px 10px; }
-.brand-plain { font-size: 13px; font-weight: 400; color: ${theme.muted}; line-height: 18px; letter-spacing: 0.01em; }
-.brand-mark { display: grid; place-items: center; width: 21px; height: 21px; flex: 0 0 auto; }
-.brand-mark img { width: 21px; height: 21px; display: block; }
-.brand-name { font-size: 13px; font-weight: 700; color: ${headColor}; line-height: 18px; letter-spacing: 0.01em; }
+.head { position: relative; display: flex; align-items: center; gap: 6px; padding: 12px 16px 10px; }
+.brand-plain { font-size: 12.5px; font-weight: 400; color: ${theme.muted}; line-height: 18px; letter-spacing: 0.01em; }
+.brand-mark { display: grid; place-items: center; width: 25px; height: 25px; flex: 0 0 auto; }
+.brand-mark img { width: 25px; height: 25px; display: block; }
+.brand-name { font-size: 15.5px; font-weight: 700; color: ${headColor}; line-height: 20px; letter-spacing: -0.01em; }
 .list { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: ${theme.dark ? "rgba(255,255,255,0.2)" : "rgba(15,20,25,0.2)"} transparent; padding: 2px 0 6px; }
 .sender { cursor: pointer; user-select: none; transition: background-color 150ms; }
 .sender:hover { background: ${theme.dark ? "rgba(255,255,255,0.03)" : "rgba(15,20,25,0.025)"}; }
@@ -603,11 +633,23 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .amt { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: ${theme.ink}; }
 .sym { font-size: 11.5px; font-weight: 600; color: ${theme.muted}; }
 .pay-line2 { font-size: 12.5px; line-height: 16px; margin-top: 1.5px; color: ${theme.muted}; }
+@keyframes fazer-testnet-type {
+  0% { max-width: 0; opacity: 0; border-right-color: transparent; }
+  0.5% { max-width: 0; opacity: 1; border-right-color: currentColor; }
+  7% { max-width: 7.4ch; opacity: 1; border-right-color: currentColor; }
+  31% { max-width: 7.4ch; opacity: 1; border-right-color: currentColor; }
+  38% { max-width: 0; opacity: 1; border-right-color: currentColor; }
+  38.5%, 100% { max-width: 0; opacity: 0; border-right-color: transparent; }
+}
 .mode-pill {
-  display: inline-flex; align-items: center; flex: 0 0 auto; padding: 2px 8px; margin-left: 2px;
-  border-radius: 9999px; font-size: 11px; font-weight: 600; line-height: 14px; letter-spacing: 0.02em;
-  color: ${theme.muted}; background: ${theme.dark ? "rgba(255,255,255,0.06)" : "rgba(15,20,25,0.05)"};
-  border: 1px solid ${theme.border};
+  display: inline-block; overflow: hidden; white-space: nowrap; vertical-align: middle; flex: 0 0 auto;
+  margin-left: 3px; padding-right: 1px; font-size: 10.5px; font-weight: 500; line-height: 14px;
+  letter-spacing: 0.02em; color: ${theme.muted}; background: transparent; border: none;
+  border-right: 1px solid transparent;
+  animation: fazer-testnet-type 8.2s steps(7, end) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode-pill { animation: none; max-width: none; opacity: 0.85; border-right: none; }
 }
 .token-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
 .chain-badge {
@@ -622,6 +664,16 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
   background: ${theme.dark ? "rgba(255,255,255,0.05)" : "rgba(15,20,25,0.04)"};
   border: 1px solid ${theme.border};
 }
+.expand-toggle {
+  all: unset; box-sizing: border-box; cursor: pointer; user-select: none;
+  display: flex; align-items: center; justify-content: center; gap: 5px; align-self: center;
+  margin: 4px 0 2px; padding: 6px 14px; border-radius: 9999px;
+  font-size: 12.5px; font-weight: 600; line-height: 16px; color: ${theme.muted};
+  border: 1px solid ${theme.border};
+  transition: background-color 150ms, color 150ms;
+}
+.expand-toggle:hover { background: ${theme.dark ? "rgba(255,255,255,0.04)" : "rgba(15,20,25,0.035)"}; color: ${theme.ink}; }
+.expand-toggle svg { width: 14px; height: 14px; display: block; }
 .claim-link {
   display: flex; align-items: center; gap: 6px; padding: 10px 16px 12px; margin-top: 2px;
   font-size: 14px; font-weight: 400; color: ${theme.accent}; text-decoration: none; transition: background-color 150ms;
@@ -652,6 +704,8 @@ export interface XProfileWidgetHandle {
   teardown(): void;
   /** Switches the widget to a different network mode: clears the current payload and re-fetches under the new mode. */
   setNetworkMode(mode: XProfileNetworkMode): void;
+  /** A payment/claim/refund just settled: drops this profile's data and re-fetches past every cache. */
+  invalidate(opts?: { handle?: string | null; force?: boolean }): void;
 }
 
 export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHandle {
@@ -677,11 +731,18 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
   // The active network never comes from the payload: it is the extension's own mode, so a stale
   // cached answer can never paint the wrong network's badge onto a current render.
   let networkMode: XProfileNetworkMode = deps.getNetworkMode?.() ?? "mainnet";
+  // Monotonic fetch ticket: navigation, mode switches, and newer fetches all bump it so an
+  // in-flight answer that arrives late can never overwrite what replaced it.
+  let fetchSeq = 0;
+  // One-shot bypass flag armed by invalidate(): the very next fetch must skip the worker's caches.
+  let pendingForceFetch = false;
   let fetchedWithId = false;
   let refetchedWithId = false;
   let idTimer: ReturnType<typeof setTimeout> | null = null;
   // Zone B expansion state is pure DOM state per profile view; resets on every navigation.
   const expandedSenders = new Set<string>();
+  // Zone B lists 5 senders by default and expands to the 10-item cap in place.
+  let showAllPending = false;
   let avatarSeq = 0;
 
   function clearIdTimer(): void {
@@ -691,24 +752,35 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
     }
   }
 
-  async function ensureData(next: string): Promise<void> {
-    if (asking || data || failed) return;
-    asking = true;
+  async function ensureData(next: string, opts?: { refresh?: boolean }): Promise<void> {
+    // refresh=true runs beside the visible payload (stale-while-revalidate): nothing on screen
+    // may blank while the fresh answer is in flight, and a failed refresh keeps the old one.
+    if (!opts?.refresh && (asking || data || failed)) return;
+    const seq = ++fetchSeq;
+    const modeAtStart = networkMode;
     const withId = xUserId !== null;
+    asking = true;
+    const force = pendingForceFetch;
+    pendingForceFetch = false;
     try {
-      const result = await deps.sendRequest(next, xUserId, networkMode);
-      // A navigation while the answer was in flight must never paint the previous profile's data.
-      if (handle !== next) return;
+      const result = await deps.sendRequest(next, xUserId, modeAtStart, force);
+      // A navigation, a mode switch, or a newer fetch while this one was in flight must never
+      // paint its stale payload over the current render.
+      if (handle !== next || networkMode !== modeAtStart || seq !== fetchSeq) return;
       if (result?.ok && result.payload) {
         data = result.payload;
+        failed = false;
         fetchedWithId = withId;
-      } else failed = true;
+      } else if (!data) {
+        // A transient miss during a background refresh never wipes a valid payload off screen.
+        failed = true;
+      }
     } catch {
-      if (handle === next) failed = true;
+      if (handle === next && !data) failed = true;
     } finally {
-      asking = false;
+      if (seq === fetchSeq) asking = false;
     }
-    if (handle === next) place();
+    if (handle === next && networkMode === modeAtStart && seq === fetchSeq) place();
   }
 
   async function copyText(text: string, button: HTMLButtonElement): Promise<void> {
@@ -811,7 +883,6 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       chip.alt = "";
       chips.append(chip);
     }
-    if (networkMode === "testnet") headButton.append(modePill("Testnet"));
     const chev = document.createElement("span");
     chev.className = "chev";
     chev.append(chevronIcon(14, zoneAExpanded));
@@ -1015,7 +1086,9 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
   function renderPendingList(): HTMLElement {
     const list = document.createElement("div");
     list.className = "list";
-    for (const group of groupPendingBySender(data?.pendingItems ?? [])) {
+    const allItems = data?.pendingItems ?? [];
+    const visibleItems = allItems.slice(0, showAllPending ? X_PROFILE_MAX_PENDING : X_PROFILE_DEFAULT_VISIBLE_PENDING);
+    for (const group of groupPendingBySender(visibleItems)) {
       const block = document.createElement("div");
       block.className = "sender";
       const open = expandedSenders.has(group.key);
@@ -1042,8 +1115,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       }
       const meta = document.createElement("span");
       meta.className = "sender-meta";
-      const first = group.payments[0]!;
-      meta.textContent = group.payments.length > 1 ? `${first.amount} ${first.symbol} and more` : `${first.amount} ${first.symbol}`;
+      meta.textContent = formatSenderGroupSummary(group.payments);
       text.append(line1, meta);
       const right = document.createElement("span");
       right.className = "chips";
@@ -1080,6 +1152,25 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       });
       list.append(block);
     }
+    if (allItems.length > X_PROFILE_DEFAULT_VISIBLE_PENDING) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "expand-toggle";
+      toggle.setAttribute("aria-expanded", showAllPending ? "true" : "false");
+      const label = document.createElement("span");
+      label.textContent = showAllPending
+        ? "Show less"
+        : `Show ${allItems.length - X_PROFILE_DEFAULT_VISIBLE_PENDING} more`;
+      toggle.append(label, chevronIcon(14, showAllPending));
+      toggle.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        showAllPending = !showAllPending;
+        renderSig = "";
+        render();
+      });
+      list.append(toggle);
+    }
     return list;
   }
 
@@ -1087,11 +1178,20 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
   function claimFooter(): HTMLElement {
     const link = document.createElement("a");
     link.className = "claim-link";
-    link.href = new URL("/claim", webOrigin).toString();
+    if (data?.hasMore && handle) {
+      const url = new URL("/claim", webOrigin);
+      url.searchParams.set("platform", "x");
+      url.searchParams.set("handle", handle);
+      link.href = url.toString();
+    } else {
+      link.href = new URL("/claim", webOrigin).toString();
+    }
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     const text = document.createElement("span");
-    text.textContent = "Claim on Fazer";
+    text.textContent = data?.hasMore
+      ? `${data.pendingCountDisplay} pending · View all on Fazer`
+      : "Claim on Fazer";
     link.append(text, externalLinkIcon(14));
     return link;
   }
@@ -1120,7 +1220,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       firstItem && [firstItem.amount, firstItem.symbol, firstItem.sender.name, firstItem.sender.handle].join(":"),
       lastItem && [lastItem.amount, lastItem.symbol, lastItem.sender.name, lastItem.sender.handle].join(":"),
     ].join("/");
-    const sig = [theme.signature, look.signature, networkMode, data.connected, data.isPrivate, data.pendingCount, pendingDigest, data.addresses.baseMainnet, data.addresses.arcTestnet].join("|");
+    const sig = [theme.signature, look.signature, networkMode, data.connected, data.isPrivate, data.pendingCount, data.hasMore, data.pendingCountDisplay, showAllPending, pendingDigest, data.addresses.baseMainnet, data.addresses.arcTestnet].join("|");
     if (sig === renderSig) return;
     renderSig = sig;
     renderZoneA(theme);
@@ -1171,12 +1271,14 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
     const current = xProfileHandleFromPath(location.pathname);
     if (!current) {
       if (handle !== null) {
+        fetchSeq += 1;
         handle = null;
         data = null;
         failed = false;
         renderSig = "";
         zoneBPrecise = false;
         expandedSenders.clear();
+        showAllPending = false;
         xUserId = null;
         clearIdTimer();
       }
@@ -1185,6 +1287,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       return;
     }
     if (current !== handle) {
+      fetchSeq += 1;
       handle = current;
       data = null;
       failed = false;
@@ -1192,6 +1295,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       zoneBPrecise = false;
       zoneAExpanded = false;
       expandedSenders.clear();
+      showAllPending = false;
       zoneAHost.remove();
       zoneBHost.remove();
       clearIdTimer();
@@ -1232,20 +1336,31 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       if (found !== null) {
         refetchedWithId = true;
         xUserId = found;
-        data = null;
         failed = false;
-        renderSig = "";
-        void ensureData(current);
+        // Stale-while-revalidate: the no-ID payload stays on screen until the ID-scoped one lands.
+        void ensureData(current, { refresh: true });
       }
     }
   }
 
   return {
     place,
+    invalidate(opts?: { handle?: string | null; force?: boolean }) {
+      // A scoped invalidation for a different profile must never clear this one's render.
+      if (opts?.handle && handle !== null && opts.handle.toLowerCase() !== handle) return;
+      if (opts?.handle && handle === null) return;
+      // Stale-while-revalidate in place: Zone A and Zone B keep showing the last payload while
+      // the forced fetch lands, so a settled payment never flickers the card off and back on.
+      failed = false;
+      pendingForceFetch = opts?.force !== false;
+      if (handle !== null) void ensureData(handle, { refresh: true });
+      else place();
+    },
     setNetworkMode(mode: XProfileNetworkMode) {
       const next = mode === "testnet" ? "testnet" : "mainnet";
       if (next === networkMode) return;
       networkMode = next;
+      fetchSeq += 1;
       // Drop everything tied to the old mode: the next place() re-fetches through the
       // mode-scoped worker cache, so a testnet answer can never paint under mainnet.
       data = null;
@@ -1255,6 +1370,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHa
       zoneBPrecise = false;
       zoneAExpanded = false;
       expandedSenders.clear();
+      showAllPending = false;
       zoneAHost.remove();
       zoneBHost.remove();
       place();
@@ -1274,7 +1390,8 @@ export function xProfileFetchMessage(
   handle: string,
   xUserId?: string | null,
   networkMode: XProfileNetworkMode = "mainnet",
-): { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string; xUserId?: string; networkMode: XProfileNetworkMode } {
-  const base = { type: X_PROFILE_FETCH_MESSAGE, handle, networkMode };
+  force = false,
+): { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string; xUserId?: string; networkMode: XProfileNetworkMode; force?: boolean } {
+  const base = { type: X_PROFILE_FETCH_MESSAGE, handle, networkMode, ...(force ? { force: true } : {}) };
   return xUserId ? { ...base, xUserId } : base;
 }
