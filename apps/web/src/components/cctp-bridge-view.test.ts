@@ -182,3 +182,30 @@ describe("CCTP Bridge failure copy", () => {
     expect(errorSpan).toContain("break-words whitespace-pre-wrap");
   });
 });
+
+describe("CCTP Bridge stale balance fix", () => {
+  const src = readFileSync(
+    resolve(__dirname, "cctp-bridge-view.tsx"),
+    "utf8",
+  );
+
+  it("spreads live multi-chain balances after cached quote balances so live data wins", () => {
+    const liveAt = src.indexOf("const liveBalances");
+    const merge = src.slice(liveAt, src.indexOf("};", liveAt));
+    const quoteAt = merge.indexOf("...quoteBalances");
+    const sseAt = merge.indexOf("...sseMultiChainBalances");
+    expect(quoteAt).toBeGreaterThan(-1);
+    expect(sseAt).toBeGreaterThan(quoteAt);
+  });
+
+  it("clears quoteBalances and fires a deduplicated one-shot silent refresh on completion", () => {
+    expect(src).toContain("const lastCompletedBalanceRefreshKeyRef = useRef<string | null>(null);");
+    expect(src).toContain("if (!txState) lastCompletedBalanceRefreshKeyRef.current = null;");
+    expect(src).toContain("if (lastCompletedBalanceRefreshKeyRef.current === completionKey) return;");
+    expect(src).toContain("lastCompletedBalanceRefreshKeyRef.current = completionKey;");
+    expect(src).toContain("void refreshBalances({ silent: true })");
+    expect(src).toContain("if (quoteBalancesMode !== networkMode) {");
+    expect(src).toContain("queueMicrotask(() => setQuoteBalances({}))");
+    expect(src).not.toContain("setInterval(");
+  });
+});
