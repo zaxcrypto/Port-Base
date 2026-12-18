@@ -69,4 +69,54 @@ describe("Zero-waste network, polling, and pre-unlock invariants", () => {
     expect(calls).toContain("void syncActiveCall(true);");
     expect(calls).toContain('window.addEventListener("fazer:call-push", onPushWake);');
   });
+
+  it("idle-wakes on a 60s cooldown and never from hidden tabs", () => {
+    const calls = readWeb("src/features/chat/calls/call-context.tsx");
+    expect(calls).toContain("const IDLE_WAKE_COOLDOWN_MS = 60_000;");
+    expect(calls).toContain('document.visibilityState !== "visible") return;');
+    expect(calls).toContain("void syncActiveCall(true);");
+  });
+
+  it("chat focus wakes skip the inbox refetch while the SSE is connected or within 60s", () => {
+    const chat = readWeb("src/features/chat/chat-context.tsx");
+    expect(chat).toContain("const CHAT_FOCUS_REFRESH_COOLDOWN_MS = 60_000;");
+    expect(chat).toContain("chatStreamConnectedRef.current = true;");
+    expect(chat).toContain("chatStreamConnectedRef.current = false;");
+    expect(chat).toContain("if (chatStreamConnectedRef.current) return;");
+    expect(chat).toContain("lastConversationsRefreshAtRef.current < CHAT_FOCUS_REFRESH_COOLDOWN_MS");
+    expect(chat).toContain('e2eeStatusRef.current !== "ready"');
+    expect(chat).toContain('window.addEventListener("fazer:session-signed-in", onSignedIn)');
+  });
+
+  it("settings reads reuse a 60s client TTL and drop visibility reloads inside 60s", () => {
+    const hook = readWeb("src/lib/use-spend-settings.ts");
+    expect(hook).toContain("export const SPEND_SETTINGS_VISIBILITY_COOLDOWN_MS = 60_000;");
+    expect(hook).toContain('useApi("/api/settings", settingsResponse, { enabled, modeIsolated: true, ttlMs: 60_000 })');
+    expect(hook).toContain("SPEND_SETTINGS_VISIBILITY_COOLDOWN_MS) return;");
+    expect(hook).toContain('window.addEventListener("fazer:settings-updated", handleSettingsUpdated)');
+    // UTC midnight rollover stays immediate so daily-spent resets render on the day boundary.
+    expect(hook).toContain("const rollover = setTimeout(reload");
+  });
+
+  it("hot auth-adjacent reads parallelize their rate-limit and lock-gate DB calls", () => {
+    const latest = readWeb("src/app/api/notifications/latest/route.ts");
+    expect(latest.indexOf("Promise.all([")).toBeLessThan(latest.indexOf("rawDeclineCall"));
+    expect(latest).toContain("limitRequest(`notifications-latest:${user.id}`, 120),");
+    expect(latest).toContain("requireAppLockReadAccess(db(), request, user.id),");
+    expect(latest.indexOf("if (limited) return limited;")).toBeLessThan(latest.indexOf("if (lockBlock) return lockBlock;"));
+
+    const settingsRoute = readWeb("src/app/api/settings/route.ts");
+    expect(settingsRoute).toContain("const [lockBlock, limited] = await Promise.all([");
+    expect(settingsRoute.indexOf("if (lockBlock) return lockBlock;")).toBeLessThan(settingsRoute.indexOf("if (limited) return limited;"));
+  });
+
+  it("/api/me builds its MFA block from one userMfaSettings read and skips the runtime default when a mode is stored", () => {
+    const me = readWeb("src/app/api/me/route.ts");
+    expect(me).toContain(".from(userMfaSettings)");
+    expect(me).toContain("meMfaSummaryFromRow(mfaRows[0]");
+    expect(me).not.toContain("getMfaStatus");
+    expect(me).toContain("modeRows !== null && !modeRows[0]?.selectedNetworkMode");
+    expect(me).toContain("resolveRuntimeDefaultNetworkMode(db())");
+    expect(me).toContain('"private, no-store"');
+  });
 });

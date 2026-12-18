@@ -1,25 +1,33 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { settingsResponse } from "@/lib/api/contract";
 import { useApi } from "@/lib/api/use-api";
 import { formatUsdcFloor, parseUsdc } from "@/lib/chain";
 import { DEFAULT_POLICY } from "@/lib/policy";
 import { remainingAllowance } from "@/lib/spend-limit";
 
+/** Tab switches inside this window reuse the fetched settings instead of refetching. */
+export const SPEND_SETTINGS_VISIBILITY_COOLDOWN_MS = 60_000;
+
 export function useSpendSettings(options?: { enabled?: boolean }) {
   const enabled = options?.enabled !== false;
-  const { remote, reload } = useApi("/api/settings", settingsResponse, { enabled, modeIsolated: true });
+  const { remote, reload } = useApi("/api/settings", settingsResponse, { enabled, modeIsolated: true, ttlMs: 60_000 });
+  const lastVisibilityReloadAtRef = useRef(0);
 
   useEffect(() => {
     if (!enabled) return;
+    // Visibility reloads inside the 60s cooldown drop; the clock starts at mount.
+    lastVisibilityReloadAtRef.current = Date.now();
     function handleSettingsUpdated() {
       reload();
     }
     function handleVisibility() {
-      if (document.visibilityState === "visible") {
-        reload();
-      }
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastVisibilityReloadAtRef.current < SPEND_SETTINGS_VISIBILITY_COOLDOWN_MS) return;
+      lastVisibilityReloadAtRef.current = now;
+      reload();
     }
     window.addEventListener("fazer:settings-updated", handleSettingsUpdated);
     document.addEventListener("visibilitychange", handleVisibility);

@@ -2,11 +2,11 @@ import { connection } from "next/server";
 import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { settings } from "@/db/schema";
+import { settings, userMfaSettings } from "@/db/schema";
 import { MOCK, mockMode } from "@/lib/api/mocks";
 import { approvalStatus } from "@/lib/approval-password";
 import { mockResponse } from "@/lib/http";
-import { getMfaMethods, getMfaStatus } from "@/lib/mfa";
+import { getMfaMethods, meMfaSummaryFromRow } from "@/lib/mfa";
 import { parseNetworkMode } from "@/lib/network-mode";
 import { getOwnProfile } from "@/lib/profiles";
 import { requireAuthSessionAllowUnverifiedMfa, toMeResponse } from "@/lib/session";
@@ -101,11 +101,18 @@ export async function GET() {
     );
   }
 
-  const [betaRequired, approvals, profile, mfaStatus, twoStep, modeRows, runtimeDefaultMode] = await Promise.all([
+  const [betaRequired, approvals, profile, mfaRows, twoStep, modeRows] = await Promise.all([
     mainnetBetaGateRequired(db(), user),
     approvalStatus(db(), user.id),
     getOwnProfile(db(), user.id),
-    getMfaStatus(db(), user.id).catch(() => null),
+    // One userMfaSettings read replaces the old four-query status lookup: the passkey count and
+    // PIN flag already come back inside `approvals`, and /api/me never reads recovery codes.
+    db()
+      .select()
+      .from(userMfaSettings)
+      .where(eq(userMfaSettings.userId, user.id))
+      .limit(1)
+      .catch(() => null),
     getTwoStepStatus(db(), user.id).catch(() => null),
     // The account's effective network mode preference rides along with every session bootstrap,
     // so all authenticated surfaces hydrate it into the client store without an extra roundtrip.
@@ -117,8 +124,17 @@ export async function GET() {
       .where(eq(settings.userId, user.id))
       .limit(1)
       .catch(() => null),
-    resolveRuntimeDefaultNetworkMode(db()).catch(() => null),
   ]);
+  // The runtime default only matters when the user never stored a mode, so the extra
+  // settings DB read is skipped for everyone who has.
+  const runtimeDefaultMode =
+    modeRows !== null && !modeRows[0]?.selectedNetworkMode
+      ? await resolveRuntimeDefaultNetworkMode(db()).catch(() => null)
+      : null;
+  const mfaStatus =
+    mfaRows === null
+      ? null
+      : meMfaSummaryFromRow(mfaRows[0], { hasPasskey: approvals.passkeys > 0, hasPin: approvals.pin });
   const body = toMeResponse(user, approvals, profile);
   return Response.json(
     {

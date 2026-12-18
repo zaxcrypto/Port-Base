@@ -300,6 +300,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   // these on cold open cost a burst of /api/chat/* requests on every visit before the user
   // ever touched Messages. Embedded drawers (ChatDrawer on /wallet or MobileMoreDrawer) live
   // on non-/chat routes, so they register via registerChatSurface() on mount.
+  const CHAT_FOCUS_REFRESH_COOLDOWN_MS = 60_000;
+
   const isChatSurfaceOpen = Boolean(pathname?.startsWith("/chat") || isOpen || mountedSurfaceCount > 0);
   const isChatSurfaceOpenRef = useRef(isChatSurfaceOpen);
   useEffect(() => {
@@ -365,6 +367,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const olderInflightRef = useRef<Set<string>>(new Set());
   const messagesInflightRef = useRef<Map<string, Promise<void>>>(new Map());
   const refreshInflightRef = useRef<Promise<void> | null>(null);
+  // Live when the chat SSE is open: while connected, focus/visibility wakes skip the inbox
+  // refetch entirely because the stream already delivers every mutation event.
+  const chatStreamConnectedRef = useRef(false);
+  const lastConversationsRefreshAtRef = useRef(0);
   const refreshQueuedRef = useRef(false);
   const e2eeInitRef = useRef<Promise<void> | null>(null);
   const e2eeInitStartedAtRef = useRef(0);
@@ -793,6 +799,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const refreshConversationsOnce = useCallback(async () => {
     const uid = currentUserIdRef.current;
     if (!uid) return;
+    lastConversationsRefreshAtRef.current = Date.now();
     const fetchList = () =>
       fetch("/api/chat/conversations", {
         cache: "no-store",
@@ -852,6 +859,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       void flushAllPendingOutbox(hydrated);
     } catch {
       setConversationsLoadError(true);
+    } finally {
+      lastConversationsRefreshAtRef.current = Date.now();
     }
   }, [decryptEnvelope, decryptPendingRecords, flushAllPendingOutbox]);
 
@@ -1293,17 +1302,28 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     if (isMinimalExtensionWindow()) return;
     if (!isChatSurfaceOpen) return;
     const kick = () => {
+      // Bootstrap stays eager only until ready; a dropped stream also re-arms it.
+      if (e2eeStatusRef.current !== "ready" || !chatStreamConnectedRef.current) {
+        void ensureE2eeBootstrap();
+      }
+      // A live SSE already pushes every inbox mutation, and a refresh inside the 60s
+      // cooldown is pure churn, so focus/visible wakes only fetch when both are false.
+      if (chatStreamConnectedRef.current) return;
+      if (Date.now() - lastConversationsRefreshAtRef.current < CHAT_FOCUS_REFRESH_COOLDOWN_MS) return;
+      void refreshConversations();
+    };
+    const onSignedIn = () => {
       void ensureE2eeBootstrap();
       void refreshConversations();
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") kick();
     };
-    window.addEventListener("fazer:session-signed-in", kick);
+    window.addEventListener("fazer:session-signed-in", onSignedIn);
     window.addEventListener("focus", kick);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      window.removeEventListener("fazer:session-signed-in", kick);
+      window.removeEventListener("fazer:session-signed-in", onSignedIn);
       window.removeEventListener("focus", kick);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -1388,6 +1408,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     }
 
     const es = new EventSource("/api/chat/stream");
+
+    es.onopen = () => {
+      chatStreamConnectedRef.current = true;
+    };
+    es.onerror = () => {
+      chatStreamConnectedRef.current = false;
+    };
 
     es.addEventListener("chat", (evt) => {
       try {
@@ -1677,6 +1704,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
     const timers = typingTimeoutsRef.current;
     return () => {
+      chatStreamConnectedRef.current = false;
       es.close();
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
