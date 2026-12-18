@@ -158,12 +158,13 @@ export function getEscrowEnvironmentConfig(input: unknown = "mainnet", env: Env 
   if (!key) throw new EnvironmentConfigError(mode, `Escrow ${mode} configuration missing ${prefix}_CLAIM_SIGNER_PRIVATE_KEY`);
   if (!deployBlockRaw) throw new EnvironmentConfigError(mode, `Escrow ${mode} configuration missing ${prefix}_DEPLOY_BLOCK`);
 
-  // Mainnet upgrade: when the multi-asset FazerMultiEscrow (ESCROW_V2_LIVE_ADDRESS) is set, new
-  // deposits go to it and the legacy ESCROW_LIVE_ADDRESS becomes the previous escrow - deposits
-  // already made to it stay claimable and refundable there.
-  const v2Address = !isTestnet ? optionalValue(env, "ESCROW_V2_LIVE_ADDRESS") : undefined;
-  const v2DeployBlock = !isTestnet ? optionalValue(env, "ESCROW_V2_LIVE_DEPLOY_BLOCK") : undefined;
-  if (!isTestnet && v2Address && v2DeployBlock) {
+  // FazerMultiEscrow upgrade: when the V2 escrow for this mode (ESCROW_V2_LIVE_* on mainnet,
+  // ESCROW_V2_TESTNET_* on testnet) is set, new deposits go to it and the previous escrow stays
+  // claimable and refundable - deposits already made to it stay claimable and refundable there.
+  const v2Prefix = isTestnet ? "ESCROW_V2_TESTNET" : "ESCROW_V2_LIVE";
+  const v2Address = optionalValue(env, `${v2Prefix}_ADDRESS`);
+  const v2DeployBlock = optionalValue(env, `${v2Prefix}_DEPLOY_BLOCK`);
+  if (v2Address && v2DeployBlock) {
     return {
       mode,
       address: addressSchema.parse(v2Address),

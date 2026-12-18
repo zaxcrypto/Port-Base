@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { hashTypedData, recoverTypedDataAddress, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { claimDomain, claimTypes, escrowAbi, isMultiEscrow, recipientKey, refundDelaySeconds, signClaim } from "./escrow";
+import { ARC_TESTNET_MULTI_ESCROW_ADDRESS, claimDomain, claimTypes, escrowAbi, isMultiEscrow, recipientKey, refundDelaySeconds, signClaim } from "./escrow";
 
 // Same vectors as test_vectors_matchOffchainEncoding in contracts/test/DotsPayEscrow.t.sol.
 const SALT = `0x${"11".repeat(32)}` as Hex;
@@ -187,5 +187,74 @@ describe("multi-escrow claim domain", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("Arc Testnet FazerMultiEscrow claim domain (chainId 5042002)", () => {
+  // The active Arc Testnet escrow is a FazerMultiEscrow deployment that was never wired through
+  // ESCROW_V2_* env vars; claims used to sign under DotsPayEscrow and revert in estimation.
+  const ARC_TESTNET_CHAIN_ID = 5042002;
+  const LEGACY_TESTNET_ESCROW = "0xb9d5a116b21Cf394B56Eac38a2Ff244Fc474323A";
+  const message = { depositId: 5n, recipient: RECIPIENT, to: TO, deadline: 1_800_000_000n } as const;
+
+  it("pins the active testnet escrow to FazerMultiEscrow without any env", () => {
+    expect(isMultiEscrow(ARC_TESTNET_MULTI_ESCROW_ADDRESS, {}, ARC_TESTNET_CHAIN_ID)).toBe(true);
+    expect(isMultiEscrow(ARC_TESTNET_MULTI_ESCROW_ADDRESS.toLowerCase() as typeof ARC_TESTNET_MULTI_ESCROW_ADDRESS, {}, ARC_TESTNET_CHAIN_ID)).toBe(true);
+    expect(claimDomain(ARC_TESTNET_MULTI_ESCROW_ADDRESS, ARC_TESTNET_CHAIN_ID)).toEqual({
+      name: "FazerMultiEscrow",
+      version: "1",
+      chainId: ARC_TESTNET_CHAIN_ID,
+      verifyingContract: ARC_TESTNET_MULTI_ESCROW_ADDRESS,
+    });
+    // The mainnet V2 address is still only multi when the env says so.
+    expect(isMultiEscrow("0xB345EEb622aD2295a6fC5622b482c6ac5d84455F", {})).toBe(false);
+  });
+
+  it("never lets the pinned testnet escrow relabel a claim on any other chain", () => {
+    // Base Mainnet: the testnet deployment must stay on the legacy domain.
+    expect(isMultiEscrow(ARC_TESTNET_MULTI_ESCROW_ADDRESS, {}, 8453)).toBe(false);
+    expect(claimDomain(ARC_TESTNET_MULTI_ESCROW_ADDRESS, 8453).name).toBe("DotsPayEscrow");
+    // Without a chain context the conservative answer is still DotsPayEscrow, so callers like
+    // payments.ts that omit chainId cannot accidentally treat it as multi.
+    expect(isMultiEscrow(ARC_TESTNET_MULTI_ESCROW_ADDRESS, {})).toBe(false);
+    // But ESCROW_V2_TESTNET_ADDRESS stays env-driven regardless of chainId.
+    const testnetV2 = "0x0000000000000000000000000000000000000e5c";
+    expect(isMultiEscrow(testnetV2, { ESCROW_V2_TESTNET_ADDRESS: testnetV2 })).toBe(true);
+    expect(isMultiEscrow(testnetV2, { ESCROW_V2_TESTNET_ADDRESS: testnetV2 }, ARC_TESTNET_CHAIN_ID)).toBe(true);
+    expect(isMultiEscrow(testnetV2, { ESCROW_V2_TESTNET_ADDRESS: testnetV2 }, 8453)).toBe(false);
+  });
+
+  it("honors ESCROW_V2_TESTNET_ADDRESS symmetrically with the live var", () => {
+    const testnetV2 = "0x0000000000000000000000000000000000000e5c";
+    expect(isMultiEscrow(testnetV2, { ESCROW_V2_TESTNET_ADDRESS: testnetV2 })).toBe(true);
+    expect(isMultiEscrow(ESCROW, { ESCROW_V2_TESTNET_ADDRESS: testnetV2 })).toBe(false);
+    // Malformed values never promote an arbitrary escrow to the multi domain.
+    expect(isMultiEscrow(ESCROW, { ESCROW_V2_TESTNET_ADDRESS: "not-an-address" })).toBe(false);
+  });
+
+  it("keeps the legacy testnet escrow on the DotsPayEscrow domain", () => {
+    expect(isMultiEscrow(LEGACY_TESTNET_ESCROW, {})).toBe(false);
+    expect(claimDomain(LEGACY_TESTNET_ESCROW, ARC_TESTNET_CHAIN_ID).name).toBe("DotsPayEscrow");
+  });
+
+  it("a testnet claim signature recovers under FazerMultiEscrow, never DotsPayEscrow", async () => {
+    const signer = privateKeyToAccount(`0x${"ef".repeat(32)}`);
+    const signature = await signClaim(signer, ARC_TESTNET_MULTI_ESCROW_ADDRESS, message, ARC_TESTNET_CHAIN_ID);
+    const recovered = await recoverTypedDataAddress({
+      domain: { name: "FazerMultiEscrow", version: "1", chainId: ARC_TESTNET_CHAIN_ID, verifyingContract: ARC_TESTNET_MULTI_ESCROW_ADDRESS },
+      types: claimTypes,
+      primaryType: "Claim",
+      message,
+      signature,
+    });
+    expect(recovered).toBe(signer.address);
+    const wrong = await recoverTypedDataAddress({
+      domain: { name: "DotsPayEscrow", version: "1", chainId: ARC_TESTNET_CHAIN_ID, verifyingContract: ARC_TESTNET_MULTI_ESCROW_ADDRESS },
+      types: claimTypes,
+      primaryType: "Claim",
+      message,
+      signature,
+    });
+    expect(wrong).not.toBe(signer.address);
   });
 });

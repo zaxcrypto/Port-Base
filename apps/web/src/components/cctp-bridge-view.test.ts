@@ -166,3 +166,19 @@ describe("CCTP Bridge staged wizard structure", () => {
     expect(src).toContain("handlePreview");
   });
 });
+
+describe("CCTP Bridge failure copy", () => {
+  const src = readFileSync(
+    resolve(__dirname, "cctp-bridge-view.tsx"),
+    "utf8",
+  );
+
+  it("never clamps the failed error message mid-word", () => {
+    // Long security and contract errors (Intent binding unverified, estimation failures) must
+    // render fully: no line-clamp on the error span, wrapped by break-words + pre-wrap.
+    const renderAt = src.lastIndexOf("{txState.errorMessage}");
+    const errorSpan = src.slice(renderAt - 400, renderAt + 100);
+    expect(errorSpan).not.toContain("line-clamp");
+    expect(errorSpan).toContain("break-words whitespace-pre-wrap");
+  });
+});

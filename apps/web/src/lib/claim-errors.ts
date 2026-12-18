@@ -42,3 +42,29 @@ export function claimErrorResponse(failure: ClaimRefusal | ClaimFailure, platfor
     }
   }
 }
+
+/**
+ * Sanitizes a stored claim/settlement failure reason before it reaches the poll response. On-chain
+ * and relayer errors can carry stack traces, RPC URLs with embedded API keys, bearer tokens, or raw
+ * key material; the poller only ever needs the first diagnostic line with all of that stripped.
+ */
+export function sanitizeClaimFailureReason(raw: string | null | undefined): string | null {
+  if (raw == null) return null;
+  // First line only: stack traces and multi-line dumps drop everything after the first newline.
+  let text = raw.split("\n", 1)[0];
+  const stackFrame = text.search(/\s+at\s+\S+\s*\(/);
+  if (stackFrame >= 0) text = text.slice(0, stackFrame);
+  text = text
+    // URLs can embed API keys in userinfo or query (RPC endpoints, indexer URLs).
+    .replace(/https?:\/\/[^\s"'<>)]+/gi, "[redacted-url]")
+    // Authorization headers should never reach the client.
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    // Raw key material: 64-hex secrets with or without a 0x prefix.
+    .replace(/\b(?:0x)?[0-9a-fA-F]{64}\b/g, "[redacted-hex]")
+    // key=..., secret:..., token=... style inline credentials.
+    .replace(/(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+/gi, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text.length === 0) return null;
+  return text.length > 240 ? `${text.slice(0, 240)}...` : text;
+}

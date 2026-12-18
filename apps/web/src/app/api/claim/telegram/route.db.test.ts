@@ -41,6 +41,7 @@ vi.mock("@/db/client", async (importOriginal) => {
 });
 vi.mock("@/lib/session", () => ({
   requireUser: vi.fn(async () => (sessionUserId ? { id: sessionUserId } : new Response(null, { status: 401 }))),
+  requireUserAllowingSetup: vi.fn(async () => (sessionUserId ? { id: sessionUserId } : new Response(null, { status: 401 }))),
   currentUser: vi.fn(async () => (sessionUserId ? { id: sessionUserId } : null)),
 }));
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
@@ -68,6 +69,7 @@ vi.mock("@/lib/wallets", async (importOriginal) => {
 import { POST as previewPost } from "./preview/route";
 import { POST as verifyPost } from "./verify-password/route";
 import { POST as claimPost } from "./route";
+import { GET as statusGet } from "../status/[id]/route";
 
 // Routes invoke the real handlers here, not through Next's pipeline, so after() has no request
 // scope. The chain settlement it schedules is post-response work the tests never wait for.
@@ -144,6 +146,8 @@ describeDb("claim/telegram mini app routes", () => {
   beforeAll(async () => {
     vi.stubEnv("BETTER_AUTH_URL", "https://fazer.example");
     vi.stubEnv("BETTER_AUTH_SECRET", "s".repeat(32));
+    vi.stubEnv("GOOGLE_CLIENT_ID", "test-google-client-id");
+    vi.stubEnv("GOOGLE_CLIENT_SECRET", "test-google-client-secret");
     vi.stubEnv("TELEGRAM_BOT_TOKEN", BOT_TOKEN);
     vi.stubEnv("ESCROW_LIVE_ADDRESS", ESCROW);
     vi.stubEnv("ESCROW_LIVE_CLAIM_SIGNER_PRIVATE_KEY", SIGNER_KEY);
@@ -291,5 +295,52 @@ describeDb("claim/telegram mini app routes", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { to?: string };
     expect(body.to?.toLowerCase()).toBe(FAZER_WALLET);
+  });
+
+  const statusCheck = (id: string, initData?: string) =>
+    statusGet(
+      new NextRequest(`https://fazer.example/api/claim/status/${id}`, {
+        headers: initData ? { "x-telegram-init-data": initData } : {},
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+
+  it("authorizes claim/status by signed initData and reports failureReason + claimPending", async () => {
+    const { id } = await seedEscrow({ accountId: "5513112588", handle: "status_tg" });
+    await testDb
+      .update(payments)
+      .set({ claimRequestedAt: new Date(NOW.getTime()), status: "held" })
+      .where(eq(payments.id, id));
+
+    // The Mini App carries no session cookie, so signed initData is the only proof it needs.
+    const res = await statusCheck(id, makeInitData({ id: 5513112588, first_name: "Sam" }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      status?: string;
+      settled?: boolean;
+      failureReason?: string | null;
+      claimPending?: boolean;
+    };
+    expect(body.status).toBe("held");
+    expect(body.settled).toBe(false);
+    expect(body.claimPending).toBe(true);
+    expect(body.failureReason).toBeNull();
+
+    // A recorded settlement failure is surfaced verbatim with claimPending cleared.
+    await testDb
+      .update(payments)
+      .set({ failureReason: "Circle FAILED: ESTIMATION_ERROR at 0x0C22a556" })
+      .where(eq(payments.id, id));
+    const failed = await statusCheck(id, makeInitData({ id: 5513112588, first_name: "Sam" }));
+    const failedBody = (await failed.json()) as { failureReason?: string | null; claimPending?: boolean };
+    expect(failed.status).toBe(200);
+    expect(failedBody.failureReason).toBe("Circle FAILED: ESTIMATION_ERROR at 0x0C22a556");
+    expect(failedBody.claimPending).toBe(false);
+
+    // The wrong Telegram account and a missing header both stay refused.
+    const wrong = await statusCheck(id, makeInitData({ id: 999999, first_name: "Eve" }));
+    expect(wrong.status).toBe(401);
+    const unsigned = await statusCheck(id);
+    expect(unsigned.status).toBe(401);
   });
 });
