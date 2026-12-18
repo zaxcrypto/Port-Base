@@ -3053,7 +3053,7 @@ export function SendWizard({
                               Not available with password protection. Disable password protection to enable X reply claiming.
                             </span>
                           ) : (
-                            <>Recipient claims on X with <span className="font-semibold text-foreground fazer-mono">@usefazer claim (#code) &lt;address&gt;</span>.</>
+                            <>Recipient claims on X with <span className="font-semibold text-foreground fazer-mono">@usefazer claim #code &lt;address&gt;</span>.</>
                           )}
                         </motion.div>
                       )}

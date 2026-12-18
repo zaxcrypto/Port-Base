@@ -12,6 +12,7 @@ import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { limitRequest } from "@/lib/rate-limit";
 import { networkModeFromRequest } from "@/lib/network-mode";
 import { requireUser } from "@/lib/session";
+import { isUuid } from "@/lib/uuid";
 
 export const maxDuration = 10;
 
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
     const rawDeclineCall = searchParams.get("declineCall");
     if (
       rawDeclineCall &&
-      /^[0-9a-f-]{36}$/i.test(rawDeclineCall) &&
+      isUuid(rawDeclineCall) &&
       request.headers.get("x-fazer-orb-action") === "decline"
     ) {
       await declineCall(db(), { userId: user.id, callId: rawDeclineCall }).catch(() => {});

@@ -101,7 +101,7 @@ export function parseClaimCode(text: string): string | null | "ambiguous" {
 
 export interface ClaimMentionAsk {
   destination: Address;
-  claimCode: string | null;
+  claimCode: string;
   token: "USDC";
   explicitAll: boolean;
 }
@@ -127,8 +127,10 @@ export function parseClaimMention(post: XMention, bot: { userId: string; usernam
   if (/^\s*send\b/i.test(afterBot)) return null;
   if (UNSUPPORTED_TICKER_RE.test(afterBot)) return null;
 
+  // A single #code is mandatory: without it the mention would be a blanket "claim
+  // everything", which sweeps unrelated escrows to whatever address the tweet carries.
   const code = parseClaimCode(post.text);
-  if (code === "ambiguous") return null;
+  if (code === null || code === "ambiguous") return null;
 
   return {
     destination,
@@ -184,7 +186,7 @@ export async function ingestClaimMentions(
     eligibleModes.set(r.accountId, modes);
   }
   if (eligibleModes.size === 0) return 0;
-  const codedHandles = candidates.filter((c) => c.ask.claimCode !== null).map((c) => c.ask.claimCode as string);
+  const codedHandles = [...new Set(candidates.map((c) => c.ask.claimCode))];
   if (codedHandles.length > 0) {
     const codeRows = await db
       .select({ accountId: payments.recipientAccountId, claimCode: payments.claimCode, networkMode: payments.networkMode })
@@ -210,7 +212,9 @@ export async function ingestClaimMentions(
   let queued = 0;
   for (const { post, ask } of candidates) {
     if (!eligibleHandles.has(post.authorId)) continue;
-    const modes = ask.claimCode !== null ? [...(codeModes.get(`${post.authorId}:${ask.claimCode}`) ?? [])] : [...(eligibleModes.get(post.authorId) ?? [])];
+    // #code is required, so a mention queues only on the network mode that owns
+    // (authorId, claimCode); a code naming a nonexistent or ineligible payment queues nothing.
+    const modes = [...(codeModes.get(`${post.authorId}:${ask.claimCode}`) ?? [])];
     for (const networkMode of modes) {
       const inserted = await db
         .insert(xClaimMentions)
@@ -295,22 +299,26 @@ export async function runClaimMentions(
         continue;
       }
 
+      if (!row.claimCode) {
+        await db.update(xClaimMentions).set({ status: "ignored", reason: "claim_code_required" }).where(and(eq(xClaimMentions.postId, row.postId), eq(xClaimMentions.networkMode, row.networkMode)));
+        continue;
+      }
+
       const eligibleRows = await db
         .select({
           id: payments.id,
           claimCode: payments.claimCode,
+          tokenSymbol: payments.tokenSymbol,
           amountUnits: payments.amountUnits,
           feeUnits: payments.feeUnits,
           createdAt: payments.createdAt,
           accountCreatedAt: identities.accountCreatedAt,
-          replyThread: xMentions.conversationId,
         })
         .from(payments)
         .leftJoin(
           identities,
           and(eq(identities.platform, "x"), eq(identities.accountId, payments.recipientAccountId), isNull(identities.unlinkedAt)),
         )
-        .leftJoin(xMentions, eq(xMentions.paymentId, payments.id))
         .where(
           and(
             eq(payments.networkMode, row.networkMode),
@@ -327,15 +335,7 @@ export async function runClaimMentions(
         );
 
       const candidatesAfterTime = eligibleRows.filter((p) => p.createdAt.getTime() < row.postedAt.getTime());
-      let targets = candidatesAfterTime;
-      if (row.claimCode) {
-        targets = candidatesAfterTime.filter((p) => p.claimCode === row.claimCode);
-      } else {
-        const sameThread = candidatesAfterTime.filter((p) => p.replyThread === row.conversationId);
-        if (sameThread.length > 0) {
-          targets = sameThread;
-        }
-      }
+      const targets = candidatesAfterTime.filter((p) => p.claimCode === row.claimCode);
 
       if (targets.length === 0) {
         await db.update(xClaimMentions).set({ status: "ignored", reason: "none_eligible" }).where(and(eq(xClaimMentions.postId, row.postId), eq(xClaimMentions.networkMode, row.networkMode)));
@@ -366,6 +366,10 @@ export async function runClaimMentions(
             }
           }
         }
+        if ((p.tokenSymbol ?? "USDC").toUpperCase() !== (row.token ?? "USDC").toUpperCase()) {
+          lastFailure = "token_mismatch";
+          continue;
+        }
         const accountCreatedAt = p.accountCreatedAt ?? resolvedAuthorCreatedAt;
         const res = await requestClaim(
           db,
@@ -376,6 +380,7 @@ export async function runClaimMentions(
             paymentId: p.id,
             to: row.destination as Address,
             accountCreatedAt,
+            networkMode: row.networkMode,
           },
         );
         if (res.ok) {

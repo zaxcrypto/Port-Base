@@ -42,7 +42,10 @@ async function handleGet(request: NextRequest, ctx: RouteContext<"/api/claim/lin
       );
     }
   }
-  const redacted = summary.isPrivate && !ownerVerified;
+  const isTerminal = summary.status === "claimed" || summary.status === "refunded";
+  // Private links always hide details from strangers; settled (claimed/refunded) links do too -
+  // a replayed terminal link must not leak the handle, amounts, or sender to a non-owner.
+  const redacted = (summary.isPrivate || isTerminal) && !ownerVerified;
 
   return Response.json({
     payment: {
@@ -75,7 +78,8 @@ async function handleGet(request: NextRequest, ctx: RouteContext<"/api/claim/lin
             walletAddress: ownerVerified ? summary.sender.walletAddress : null,
           },
       ...(summary.requiresPassword ? { requiresPassword: true } : {}),
-      ...(summary.isPrivate ? { isPrivate: true, redacted } : {}),
+      ...(summary.isPrivate ? { isPrivate: true } : {}),
+      ...(redacted ? { redacted: true } : {}),
       ...(summary.replyClaim && !redacted ? { replyClaim: true } : {}),
       ...(summary.claimCode && !redacted ? { claimCode: summary.claimCode } : {}),
     },

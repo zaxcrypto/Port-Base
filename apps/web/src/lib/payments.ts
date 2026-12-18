@@ -23,6 +23,7 @@ import { sha256 } from "./hash";
 import { deterministicUuid } from "./ids";
 import { log } from "./log";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
+import { isUuid } from "./uuid";
 import { PLATFORM_INFO, type Platform } from "./platforms";
 import { isTelegramUsernameAccountId } from "./telegram";
 import { telegramShareUrl } from "./telegram-claim";
@@ -210,6 +211,17 @@ async function existingPayment(db: Database, senderId: string, idempotencyKey: s
  */
 export function isUsernameBoundRecipient(platform: Platform, user: { usernameBound?: boolean }, accountId: string): boolean {
   return platform === "telegram" && (user.usernameBound === true || isTelegramUsernameAccountId(accountId));
+}
+
+/**
+ * Reply-claim codes stay inside the live `^[0-9]{7,8}$` CHECK constraint while splitting the
+ * 8-digit space by network: Mainnet draws 10,000,000-89,999,999 and Testnet 90,000,000-99,999,999,
+ * so the `(network_mode, claim_code)` unique index can never collide across modes.
+ */
+export function generateClaimCode(networkMode: NetworkMode): string {
+  return networkMode === "mainnet"
+    ? String(randomInt(10_000_000, 90_000_000))
+    : String(randomInt(90_000_000, 100_000_000));
 }
 
 export async function createPayment(db: Database, deps: PaymentDeps, input: SendInput): Promise<SendResult> {
@@ -460,8 +472,8 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
       const claimTokenHash = sha256(claimToken(id, deps.claimSecret));
       const expiresAt = new Date(now.getTime() + Number(refundDelaySeconds(input.refundDays)) * 1000);
       let inserted: PaymentRow | undefined;
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const claimCode = String(randomInt(1_000_000, 10_000_000));
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const claimCode = generateClaimCode(mode);
         try {
           [inserted] = await tx
             .insert(payments)
@@ -485,7 +497,7 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
         } catch (err) {
           const code = (err as { code?: string; constraint?: string })?.code;
           const constraint = (err as { constraint?: string })?.constraint;
-          if (code === "23505" && constraint === "payments_claim_code_unique" && attempt < 4) {
+          if (code === "23505" && constraint === "payments_mode_claim_code_uidx" && attempt < 7) {
             continue;
           }
           throw err;
@@ -766,7 +778,7 @@ export async function visiblePayments(db: Database, userId: string, limit = 50, 
 /** One payment, only if this user sent it, received it directly, or claimed it into their wallet. */
 export async function visiblePayment(db: Database, userId: string, paymentId: string, inputMode?: NetworkMode): Promise<VisiblePayment | null> {
   const mode = parseNetworkMode(inputMode);
-  if (!/^[0-9a-f-]{36}$/i.test(paymentId)) return null;
+  if (!isUuid(paymentId)) return null;
   const [row] = await visibleQuery(db, userId, mode).where(and(eq(payments.id, paymentId), visibleTo(userId, mode)));
   return row ? withSender(row) : null;
 }

@@ -1011,7 +1011,7 @@ export function ClaimLink({ token }: { token: string }) {
   const platformName = PLATFORM_NAMES[payment.platform];
   const senderHandle = payment.sender?.handle ?? "fazer";
   const senderAvatarUrl = payment.sender?.avatarUrl ?? null;
-  const isRedacted = Boolean(payment.isPrivate && payment.redacted && !isAuthenticated);
+  const isRedacted = Boolean(payment.redacted && !isAuthenticated);
   const recipientDisplay = payment.redacted
     ? `your ${platformName} account`
     : atHandle(payment.platform, payment.handle);
@@ -1133,7 +1133,7 @@ export function ClaimLink({ token }: { token: string }) {
               </h3>
               <p className="text-[13.5px] text-muted-foreground">
                 {payment.redacted
-                  ? `This private payment to ${recipientDisplay} has already been claimed.`
+                  ? `This ${payment.isPrivate ? "private " : ""}payment to ${recipientDisplay} has already been claimed.`
                   : `${showUsdc(payment.receive)} ${displayTokenSymbol(payment.token)} sent by @${senderHandle} has already been claimed.`}
               </p>
             </div>
@@ -1144,7 +1144,9 @@ export function ClaimLink({ token }: { token: string }) {
               </h3>
               <p className="text-[13.5px] text-muted-foreground">
                 {payment.status === "refunded"
-                  ? `Nobody claimed it in time, so funds returned to @${senderHandle} on ${formatDay(payment.expiresAt)}.`
+                  ? payment.redacted
+                    ? `Nobody claimed it in time, so the funds returned to the sender on ${formatDay(payment.expiresAt)}.`
+                    : `Nobody claimed it in time, so funds returned to @${senderHandle} on ${formatDay(payment.expiresAt)}.`
                   : "Nothing is waiting here. The sender can send a new payment."}
               </p>
             </div>
