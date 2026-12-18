@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Database } from "@/db/client";
 import {
   clearTelegramDmClaimButtons,
+  notifyTelegramClaimParties,
   notifyTelegramRecipientOfEscrow,
   resolveTelegramClaimRequest,
   telegramRecipientMatch,
@@ -261,5 +262,80 @@ describe("clearTelegramDmClaimButtons", () => {
       fetchImpl,
     });
     expect(updates).toEqual([]);
+  });
+});
+
+describe("notifyTelegramClaimParties", () => {
+  const TX = `0x${"ab".repeat(32)}`;
+  const claimedRow = (over: Record<string, unknown> = {}) =>
+    paymentRow({
+      status: "claimed",
+      claimedTo: "0x00000000000000000000000000000000000fa230",
+      claimTxHash: TX,
+      claimBridgeTxHash: null,
+      networkMode: "testnet",
+      ...over,
+    });
+
+  it("never sends a Claimed DM for a row that is not claimed", async () => {
+    let sent = 0;
+    const fetchImpl = (async () => {
+      sent += 1;
+      return new Response("{}");
+    }) as unknown as typeof fetch;
+    const { db } = mkDb([[{ username: "victor" }], [{ accountId: "888" }]]);
+    await notifyTelegramClaimParties(db, paymentRow({ status: "held" }), { botToken: BOT_TOKEN, site: SITE, fetchImpl });
+    expect(sent).toBe(0);
+  });
+
+  it("sends the recipient DM with a clickable Arc Testnet tx link", async () => {
+    const bodies: { text?: string; chat_id?: string; parse_mode?: string }[] = [];
+    const fetchImpl = (async (_url: unknown, init?: { body?: string }) => {
+      bodies.push(JSON.parse(init?.body ?? "{}"));
+      return new Response('{"ok":true,"result":true}', { status: 200 });
+    }) as unknown as typeof fetch;
+    const { db } = mkDb([[{ username: "victor" }], [{ accountId: "888" }]]);
+    await notifyTelegramClaimParties(db, claimedRow(), { botToken: BOT_TOKEN, site: SITE, fetchImpl });
+
+    const recipientDm = bodies.find((b) => b.chat_id === "500000001");
+    expect(recipientDm).toBeTruthy();
+    expect(recipientDm!.text).toContain("✅ Claimed 19 USDC");
+    expect(recipientDm!.text).toContain(`<a href="https://testnet.arcscan.app/tx/${TX}">`);
+    expect(recipientDm!.text).toContain(`${TX.slice(0, 10)}...${TX.slice(-6)}`);
+    // The full hash lives inside the href only; the visible label is the shortened form.
+    expect(recipientDm!.text).toContain(`>${TX.slice(0, 10)}...${TX.slice(-6)}<`);
+    // The sender DM fires too.
+    expect(bodies.some((b) => b.chat_id === "888")).toBe(true);
+  });
+
+  it("links the tx on Base Mainnet with basescan.org", async () => {
+    const bodies: { text?: string; chat_id?: string }[] = [];
+    const fetchImpl = (async (_url: unknown, init?: { body?: string }) => {
+      bodies.push(JSON.parse(init?.body ?? "{}"));
+      return new Response('{"ok":true,"result":true}', { status: 200 });
+    }) as unknown as typeof fetch;
+    const { db } = mkDb([[{ username: "victor" }], [{ accountId: "888" }]]);
+    await notifyTelegramClaimParties(db, claimedRow({ networkMode: "mainnet" }), { botToken: BOT_TOKEN, site: SITE, fetchImpl });
+
+    const recipientDm = bodies.find((b) => b.chat_id === "500000001");
+    expect(recipientDm!.text).toContain(`<a href="https://basescan.org/tx/${TX}">`);
+  });
+
+  it("prefers the bridge tx hash for cross-chain claims and falls back to a code tag", async () => {
+    const bridgeTx = `0x${"cd".repeat(32)}`;
+    const bodies: { text?: string; chat_id?: string }[] = [];
+    const fetchImpl = (async (_url: unknown, init?: { body?: string }) => {
+      bodies.push(JSON.parse(init?.body ?? "{}"));
+      return new Response('{"ok":true,"result":true}', { status: 200 });
+    }) as unknown as typeof fetch;
+    const { db } = mkDb([[{ username: "victor" }], [{ accountId: null }]]);
+    await notifyTelegramClaimParties(
+      db,
+      claimedRow({ claimTxHash: TX, claimBridgeTxHash: bridgeTx }),
+      { botToken: BOT_TOKEN, site: SITE, fetchImpl },
+    );
+    const recipientDm = bodies.find((b) => b.chat_id === "500000001");
+    expect(recipientDm!.text).toContain(`<a href="https://testnet.arcscan.app/tx/${bridgeTx}">`);
+    expect(recipientDm!.text).not.toContain(`arcscan.app/tx/${TX}`);
   });
 });

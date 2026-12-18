@@ -4,6 +4,8 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { profiles } from "@/db/schema";
 import { formatUnits } from "viem";
+import { primaryChainIdForMode } from "@/lib/chain";
+import { txUrl } from "@/lib/explorer";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { paymentAsset } from "@/lib/payment-asset";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
@@ -48,6 +50,9 @@ async function handlePost(request: NextRequest) {
 
   const asset = paymentAsset(row);
   const fmt = (units: bigint) => formatUnits(units, asset.decimals);
+  // Settlement proof for already-claimed payments so the Mini App renders the Claimed receipt
+  // with a real tx link instead of spinning.
+  const txHash = row.claimBridgeTxHash ?? row.claimTxHash;
   return Response.json({
     ok: true,
     payment: {
@@ -62,6 +67,9 @@ async function handlePost(request: NextRequest) {
       senderDisplayName: senderProfile?.displayName ?? sender,
       senderAvatarUrl: senderProfile?.avatarUrl ?? null,
       recipientHandle: row.recipientHandle,
+      claimedTo: row.claimExternalAddress ?? row.claimedTo ?? null,
+      txHash: txHash ?? null,
+      explorerUrl: txHash ? txUrl(txHash, primaryChainIdForMode(row.networkMode), row.networkMode) : null,
       requiresPassword: Boolean(row.claimPasswordHash),
       isPrivate: row.isPrivate,
       claimCode: row.claimCode,

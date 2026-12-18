@@ -48,3 +48,26 @@ describe("telegram claim status polling", () => {
     expect(retry).toContain('setPollOutcome({ kind: "pending" })');
   });
 });
+
+describe("telegram claim already-claimed handling", () => {
+  it("hydrates the settled receipt straight from a claimed preview", () => {
+    expect(src).toContain('json.payment.status === "claimed"');
+    expect(src).toContain("setClaimedTo(json.payment.claimedTo ?? null)");
+    expect(src).toContain("setSettlement({ settled: true, txHash: json.payment.txHash ?? null, explorerUrl: json.payment.explorerUrl ?? null })");
+    expect(src).toContain('setPollOutcome({ kind: "settled" })');
+    expect(src).toContain('setStep("done")');
+  });
+
+  it("treats ALREADY_CLAIMED / NOT_CLAIMABLE as a preview reload, not an error banner", () => {
+    expect(src).toContain('"ALREADY_CLAIMED"');
+    expect(src).toContain('"NOT_CLAIMABLE"');
+    const block = src.slice(src.indexOf('"ALREADY_CLAIMED"'));
+    expect(block).toContain("await loadPreview()");
+  });
+
+  it("settles the poll immediately when the status row is claimed", () => {
+    expect(src).toContain('json.status === "claimed"');
+    const block = src.slice(src.indexOf('json.status === "claimed"'));
+    expect(block.indexOf('setPollOutcome({ kind: "settled" })')).toBeLessThan(400);
+  });
+});

@@ -42,6 +42,9 @@ type Preview = {
     requiresPassword: boolean;
     isPrivate: boolean;
     claimCode: string | null;
+    claimedTo?: string | null;
+    txHash?: string | null;
+    explorerUrl?: string | null;
     token?: string;
     expiresAt: string | null;
     expiryHours: number | null;
@@ -116,6 +119,15 @@ export function TelegramClaim({ token }: { token: string }) {
       return;
     }
     setLoad({ kind: "ready", preview: json });
+    if (json.payment.status === "claimed") {
+      // Already claimed: hydrate the settled receipt straight from the preview so the user sees
+      // the real tx link instead of an error or a spinner.
+      setClaimedTo(json.payment.claimedTo ?? null);
+      setSettlement({ settled: true, txHash: json.payment.txHash ?? null, explorerUrl: json.payment.explorerUrl ?? null });
+      setPollOutcome({ kind: "settled" });
+      setStep("done");
+      return;
+    }
     setStep(json.payment.requiresPassword ? "password" : "destination");
   }, [initData, token]);
 
@@ -158,6 +170,11 @@ export function TelegramClaim({ token }: { token: string }) {
         } | null;
         if (cancelled) return;
         if (res.ok && json) {
+          if (json.status === "claimed") {
+            setSettlement({ settled: true, txHash: json.txHash ?? null, explorerUrl: json.explorerUrl ?? null });
+            setPollOutcome({ kind: "settled" });
+            return;
+          }
           if (!json.settled && json.status === "held" && json.failureReason) {
             fail(json.failureReason);
             return;
@@ -225,6 +242,11 @@ export function TelegramClaim({ token }: { token: string }) {
         { token, initData, ...(payment.requiresPassword ? { password } : {}), ...(destination ? { destination } : {}) },
         payment.networkMode,
       );
+      if (res.status === 409 && (json?.error?.code === "ALREADY_CLAIMED" || json?.error?.code === "NOT_CLAIMABLE")) {
+        // Claimed between preview and submit: reload and show the settled receipt, not an error.
+        await loadPreview();
+        return;
+      }
       if (json?.error?.code === "FAZER_ACCOUNT_REQUIRED") {
         setNeedsFazerAccount(true);
         return;

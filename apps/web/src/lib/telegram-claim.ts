@@ -4,7 +4,9 @@ import type { Database } from "@/db/client";
 import type { ApiErrorCode } from "./api/contract";
 import { identities, payments, profiles } from "@/db/schema";
 import { authEnv } from "./auth";
+import { primaryChainIdForMode } from "./chain";
 import { claimToken } from "./escrow";
+import { txUrl } from "./explorer";
 import { log } from "./log";
 import { notifySafe } from "./notifications";
 import { PLATFORM_INFO } from "./platforms";
@@ -202,11 +204,15 @@ export async function notifyTelegramClaimParties(
   row: typeof payments.$inferSelect,
   deps: { botToken: string; site: string; fetchImpl?: typeof fetch },
 ): Promise<void> {
-  if (row.recipientPlatform !== "telegram" || row.route !== "escrow") return;
+  // A "Claimed" DM may only ever describe an on-chain-confirmed row; anything else stays silent.
+  if (row.recipientPlatform !== "telegram" || row.route !== "escrow" || row.status !== "claimed") return;
   const send = deps.fetchImpl ?? fetch;
   const receive = assetCommas(row.amountUnits - row.feeUnits, row.tokenDecimals);
   const symbol = rowSymbol(row);
   const sender = await senderHandle(db, row);
+  const txHash = row.claimBridgeTxHash ?? row.claimTxHash;
+  const explorerUrl = txHash ? txUrl(txHash, primaryChainIdForMode(row.networkMode), row.networkMode) : null;
+  const shortTxHash = txHash ? `${txHash.slice(0, 10)}...${txHash.slice(-6)}` : null;
 
   // A @username payment's chat is the bound numeric ID; a numeric payment's is the ID itself.
   const recipientChat = isTelegramUsernameAccountId(row.recipientAccountId)
@@ -219,6 +225,11 @@ export async function notifyTelegramClaimParties(
       `From: @${escapeHtml(sender.replace(/^@/, ""))}`,
     ];
     if (row.claimedTo) receiptLines.push(`To: <code>${escapeHtml(row.claimedTo)}</code>`);
+    if (txHash && explorerUrl && shortTxHash) {
+      receiptLines.push(`Tx: <a href="${escapeHtml(explorerUrl)}">${escapeHtml(shortTxHash)}</a>`);
+    } else if (txHash && shortTxHash) {
+      receiptLines.push(`Tx: <code>${escapeHtml(shortTxHash)}</code>`);
+    }
     const r = await telegramSendMessage(
       deps.botToken,
       sendMessageBody(recipientChat, receiptLines.join("\n"), {
