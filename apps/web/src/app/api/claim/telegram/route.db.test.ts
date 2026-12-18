@@ -343,4 +343,25 @@ describeDb("claim/telegram mini app routes", () => {
     const unsigned = await statusCheck(id);
     expect(unsigned.status).toBe(401);
   });
+
+  it("returns settlement proof (claimedTo, txHash, explorerUrl) for claimed payments", async () => {
+    const tx = `0x${"ab".repeat(32)}`;
+    const dest = "0x00000000000000000000000000000000000fa230";
+    const { id, token } = await seedEscrow({ accountId: "5513112588", handle: "claimed_tg" });
+    // payments_claim_destination requires a destination whenever status is claimed.
+    await testDb
+      .update(payments)
+      .set({ status: "claimed", claimTxHash: tx, claimedTo: dest })
+      .where(eq(payments.id, id));
+
+    const res = await preview({ token, initData: makeInitData({ id: 5513112588, first_name: "Sam" }) });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      payment?: { status?: string; claimedTo?: string | null; txHash?: string | null; explorerUrl?: string | null };
+    };
+    expect(body.payment?.status).toBe("claimed");
+    expect(body.payment?.claimedTo).toBe(dest);
+    expect(body.payment?.txHash).toBe(tx);
+    expect(body.payment?.explorerUrl).toBe(`https://testnet.arcscan.app/tx/${tx}`);
+  });
 });

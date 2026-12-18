@@ -212,7 +212,11 @@ async function syncClaim(db: Database, row: PaymentRow, deps: TrackingDeps) {
     // Receipt DMs to both Telegram parties; each is skipped silently when that party never started the bot.
     if (row.recipientPlatform === "telegram") {
       try {
-        await notifyTelegramClaimParties(db, row, { botToken: telegramBotToken(), site: authEnv().BETTER_AUTH_URL });
+        await notifyTelegramClaimParties(
+          db,
+          { ...row, status: "claimed" as const, claimTxHash: outcome.txHash, failureReason: null },
+          { botToken: telegramBotToken(), site: authEnv().BETTER_AUTH_URL },
+        );
         await clearTelegramDmClaimButtons(db, row, { botToken: telegramBotToken() });
       } catch (error) {
         log.warn("telegram claim receipt DMs failed", { paymentId: row.id, error: error instanceof Error ? error.message : String(error) });
