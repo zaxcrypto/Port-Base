@@ -15,7 +15,11 @@ export const maxDuration = 10;
  * unexpired, non-private escrow waiting on this handle means the paid X lookup is worth the
  * call so we can resurface the numeric user ID and render the waiting payments.
  */
-async function hasPublicWaitingEscrowForXHandle(database: Database, handle: string): Promise<boolean> {
+async function hasPublicWaitingEscrowForXHandle(
+  database: Database,
+  handle: string,
+  networkMode: "mainnet" | "testnet",
+): Promise<boolean> {
   const rows = await database
     .select({ id: payments.id })
     .from(payments)
@@ -25,6 +29,7 @@ async function hasPublicWaitingEscrowForXHandle(database: Database, handle: stri
         sql`lower(${payments.recipientHandle}) = ${handle}`,
         eq(payments.route, "escrow"),
         sql`${payments.status} in ('pending', 'held')`,
+        eq(payments.networkMode, networkMode),
         eq(payments.isPrivate, false),
         gt(payments.expiresAt, new Date()),
       ),
@@ -63,7 +68,7 @@ export async function GET(request: Request) {
     // Strict param allowlist: unknown or repeated keys are rejected so `?handle=x&rand=123`
     // can never bypass the CDN cache for scraping.
     const url = new URL(request.url);
-    const allowedParams = new Set(["handle", "xUserId"]);
+    const allowedParams = new Set(["handle", "xUserId", "networkMode"]);
     const counts = new Map<string, number>();
     for (const key of url.searchParams.keys()) counts.set(key, (counts.get(key) ?? 0) + 1);
     for (const [key, count] of counts) {
@@ -77,16 +82,20 @@ export async function GET(request: Request) {
     const xUserId = rawXUserId === null ? null : normalizeXUserId(rawXUserId);
     if (rawXUserId !== null && !xUserId) return apiError(400, "BAD_REQUEST", "Invalid X user ID");
 
-    let payload = await getXProfilePublic(db(), handle, { xUserId });
+    const rawNetworkMode = url.searchParams.get("networkMode");
+    const networkMode = rawNetworkMode === "testnet" ? "testnet" : rawNetworkMode === "mainnet" || rawNetworkMode === null ? "mainnet" : null;
+    if (networkMode === null) return apiError(400, "BAD_REQUEST", "Invalid networkMode");
+
+    let payload = await getXProfilePublic(db(), handle, { xUserId, networkMode });
     // Unlinked handle with nothing pending by handle alone: one indexed existence check, then a
     // cached paid lookup only when escrow candidates exist, so @handle -> userId lets the widget
     // surface the waiting payments the first pass could not join.
     if (!xUserId && !payload.connected && payload.pendingCount === 0) {
-      const hasCandidate = await hasPublicWaitingEscrowForXHandle(db(), handle);
+      const hasCandidate = await hasPublicWaitingEscrowForXHandle(db(), handle, networkMode);
       if (hasCandidate) {
         const lookup = await cachedLookupAccount("x", handle);
         if (lookup.ok) {
-          payload = await getXProfilePublic(db(), handle, { xUserId: lookup.user.userId });
+          payload = await getXProfilePublic(db(), handle, { xUserId: lookup.user.userId, networkMode });
         }
       }
     }

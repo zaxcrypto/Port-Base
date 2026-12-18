@@ -94,8 +94,8 @@ function initFloatingOrb(): void {
   // the worker's shared cache makes repeat views and tab switches free.
   const xProfileWidget = onX
     ? createXProfileWidget({
-        sendRequest: async (handle, xUserId) => {
-          const response = (await sendRuntimeMessage(xProfileFetchMessage(handle, xUserId))) as XProfileFetchResult | null;
+        sendRequest: async (handle, xUserId, networkMode) => {
+          const response = (await sendRuntimeMessage(xProfileFetchMessage(handle, xUserId, networkMode))) as XProfileFetchResult | null;
           if (!response || typeof response !== "object") return null;
           return {
             ok: response.ok === true,
@@ -105,6 +105,7 @@ function initFloatingOrb(): void {
           };
         },
         webOrigin: WEB_ORIGIN,
+        getNetworkMode: () => sync.networkMode,
       })
     : null;
 
@@ -328,8 +329,12 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string): void => {
     if (area !== "local") return;
     if (SYNC_KEY in changes) {
+      const previousMode = sync.networkMode;
       sync = asSyncHint(changes[SYNC_KEY].newValue);
       applySyncedBrand();
+      // The widget's cached payload is strictly mode-scoped: a flip re-fetches both zones so a
+      // testnet payment can never render under the mainnet chrome (or the reverse).
+      if (sync.networkMode !== previousMode) xProfileWidget?.setNetworkMode(sync.networkMode);
     }
     if (EXT_MODE_KEY in changes) {
       extensionMode = asExtensionMode(changes[EXT_MODE_KEY].newValue);

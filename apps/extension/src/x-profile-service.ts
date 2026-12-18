@@ -3,6 +3,7 @@ import {
   X_PROFILE_CACHE_TTL_MS,
   X_USER_ID,
   type XProfileFetchResult,
+  type XProfileNetworkMode,
   type XProfilePayload,
 } from "./x-profile-shared.ts";
 
@@ -20,7 +21,7 @@ interface CacheEntry {
 }
 
 export interface XProfileServiceDeps {
-  fetcher: (handle: string, xUserId?: string | null) => Promise<{ status: number; body: unknown }>;
+  fetcher: (handle: string, xUserId: string | null, networkMode: XProfileNetworkMode) => Promise<{ status: number; body: unknown }>;
   readSession: (key: string) => Promise<unknown>;
   writeSession: (key: string, value: unknown) => Promise<void>;
   now: () => number;
@@ -28,14 +29,15 @@ export interface XProfileServiceDeps {
 
 const sessionKey = (handle: string) => `xprofile:${handle}`;
 
-/** A handle+ID pair caches separately: a pre-ID answer must never satisfy a post-ID request. */
-const cacheKey = (handle: string, xUserId?: string | null) => `${handle.toLowerCase()}:${xUserId ?? ""}`;
+/** A mode+handle+ID triple caches separately: a pre-ID or cross-mode answer must never satisfy a later request. */
+const cacheKey = (handle: string, xUserId: string | null, networkMode: XProfileNetworkMode) =>
+  `${networkMode}:${handle.toLowerCase()}:${xUserId ?? ""}`;
 
 /** Short negative backoff after a failed fetch so a multi-tab burst never hammers the site during an outage or 429. */
 export const ERROR_COOLDOWN_MS = 15_000;
 
 export function createXProfileService(deps: XProfileServiceDeps): {
-  get(handle: string, xUserId?: string | null): Promise<XProfileFetchResult>;
+  get(handle: string, xUserId?: string | null, networkMode?: XProfileNetworkMode): Promise<XProfileFetchResult>;
 } {
   const memory = new Map<string, CacheEntry>();
   const inFlight = new Map<string, Promise<XProfileFetchResult>>();
@@ -56,11 +58,11 @@ export function createXProfileService(deps: XProfileServiceDeps): {
     return { at: candidate.at, result: { status: result.status, payload } };
   };
 
-  async function fetchAndCache(key: string, handle: string, xUserId?: string | null): Promise<XProfileFetchResult> {
+  async function fetchAndCache(key: string, handle: string, xUserId: string | null, networkMode: XProfileNetworkMode): Promise<XProfileFetchResult> {
     let status = 0;
     let payload: XProfilePayload | null = null;
     try {
-      const response = await deps.fetcher(handle, xUserId);
+      const response = await deps.fetcher(handle, xUserId, networkMode);
       status = response.status;
       payload = asXProfilePayload(response.body);
     } catch {
@@ -79,8 +81,8 @@ export function createXProfileService(deps: XProfileServiceDeps): {
   }
 
   return {
-    get(handle: string, xUserId?: string | null): Promise<XProfileFetchResult> {
-      const key = cacheKey(handle, xUserId);
+    get(handle: string, xUserId: string | null = null, networkMode: XProfileNetworkMode = "mainnet"): Promise<XProfileFetchResult> {
+      const key = cacheKey(handle, xUserId, networkMode);
       const hit = fresh(memory.get(key) ?? null);
       if (hit) return Promise.resolve({ ok: true, status: hit.result.status, payload: hit.result.payload, cached: true });
 
@@ -101,7 +103,7 @@ export function createXProfileService(deps: XProfileServiceDeps): {
           memory.set(key, sessionHit);
           return { ok: true, status: sessionHit.result.status, payload: sessionHit.result.payload, cached: true };
         }
-        return fetchAndCache(key, handle, xUserId);
+        return fetchAndCache(key, handle, xUserId, networkMode);
       })();
 
       inFlight.set(key, task);
@@ -115,9 +117,15 @@ export function createXProfileService(deps: XProfileServiceDeps): {
 }
 
 /** The exact payload the worker's fetch sends: no credentials, public cacheable read. */
-export function xProfileEndpointUrl(origin: string, handle: string, xUserId?: string | null): string {
+export function xProfileEndpointUrl(
+  origin: string,
+  handle: string,
+  xUserId?: string | null,
+  networkMode: XProfileNetworkMode = "mainnet",
+): string {
   const url = new URL("/api/public/x-profile", origin);
   url.searchParams.set("handle", handle);
   if (typeof xUserId === "string" && X_USER_ID.test(xUserId)) url.searchParams.set("xUserId", xUserId);
+  url.searchParams.set("networkMode", networkMode === "testnet" ? "testnet" : "mainnet");
   return url.toString();
 }

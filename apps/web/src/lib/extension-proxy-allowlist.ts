@@ -33,7 +33,7 @@ const ALLOWED_PROXY_GET_PATTERNS = [
 ];
 
 const ALLOWED_PROXY_PUT_EXACT = new Set([
-  // The mode toggle must persist from inside the cookie-blocked panel frame; a 401 revert loop
+  // The mode toggle must persist the server preference from inside the cookie-blocked panel frame; a 401 revert loop
   // is what fed the mainnet<->testnet oscillation.
   "/api/settings/network-mode",
 ]);
@@ -50,6 +50,7 @@ const ALLOWED_PROXY_POST_EXACT = new Set([
   "/api/notifications/read",
   "/api/refunds/claim",
   "/api/gas/preflight",
+  "/api/wallet/refresh",
 ]);
 
 const ALLOWED_PROXY_POST_PATTERNS = [

@@ -361,3 +361,9 @@ test("active-call validator and poller promote accepted calls to connecting or a
   assert.equal(synced.length, 1);
   assert.equal(synced[0]?.phase, "connecting");
 });
+
+test("idle cadence is a relaxed 30s; ringing still polls fast", () => {
+  assert.equal(ACTIVE_CALL_IDLE_INTERVAL_MS, 30_000, "idle browsers poll at 2 req/min, not 15");
+  assert.equal(ACTIVE_CALL_RING_INTERVAL_MS, 2_000, "ring/connecting cadence stays fast");
+  assert.ok(ACTIVE_CALL_IDLE_INTERVAL_MS > ACTIVE_CALL_RING_INTERVAL_MS);
+});

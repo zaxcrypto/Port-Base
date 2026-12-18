@@ -201,7 +201,7 @@ test("worker service falls back to the session cache across worker restarts", as
       fetches += 1;
       return { status: 200, body: payload() };
     },
-    readSession: async (key) => (key === "xprofile:jesse:" ? stored : undefined),
+    readSession: async (key) => (key === "xprofile:mainnet:jesse:" ? stored : undefined),
     writeSession: async () => {},
     now: () => Date.now(),
   });
@@ -293,19 +293,19 @@ test("formatCompactRelativeTime and formatCompactExpiry render the compact label
 test("xProfileEndpointUrl targets the public endpoint with handle and optional user ID", () => {
   assert.equal(
     xProfileEndpointUrl("https://fazer.pro", "jesse"),
-    "https://fazer.pro/api/public/x-profile?handle=jesse",
+    "https://fazer.pro/api/public/x-profile?handle=jesse&networkMode=mainnet",
   );
   assert.equal(
     xProfileEndpointUrl("https://fazer.pro", "jesse", "44196397"),
-    "https://fazer.pro/api/public/x-profile?handle=jesse&xUserId=44196397",
+    "https://fazer.pro/api/public/x-profile?handle=jesse&xUserId=44196397&networkMode=mainnet",
   );
   assert.equal(
     xProfileEndpointUrl("https://fazer.pro", "jesse", "not-numeric"),
-    "https://fazer.pro/api/public/x-profile?handle=jesse",
+    "https://fazer.pro/api/public/x-profile?handle=jesse&networkMode=mainnet",
   );
   assert.equal(
     xProfileEndpointUrl("https://fazer.pro", "jesse", null),
-    "https://fazer.pro/api/public/x-profile?handle=jesse",
+    "https://fazer.pro/api/public/x-profile?handle=jesse&networkMode=mainnet",
   );
 });
 
@@ -327,7 +327,7 @@ test("content script wiring: widget places on X only, fetches through the worker
   assert.ok(contentSrc.includes("createXProfileWidget"), "widget created");
   assert.ok(contentSrc.includes("xProfileWidget?.place()"), "placed in the shared mutation cycle");
   assert.ok(contentSrc.includes("xProfileWidget?.teardown()"), "torn down with everything else");
-  assert.ok(contentSrc.includes("sendRuntimeMessage(xProfileFetchMessage(handle, xUserId))"), "fetches only via the worker");
+  assert.ok(contentSrc.includes("sendRuntimeMessage(xProfileFetchMessage(handle, xUserId, networkMode))"), "fetches only via the worker");
   assert.equal(/console\.(log|info|debug)/.test(contentSrc), false, "no console spam in content script");
 });
 
@@ -478,9 +478,9 @@ test("extractXUserIdFromDom also probes the follow button and /i/user/ link insi
 
 test("user ID flows end to end: DOM -> message -> worker -> URL", () => {
   assert.ok(widgetSrc.includes("extractXUserIdFromDom(document, current)"), "the content side extracts the ID");
-  assert.ok(widgetSrc.includes("sendRequest(next, xUserId)"), "the widget passes the ID through");
-  assert.ok(contentSrc.includes("xProfileFetchMessage(handle, xUserId)"), "the message carries it");
-  assert.ok(backgroundSrc.includes("xProfileEndpointUrl(WEB_ORIGIN, handle, xUserId)"), "the worker puts it on the URL");
+  assert.ok(widgetSrc.includes("sendRequest(next, xUserId, networkMode)"), "the widget passes the ID through");
+  assert.ok(contentSrc.includes("xProfileFetchMessage(handle, xUserId, networkMode)"), "the message carries it");
+  assert.ok(backgroundSrc.includes("xProfileEndpointUrl(WEB_ORIGIN, handle, xUserId, networkMode)"), "the worker puts it on the URL");
   assert.ok(backgroundSrc.includes("message.xUserId ?? null"), "the worker forwards the message field");
 });
 
