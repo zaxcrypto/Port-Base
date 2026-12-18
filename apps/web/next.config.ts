@@ -2,6 +2,13 @@ import type { NextConfig } from "next";
 
 const EMBED_PERMISSIONS_POLICY = "camera=(self), microphone=(self), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self), clipboard-write=(self)";
 
+// Baseline CSP shared by every route group: no plugins, no foreign <base>, no cross-origin form
+// posts. script-src keeps 'unsafe-inline' because Next.js emits inline RSC hydration scripts and
+// the app ships three inline boot scripts; the only external script origin is the Telegram WebApp
+// SDK loaded dynamically from https://telegram.org (see src/app/layout.tsx).
+const BASELINE_CSP =
+  "object-src 'none'; base-uri 'self'; form-action 'self'; script-src 'self' 'unsafe-inline' https://telegram.org";
+
 const EXTENSION_EMBED_HEADERS = [
   {
     key: "Content-Security-Policy",
@@ -14,7 +21,7 @@ const EXTENSION_EMBED_HEADERS = [
     // design and the frame dies with ERR_BLOCKED_BY_RESPONSE. `https:` admits any secure outer
     // page; clickjacking resistance for money movement does not come from this list but from the
     // mandatory useInPlainView check plus the passkey/PIN step-up every execution requires.
-    value: "frame-ancestors 'self' chrome-extension: https:",
+    value: `${BASELINE_CSP}; frame-ancestors 'self' chrome-extension: https:`,
   },
   {
     key: "Permissions-Policy",
@@ -27,7 +34,7 @@ const EXTENSION_EMBED_HEADERS = [
 const EXTENSION_ONLY_EMBED_HEADERS = [
   {
     key: "Content-Security-Policy",
-    value: "frame-ancestors 'self' chrome-extension: https://web.telegram.org https://*.telegram.org",
+    value: `${BASELINE_CSP}; frame-ancestors 'self' chrome-extension: https://web.telegram.org https://*.telegram.org`,
   },
   {
     key: "Permissions-Policy",
@@ -61,15 +68,15 @@ const nextConfig: NextConfig = {
   },
   images: {
     remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "images.unsplash.com",
-      },
-      { protocol: "https", hostname: "pbs.twimg.com" },
-      { protocol: "https", hostname: "avatars.githubusercontent.com" },
-      { protocol: "https", hostname: "cdn.discordapp.com" },
-      { protocol: "https", hostname: "lh3.googleusercontent.com" },
-      { protocol: "https", hostname: "imagedelivery.net" },
+      // Social profile avatars only (see src/components/social-avatar.tsx); each host is pinned
+      // to the path prefix that actually serves those images so the optimizer cannot be turned
+      // into a fetch proxy for arbitrary content on the same CDN.
+      { protocol: "https", hostname: "pbs.twimg.com", pathname: "/profile_images/**" },
+      { protocol: "https", hostname: "avatars.githubusercontent.com", pathname: "/u/**" },
+      { protocol: "https", hostname: "cdn.discordapp.com", pathname: "/avatars/**" },
+      { protocol: "https", hostname: "cdn.discordapp.com", pathname: "/embed/avatars/**" },
+      { protocol: "https", hostname: "lh3.googleusercontent.com", pathname: "/a/**" },
+      { protocol: "https", hostname: "lh3.googleusercontent.com", pathname: "/a-/**" },
     ],
     localPatterns: [{ pathname: "/**" }],
   },
@@ -90,7 +97,7 @@ const nextConfig: NextConfig = {
         headers: [
           // Telegram WebApp browsers (web.telegram.org, *.telegram.org) and Fazer's own extension may
           // frame the app; every other origin is denied so no third-party site can clickjack a payment.
-          { key: "Content-Security-Policy", value: "frame-ancestors 'self' chrome-extension: https://web.telegram.org https://*.telegram.org" },
+          { key: "Content-Security-Policy", value: `${BASELINE_CSP}; frame-ancestors 'self' chrome-extension: https://web.telegram.org https://*.telegram.org` },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           // QR scanning needs the camera and voice/video calls the mic; nothing else is granted.

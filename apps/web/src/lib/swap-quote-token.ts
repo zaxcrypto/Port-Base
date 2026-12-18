@@ -1,4 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { asc, eq, inArray, lt } from "drizzle-orm";
+import type { Database } from "@/db/client";
+import { usedSwapQuoteJtis } from "@/db/schema";
 import { claimLinkSecret } from "./env";
 
 /**
@@ -11,6 +14,10 @@ import { claimLinkSecret } from "./env";
  */
 export interface SwapQuoteTokenPayload {
   v: number;
+  /** The authenticated user the quote was minted for; execution refuses any other account. */
+  userId: string;
+  /** Single-use quote ID; execution consumes it so one quote can never swap twice. */
+  jti: string;
   sellToken: string;
   buyToken: string;
   sellAmount: string;
@@ -64,6 +71,10 @@ export function verifySwapQuoteToken(
     return null;
   }
   if (
+    typeof parsed.userId !== "string" ||
+    parsed.userId.length === 0 ||
+    typeof parsed.jti !== "string" ||
+    parsed.jti.length === 0 ||
     typeof parsed.sellToken !== "string" ||
     typeof parsed.buyToken !== "string" ||
     typeof parsed.sellAmount !== "string" ||
@@ -75,6 +86,8 @@ export function verifySwapQuoteToken(
   }
   return {
     v: typeof parsed.v === "number" ? parsed.v : 1,
+    userId: parsed.userId,
+    jti: parsed.jti,
     sellToken: parsed.sellToken,
     buyToken: parsed.buyToken,
     sellAmount: parsed.sellAmount,
@@ -83,4 +96,49 @@ export function verifySwapQuoteToken(
     exp: parsed.exp,
     ...(typeof parsed.provider === "string" ? { provider: parsed.provider } : {}),
   };
+}
+
+/**
+ * Single-use quote replay protection, backed by the `used_swap_quote_jtis` primary key so the
+ * claim is atomic across every Vercel instance - an in-memory map would let the same token
+ * execute once per instance. Postgres errors fail closed (throw), never silently degrade.
+ */
+
+/** True when this quote ID already executed (or is mid-execution) and must not run again. */
+export async function isSwapQuoteJtiUsed(database: Database, jti: string): Promise<boolean> {
+  const rows = await database
+    .select({ jti: usedSwapQuoteJtis.jti })
+    .from(usedSwapQuoteJtis)
+    .where(eq(usedSwapQuoteJtis.jti, jti))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/**
+ * Atomically claims a quote ID: true for the first caller, false for every later one. Called
+ * only after the user's approval has passed so a wrong PIN or cancelled passkey never burns
+ * the quote - but always before any on-chain work, so two concurrent executions of the same
+ * token can never both proceed. `expiresAt` mirrors the token's `exp` for the pruner.
+ */
+export async function claimSwapQuoteJti(database: Database, jti: string, expiresAt: Date): Promise<boolean> {
+  const rows = await database
+    .insert(usedSwapQuoteJtis)
+    .values({ jti, expiresAt })
+    .onConflictDoNothing({ target: usedSwapQuoteJtis.jti })
+    .returning({ jti: usedSwapQuoteJtis.jti });
+  return rows.length > 0;
+}
+
+/** Deletes a bounded batch of dead rows so the table stays small off the hot path. */
+export async function pruneExpiredSwapQuoteJtis(database: Database, now: Date = new Date(), limit = 100): Promise<number> {
+  const expired = await database
+    .select({ jti: usedSwapQuoteJtis.jti })
+    .from(usedSwapQuoteJtis)
+    .where(lt(usedSwapQuoteJtis.expiresAt, now))
+    .orderBy(asc(usedSwapQuoteJtis.expiresAt))
+    .limit(limit);
+  if (expired.length === 0) return 0;
+  const jtis = expired.map((row) => row.jti);
+  await database.delete(usedSwapQuoteJtis).where(inArray(usedSwapQuoteJtis.jti, jtis));
+  return jtis.length;
 }

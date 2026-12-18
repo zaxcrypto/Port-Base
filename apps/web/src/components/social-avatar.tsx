@@ -10,7 +10,6 @@ const OPTIMIZED_AVATAR_HOSTS = new Set([
   "avatars.githubusercontent.com",
   "cdn.discordapp.com",
   "lh3.googleusercontent.com",
-  "imagedelivery.net",
 ]);
 
 /**

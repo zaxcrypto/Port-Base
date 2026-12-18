@@ -28,7 +28,7 @@ describe("swap pricing audit", () => {
   it("round-trip $10 METAc -> SPCXc -> MAX -> USDC returns strictly less than $10 with zero drift", () => {
     const sellAmount = (10 / META_NAV).toFixed(8);
     const leg1 = buildReferenceSwapQuote(
-      { sellToken: "METAc", buyToken: "SPCXc", sellAmount, sellPrice: META_NAV, buyPrice: SPCX_NAV },
+      { sellToken: "METAc", buyToken: "SPCXc", sellAmount, sellPrice: META_NAV, buyPrice: SPCX_NAV, userId: "user-1", jti: "jti-1" },
       sign,
     );
     expect(leg1).not.toBeNull();
@@ -45,7 +45,7 @@ describe("swap pricing audit", () => {
     expect(maxAmount).toBe(Number(maxAmount).toFixed(8).replace(/\.?0+$/, ""));
 
     const leg2 = buildReferenceSwapQuote(
-      { sellToken: "SPCXc", buyToken: "USDC", sellAmount: maxAmount, sellPrice: SPCX_NAV, buyPrice: 1 },
+      { sellToken: "SPCXc", buyToken: "USDC", sellAmount: maxAmount, sellPrice: SPCX_NAV, buyPrice: 1, userId: "user-1", jti: "jti-2" },
       sign,
     );
     expect(leg2).not.toBeNull();

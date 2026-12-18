@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { isProxyableApiPath } from "@/lib/extension-proxy-allowlist";
 import { isPinnedExtensionOrigin, resolvePinnedExtensionIds } from "@/lib/fazer-extension-ids";
 import { isCrossSiteRequest } from "@/lib/fetch-metadata";
 import { apiError } from "@/lib/http";
@@ -51,43 +52,23 @@ export function proxy(request: NextRequest) {
     return;
   }
   const origin = request.headers.get("origin");
-  const path = request.nextUrl.pathname;
+  // The raw (still-encoded) pathname: the allowlist itself rejects %2e/%2f/%5c and "..", and
+  // checking pre-normalization keeps an encoded slash from ever sneaking past it.
+  const rawPath = new URL(request.url).pathname;
   const extensionAllowed = isAllowedExtensionOrigin(origin);
-  if (
-    request.method === "GET" &&
-    (path === "/api/notifications/latest" || path === "/api/extension/sync") &&
-    extensionAllowed
-  ) {
-    return;
-  }
   // Only the Fazer browser extension's background worker (Origin: chrome-extension://<id>) may
   // proxy allowlisted reads and payment-intent mutations on behalf of a framed X Profile Pay sheet.
-  // Browsers forbid websites from forging chrome-extension:// Origin headers.
-  const isExtensionGet =
-    request.method === "GET" &&
-    (path === "/api/me" ||
-      path === "/api/wallet" ||
-      path === "/api/security/app-lock/status" ||
-      path === "/api/settings/network-mode" ||
-      path === "/api/send/quote" ||
-      path === "/api/public/x-profile" ||
-      path.startsWith("/api/resolve/") ||
-      path.startsWith("/api/verify/intents") ||
-      path.startsWith("/api/payments/"));
-  const isExtensionPost =
-    request.method === "POST" &&
-    (path === "/api/send/quote" ||
-      path === "/api/security/app-lock/verify" ||
-      path === "/api/security/app-lock/lock" ||
-      path === "/api/security/app-lock/extend" ||
-      path === "/api/pin/verify" ||
-      path === "/api/auth/2fa/verify/passkey/options" ||
-      path === "/api/verify/intents" ||
-      /^\/api\/verify\/intents\/[^/]+\/(execute|passkey|cancel)$/.test(path) ||
-      /^\/api\/chat\/calls\/[0-9a-f-]{36}\/(decline|end)$/i.test(path) ||
-      path === "/api/notifications/push/subscribe");
-  const isExtensionDelete = request.method === "DELETE" && path === "/api/notifications/push/unsubscribe";
-  if (extensionAllowed && (isExtensionGet || isExtensionPost || isExtensionDelete)) {
+  // Browsers forbid websites from forging chrome-extension:// Origin headers. The route list is
+  // the shared v0.2.8 allowlist (extension-proxy-allowlist.ts, mirrored by the extension's
+  // sync-store.ts) plus the worker's own non-proxied endpoints below.
+  const extraExtensionRoute =
+    (request.method === "GET" &&
+      (rawPath === "/api/notifications/latest" || rawPath === "/api/public/x-profile")) ||
+    (request.method === "POST" &&
+      (rawPath === "/api/notifications/push/subscribe" ||
+        /^\/api\/chat\/calls\/[0-9a-f-]{36}\/(decline|end)$/i.test(rawPath))) ||
+    (request.method === "DELETE" && rawPath === "/api/notifications/push/unsubscribe");
+  if (extensionAllowed && (isProxyableApiPath(rawPath, request.method) || extraExtensionRoute)) {
     return;
   }
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? request.nextUrl.host;
