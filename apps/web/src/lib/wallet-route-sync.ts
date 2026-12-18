@@ -7,7 +7,7 @@ import type { NetworkMode } from "./network-mode";
  * Wallet events (send/swap/claim/bridge/gateway/webhook) drop the entry eagerly via
  * `deleteWalletRouteSyncEntriesForUser`, so a write never leaves a stale balance inside the window.
  */
-export const WALLET_ROUTE_SYNC_TTL_MS = 25_000;
+export const WALLET_ROUTE_SYNC_TTL_MS = 60_000;
 const MAX_ENTRIES = 2_000;
 
 interface CacheEntry<T> {

@@ -85,9 +85,11 @@ async function handleGet(request: Request) {
 
   const user = await requireUser();
   if (user instanceof Response) return user;
-  const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+  const [lockBlock, limited] = await Promise.all([
+    requireAppLockReadAccess(db(), request, user.id),
+    limitRequest(`settings-read:${user.id}`, 60),
+  ]);
   if (lockBlock) return lockBlock;
-  const limited = await limitRequest(`settings-read:${user.id}`, 60);
   if (limited) return limited;
   const [current, spentUnits, links, twoFactor] = await Promise.all([
     getSettings(db(), user.id),

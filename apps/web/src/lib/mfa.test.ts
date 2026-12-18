@@ -13,6 +13,7 @@ import {
   generateTotpSecret,
   hashMfaPassword,
   hashRecoveryCode,
+  meMfaSummaryFromRow,
   MFA_RECOVERY_CODE_COUNT,
   MFA_STEP_UP_TTL_MS,
   resolveMfaEncryptionKey,
@@ -98,6 +99,40 @@ describe("2FA AES-256-GCM Secret Encryption", () => {
     // Derives deterministic HKDF key from BETTER_AUTH_SECRET when MFA_ENCRYPTION_KEY is unset
     const derived = resolveMfaEncryptionKey({ BETTER_AUTH_SECRET: "x".repeat(48) });
     expect(derived.length).toBe(32);
+  });
+});
+
+describe("meMfaSummaryFromRow", () => {
+  const baseRow = {
+    enabled: true,
+    totpSecretEnc: "v1:abc",
+    totpVerifiedAt: new Date(),
+    securityPasswordHash: "scrypt:xyz",
+    requireInternal2fa: true,
+  } as Parameters<typeof meMfaSummaryFromRow>[0];
+
+  it("mirrors getMfaStatus fields /api/me reads, from the row plus known approval facts", () => {
+    expect(meMfaSummaryFromRow(baseRow, { hasPasskey: true, hasPin: true })).toEqual({
+      enabled: true,
+      totpConfigured: true,
+      hasPasskey: true,
+      hasPin: true,
+      hasSecurityPassword: false,
+      requireInternal2fa: true,
+    });
+  });
+
+  it("counts a security password only when no PIN shadows it, and survives a missing row", () => {
+    expect(meMfaSummaryFromRow(baseRow, { hasPasskey: false, hasPin: false }).hasSecurityPassword).toBe(true);
+    const empty = meMfaSummaryFromRow(undefined, { hasPasskey: false, hasPin: false });
+    expect(empty).toEqual({
+      enabled: false,
+      totpConfigured: false,
+      hasPasskey: false,
+      hasPin: false,
+      hasSecurityPassword: false,
+      requireInternal2fa: false,
+    });
   });
 });
 

@@ -18,7 +18,7 @@ import { acquireSseSlot } from "@/lib/sse-limits";
 import { requireUser } from "@/lib/session";
 import { subscribeWalletLockEvents } from "@/lib/wallet-events";
 
-export const maxDuration = 60;
+export const maxDuration = 200;
 
 /**
  * GET /api/chat/stream

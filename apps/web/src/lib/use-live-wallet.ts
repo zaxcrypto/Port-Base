@@ -435,7 +435,9 @@ function ensureWalletLeader(): TabLeader<WalletTabBroadcast> {
   walletLeader = createTabLeader<WalletTabBroadcast>("wallet-stream", {
     canLead: () =>
       typeof document === "undefined" ||
-      (document.visibilityState === "visible" && !appLockBlocksLiveReads()),
+      (!appLockBlocksLiveReads() &&
+        !walletVisibilityController.isPaused() &&
+        (document.visibilityState === "visible" || walletTabWasVisible)),
     onRoleChange: (leader) => {
       if (subscribers.size === 0) return;
       if (leader) {
@@ -732,10 +734,22 @@ function closeSharedStream() {
   streamOpen = false;
 }
 
+// The tab holds its stream and its leader lease through a 30s hidden grace window, so a
+// quick alt-tab costs nothing; only a real pause steps down, closes the stream, and arms
+// the resume-time catch-up fetch.
 const walletVisibilityController = createVisibilitySseController({
-  onPause: closeSharedStream,
-  onResume: () => {
+  onPause: () => {
+    walletLeader?.stepDown();
+    closeSharedStream();
+  },
+  onResume: (wasPaused) => {
     if (subscribers.size === 0) return;
+    // Resume work only after a real pause, or when a tab that started hidden becomes
+    // visible for the first time without a stream (openSharedStream dedupes the rest).
+    if (!wasPaused && sharedSource) return;
+    fallbackFailures = 0;
+    fallbackNextAllowedAt = 0;
+    walletLeader?.evaluate();
     openSharedStream();
     for (const sub of subscribers) sub.onVisible();
   },
@@ -805,15 +819,13 @@ export function resetLiveWalletState(): void {
   }
 }
 
+// True once the tab has been visible at least once, so a tab loaded hidden never claims the
+// leader lease for streams it cannot open anyway.
+let walletTabWasVisible = typeof document !== "undefined" && document.visibilityState === "visible";
+
 function handleVisibilityChange() {
   if (subscribers.size === 0) return;
-  if (document.visibilityState === "hidden") {
-    walletLeader?.stepDown();
-  } else {
-    fallbackFailures = 0;
-    fallbackNextAllowedAt = 0;
-    walletLeader?.evaluate();
-  }
+  if (document.visibilityState === "visible") walletTabWasVisible = true;
   walletVisibilityController.handleVisibilityChange();
 }
 
@@ -881,6 +893,7 @@ function handleOnlineEvent(): void {
 
 function subscribeToWalletStream(sub: StreamSubscriber): () => void {
   subscribers.add(sub);
+  if (typeof document !== "undefined" && document.visibilityState === "visible") walletTabWasVisible = true;
   attachWalletSnapshotLockGuard();
   ensureWalletLeader();
   if (!visibilityListenerAttached && typeof document !== "undefined") {

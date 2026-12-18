@@ -101,11 +101,11 @@ describe("chat-stream bounded lifecycle and mount gating", () => {
     expect(read("src/features/chat/chat-context.tsx")).toContain("shouldConnectChatStream");
   });
 
-  it("rotates the chat stream at 50s under a 60s duration budget", () => {
-    expect(CHAT_STREAM_LIFETIME_MS).toBe(50_000);
+  it("rotates the chat stream at 180s under a 200s duration budget", () => {
+    expect(CHAT_STREAM_LIFETIME_MS).toBe(180_000);
     expect(CHAT_STREAM_HEARTBEAT_MS).toBe(10_000);
     const route = read("src/app/api/chat/stream/route.ts");
-    expect(route).toContain("export const maxDuration = 60");
+    expect(route).toContain("export const maxDuration = 200");
     expect(route).toContain("presenceConnect");
     expect(route).toContain("presenceDisconnect");
   });

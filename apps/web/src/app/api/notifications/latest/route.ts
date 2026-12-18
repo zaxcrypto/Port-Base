@@ -45,12 +45,15 @@ export async function GET(request: Request) {
     const user = await requireUser();
     if (user instanceof Response) return user;
 
-    const limited = await limitRequest(`notifications-latest:${user.id}`, 120);
+    // Rate limit and the lock gate run in parallel: neither depends on the other and this
+    // endpoint is polled by the extension watcher, so the saved round-trip is the win.
+    const [limited, lockBlock] = await Promise.all([
+      limitRequest(`notifications-latest:${user.id}`, 120),
+      // Locked sessions never stream or read private data: the server re-verifies the unlock
+      // cookie and force-lock state on every connect, so a locked tab cannot keep leeching balances.
+      requireAppLockReadAccess(db(), request, user.id),
+    ]);
     if (limited) return limited;
-
-    // Locked sessions never stream or read private data: the server re-verifies the unlock
-    // cookie and force-lock state on every connect, so a locked tab cannot keep leeching balances.
-    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
     if (lockBlock) return lockBlock;
 
     const rawDeclineCall = searchParams.get("declineCall");

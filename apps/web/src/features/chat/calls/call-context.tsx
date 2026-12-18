@@ -1518,7 +1518,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     let consecutivePollFailures = 0;
     let nextPollAllowedAt = 0;
     let lastIdleSyncAt = 0;
-    const IDLE_WAKE_COOLDOWN_MS = 15_000;
+    const IDLE_WAKE_COOLDOWN_MS = 60_000;
     const syncActiveCall = async (force = false) => {
       if (cancelled || startingRef.current) return;
       // A latched (signed-out) context has nothing to ring for: halt the ledger poll entirely
@@ -1624,6 +1624,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
     }, 3_000);
     const onWake = () => {
+      // Hidden tabs never idle-wake: a backgrounded focus event must not fan out reads.
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       consecutivePollFailures = 0;
       nextPollAllowedAt = 0;
       void syncActiveCall();

@@ -285,12 +285,10 @@ export function createTabLeader<T = unknown>(
     stepDown();
   };
 
+  // Hidden tabs run eligibility through canLead like every other evaluation, so a
+  // grace-period consumer may keep the lease briefly while default canLead still releases.
   const onVisibility = () => {
-    if (document.visibilityState === "hidden") {
-      stepDown();
-    } else {
-      evaluate();
-    }
+    evaluate();
   };
 
   window.addEventListener("storage", onStorage);

@@ -10,6 +10,10 @@ describe("runCoalescedWalletSync", () => {
     clearWalletRouteSyncCacheForTests();
   });
 
+  it("caches non-forced wallet reads for 60 seconds", () => {
+    expect(WALLET_ROUTE_SYNC_TTL_MS).toBe(60_000);
+  });
+
   it("coalesces 5 concurrent requests for the same user into 1 upstream call", async () => {
     let resolveLoader!: (value: { balance: string }) => void;
     const loader = vi.fn(

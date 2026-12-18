@@ -396,6 +396,44 @@ export async function getMfaStatus(database: Database, userId: string, now: Date
   };
 }
 
+/** The `/api/me` slice of `MfaStatus`; passkey count and the PIN flag already ride `approvalStatus`. */
+export type MeMfaSummary = Pick<
+  MfaStatus,
+  "enabled" | "totpConfigured" | "hasPasskey" | "hasPin" | "hasSecurityPassword" | "requireInternal2fa"
+>;
+
+/** Build the `/api/me` MFA fields from a `userMfaSettings` row plus facts `approvalStatus` already read. */
+export function meMfaSummaryFromRow(
+  settingsRow: typeof userMfaSettings.$inferSelect | undefined,
+  known: { hasPasskey: boolean; hasPin: boolean },
+): MeMfaSummary {
+  return {
+    enabled: settingsRow?.enabled === true,
+    totpConfigured: Boolean(settingsRow?.totpSecretEnc && settingsRow?.totpVerifiedAt),
+    hasPasskey: known.hasPasskey,
+    hasPin: known.hasPin,
+    hasSecurityPassword: !known.hasPin && Boolean(settingsRow?.securityPasswordHash),
+    requireInternal2fa: settingsRow?.requireInternal2fa === true,
+  };
+}
+
+/**
+ * Lean `/api/me` MFA lookup: one `userMfaSettings` read instead of `getMfaStatus`'s four
+ * (the passkey count and PIN flag arrive via `known`; the recovery-code count is unused there).
+ */
+export async function getMeMfaSummary(
+  database: Database,
+  userId: string,
+  known: { hasPasskey: boolean; hasPin: boolean },
+): Promise<MeMfaSummary> {
+  const [settingsRow] = await database
+    .select()
+    .from(userMfaSettings)
+    .where(eq(userMfaSettings.userId, userId))
+    .limit(1);
+  return meMfaSummaryFromRow(settingsRow, known);
+}
+
 export async function getMfaMethods(
   database: Database,
   userId: string,

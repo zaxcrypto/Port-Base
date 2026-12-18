@@ -10,6 +10,7 @@ import {
   sessionRetryDelay,
   sessionRevalidateDelay,
   settleSession,
+  shouldRevalidateSession,
   toSession,
 } from "./session-state";
 
@@ -185,14 +186,42 @@ describe("sessionRetryDelay", () => {
 });
 
 describe("sessionRevalidateDelay", () => {
+  it("uses a 60s opportunistic cooldown", () => {
+    expect(SESSION_REVALIDATE_MIN_MS).toBe(60_000);
+  });
+
   it("fetches now once the cooldown has passed", () => {
     expect(sessionRevalidateDelay(0, SESSION_REVALIDATE_MIN_MS)).toBe(0);
     expect(sessionRevalidateDelay(1000, 1000 + SESSION_REVALIDATE_MIN_MS + 1)).toBe(0);
   });
 
-  it("defers (rather than drops) a revalidation inside the cooldown to its end", () => {
+  it("reports the remaining cooldown inside the window", () => {
     expect(sessionRevalidateDelay(1000, 1000)).toBe(SESSION_REVALIDATE_MIN_MS);
     expect(sessionRevalidateDelay(1000, 4000)).toBe(SESSION_REVALIDATE_MIN_MS - 3000);
+  });
+});
+
+describe("shouldRevalidateSession", () => {
+  it("is true exactly when the cooldown has elapsed", () => {
+    expect(shouldRevalidateSession(0, SESSION_REVALIDATE_MIN_MS)).toBe(true);
+    expect(shouldRevalidateSession(1000, 1000 + SESSION_REVALIDATE_MIN_MS)).toBe(true);
+    expect(shouldRevalidateSession(1000, 1000 + SESSION_REVALIDATE_MIN_MS - 1)).toBe(false);
+  });
+});
+
+describe("session provider opportunistic revalidation", () => {
+  const src = readFileSync(new URL("../components/session.tsx", import.meta.url), "utf8");
+
+  it("drops triggers inside the 60s cooldown instead of deferring them", () => {
+    expect(src).toContain("sessionRevalidateDelay(lastFetched.current, Date.now()) > 0) return;");
+    expect(src).not.toContain("let deferred");
+    expect(src).not.toContain("clearTimeout(deferred)");
+  });
+
+  it("keeps storage and SESSION_REFRESH_EVENT refreshes immediate", () => {
+    expect(src).toContain("refreshNow(true)");
+    expect(src).toContain("window.addEventListener(SESSION_REFRESH_EVENT, onSessionRefreshEvent)");
+    expect(src).toContain('window.addEventListener("storage", onStorage)');
   });
 });
 

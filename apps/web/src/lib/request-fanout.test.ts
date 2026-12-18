@@ -34,8 +34,8 @@ describe("cold-open request discipline", () => {
   });
 
   it("the session/focus kick never fires chat fetches outside chat surfaces", () => {
-    const kick = chatContextSrc.slice(chatContextSrc.indexOf('window.addEventListener("fazer:session-signed-in", kick)'));
-    const effectStart = chatContextSrc.lastIndexOf("useEffect(() => {", chatContextSrc.indexOf('window.addEventListener("fazer:session-signed-in", kick)'));
+    const kick = chatContextSrc.slice(chatContextSrc.indexOf('window.addEventListener("fazer:session-signed-in", onSignedIn)'));
+    const effectStart = chatContextSrc.lastIndexOf("useEffect(() => {", chatContextSrc.indexOf('window.addEventListener("fazer:session-signed-in", onSignedIn)'));
     const effectHead = chatContextSrc.slice(effectStart, effectStart + 200);
     expect(effectHead).toContain("if (!isChatSurfaceOpen) return;");
     expect(kick.length).toBeGreaterThan(0);
