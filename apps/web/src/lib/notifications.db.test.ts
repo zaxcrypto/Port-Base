@@ -146,8 +146,8 @@ describeDb("notifications db", () => {
     expect(bPage.items[0]?.metadata?.sender?.userId).toBe(userA);
 
     // Sender gets zero SSE/badge traffic for their own outgoing message.
-    expect(aEvents).toEqual([{ unreadCount: 1, notificationId: ba.id, createdAt: expect.any(String), category: "chat" }]);
-    expect(bEvents).toEqual([{ unreadCount: 1, notificationId: ab.id, createdAt: expect.any(String), category: "chat" }]);
+    expect(aEvents).toEqual([{ unreadCount: 1, notificationId: ba.id, createdAt: expect.any(String), category: "chat", networkMode: expect.any(String) }]);
+    expect(bEvents).toEqual([{ unreadCount: 1, notificationId: ab.id, createdAt: expect.any(String), category: "chat", networkMode: expect.any(String) }]);
   });
 
   it("blocks self-attributed chat and call notifications at the central guard", async () => {
@@ -293,7 +293,7 @@ describeDb("notifications db", () => {
     unsub();
 
     expect(res).toEqual({ deletedCount: 3, unreadCount: 0 });
-    expect(events).toEqual([{ unreadCount: 0 }]);
+    expect(events).toEqual([{ unreadCount: 0, networkMode: expect.any(String) }]);
 
     const aPage = await listNotifications(t.db, { userId: userA });
     expect(aPage.totalCount).toBe(0);
