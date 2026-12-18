@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { DEFAULT_ORB_MATCHES } from "./orb-sites.ts";
 import { test } from "node:test";
 import {
   anyPollingRelevantTab,
@@ -35,9 +36,9 @@ test("isXHost and extension registration scope X DOM injection strictly to X", (
 
   const manifest = JSON.parse(readFileSync(new URL("../public/manifest.json", import.meta.url), "utf8"));
   const globalEntry = manifest.content_scripts.find((entry: { js: string[] }) => entry.js.includes("content.js"));
-  assert.deepEqual(globalEntry.matches, ["http://*/*", "https://*/*"]);
+  assert.deepEqual(globalEntry.matches, [...DEFAULT_ORB_MATCHES]);
   assert.equal(globalEntry.all_frames, false);
-  assert.deepEqual(manifest.web_accessible_resources[0].matches, ["http://*/*", "https://*/*"]);
+  assert.deepEqual(manifest.web_accessible_resources[0].matches, [...DEFAULT_ORB_MATCHES]);
 
   const content = readFileSync(new URL("./content.ts", import.meta.url), "utf8");
   assert.ok(content.includes("payButtonFor(X_SITE, teardown"));

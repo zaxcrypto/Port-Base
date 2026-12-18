@@ -3,6 +3,7 @@ import { revealWhenReady } from "./frame-reveal.ts";
 import { connectUnifiedIframeBridge } from "./iframe-bridge.ts";
 import { ALLOWED_EMBED_ORIGINS, asSyncHint, FAZER_CLOSE, FAZER_READY, isClose, isProfile, panelUrl, SYNC_KEY } from "./messages.ts";
 import { ORB_OPEN_URL_MESSAGE } from "./orb-notifications.ts";
+import { FLOAT_ALIVE_MESSAGE } from "./orb-lifecycle.ts";
 import { readLocalStorage, sendRuntimeMessage } from "./extension-context.ts";
 import { connectSettings } from "./settings-bridge.ts";
 
@@ -119,7 +120,23 @@ function tellParentReady(): void {
   if (mode === "pay" && parentOrigin && ALLOWED_EMBED_ORIGINS.has(parentOrigin) && window.parent !== window) {
     window.parent.postMessage({ type: FAZER_READY }, parentOrigin);
   }
+  tellParentAlive();
 }
+
+/**
+ * The content script's CSP watchdog arms when this frame starts loading float.html: a page whose
+ * strict frame-src CSP (or a missing web-accessible resource) blocks the load can never run this
+ * code, so silence itself is the signal. The ping carries no data, only proof the frame booted.
+ */
+function tellParentAlive(): void {
+  if (window.parent === window) return;
+  const parentOrigin = window.location.ancestorOrigins?.[0] ?? "*";
+  window.parent.postMessage({ type: FLOAT_ALIVE_MESSAGE }, parentOrigin);
+}
+
+// Ping immediately so the watchdog resolves on the earliest boot, and again once the framed
+// website reports ready (covered by tellParentReady inside revealWhenReady's callback).
+tellParentAlive();
 
 connectSettings(frame, WEB_ORIGIN);
 connectUnifiedIframeBridge(frame, WEB_ORIGIN);
