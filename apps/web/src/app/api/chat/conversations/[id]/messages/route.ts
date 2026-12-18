@@ -21,7 +21,9 @@ import {
   getOrDefaultChatSettings,
   isBlockedBetween,
 } from "@/lib/chat-server";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { callInfo } from "@/lib/chat-calls";
+import { readChatLockCookie, verifyChatLockCookie } from "@/lib/chat-lock-cookie";
 import { txUrl } from "@/lib/explorer";
 import { displayAssetAmount } from "@/lib/payments";
 import { apiError, badRequest, guarded } from "@/lib/http";
@@ -80,6 +82,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const limited = await limitRequest(`chat-msg-get:${user.id}`, 120);
     if (limited) return limited;
 
+    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+    if (lockBlock) return lockBlock;
+
     const { id: conversationId } = await context.params;
     if (!uuidSchema.safeParse(conversationId).success) {
       return apiError(400, "BAD_REQUEST", "Invalid conversation ID");
@@ -99,6 +104,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       getOrDefaultChatSettings(database, user.id),
       peerId ? getOrDefaultChatSettings(database, peerId) : Promise.resolve(null),
     ]);
+    if (participant.isLocked && mySettings.hasLockPin && !verifyChatLockCookie(readChatLockCookie(request), user.id)) {
+      return apiError(423, "CHAT_LOCKED", "Unlock Locked Chats with your Chat Lock PIN");
+    }
     const showReadReceipts = mySettings.sendReadReceipts && (peerSettings?.sendReadReceipts ?? true);
 
     const now = new Date();
@@ -412,21 +420,30 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       payment: paymentPayload,
     };
 
+    const senderName = senderProfile?.displayName || senderProfile?.username || "Fazer user";
     await publishChatEvent(database, [user.id, peerId], {
       type: "message:new",
       conversationId,
       messageId: inserted.id,
       userId: user.id,
-      data: { message: messageDto },
+      data: {
+        message: messageDto,
+        sender: { id: user.id, name: senderName, avatar: senderProfile?.avatarUrl ?? null },
+      },
     });
 
-    if (peerSettings.chatNotifications !== false) {
-      const senderName = senderProfile?.displayName || senderProfile?.username || "Fazer user";
+    const peerRow = partRows.find((r) => r.userId === peerId) ?? null;
+    const peerNotifEnabled =
+      parsed.data.kind === "payment"
+        ? peerSettings.paymentNotifications !== false
+        : peerSettings.chatNotifications !== false;
+    if (peerNotifEnabled && !peerRow?.isMuted) {
+      const lockedForPeer = Boolean(peerRow?.isLocked);
       await notifySafe(database, {
         userId: peerId,
         type: "system",
-        title: senderName,
-        body: "sent you a message",
+        title: lockedForPeer ? "Fazer" : senderName,
+        body: lockedForPeer ? "New locked message" : "sent you a message",
         dedupeKey: `chat-message:${conversationId}:${peerId}`,
         replaceOnConflict: true,
         metadata: {
@@ -434,12 +451,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
           actionUrl: `/chat?conversation=${conversationId}`,
           actionLabel: "Open Chat",
           conversationId,
-          sender: {
-            userId: user.id,
-            name: senderName,
-            username: senderProfile?.username,
-            avatarUrl: senderProfile?.avatarUrl ?? null,
-          },
+          sender: lockedForPeer
+            ? { userId: "", name: "", username: "", avatarUrl: null }
+            : {
+                userId: user.id,
+                name: senderName,
+                username: senderProfile?.username,
+                avatarUrl: senderProfile?.avatarUrl ?? null,
+              },
           status: "New message",
         },
         pushTag: `chat-${conversationId}`,

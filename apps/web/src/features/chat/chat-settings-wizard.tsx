@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Bell,
@@ -22,6 +22,7 @@ import { DrawerPortal } from "@/components/drawer-shell";
 import { usePushNotifications } from "@/components/push-notifications";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { useNetworkMode } from "@/lib/network-mode-client";
 import { useChat } from "./chat-context";
 import type { ChatAutoDeleteOption } from "./types";
 
@@ -30,6 +31,8 @@ export interface ChatSettingsWizardProps {
   onClose: () => void;
   onOpenOwnProfile?: () => void;
   onOpenChangeE2eePin?: () => void;
+  /** Lands directly on a sub-view when opened (e.g. "chat-lock" for PIN setup). */
+  initialView?: "root" | "chat-lock";
 }
 
 type WizardView =
@@ -47,10 +50,21 @@ export function ChatSettingsWizard({
   onClose,
   onOpenOwnProfile,
   onOpenChangeE2eePin,
+  initialView,
 }: ChatSettingsWizardProps) {
-  const { settings, updateSettings, blockedUsers, unblockUser, setChatLockPin } = useChat();
+  const { settings, updateSettings, blockedUsers, unblockUser, setChatLockPin, removeChatLockPin, conversations } = useChat();
+  const [networkMode] = useNetworkMode();
   const push = usePushNotifications();
   const [currentView, setCurrentView] = useState<WizardView>("root");
+  // Apply the caller's requested sub-view synchronously during render (the React-sanctioned
+  // adjust-during-render pattern, so opening straight to "chat-lock" never flashes "root").
+  const [appliedInitialView, setAppliedInitialView] = useState<"root" | "chat-lock" | null>(null);
+  if (!isOpen && appliedInitialView !== null) {
+    setAppliedInitialView(null);
+  } else if (isOpen && initialView && appliedInitialView !== initialView) {
+    setAppliedInitialView(initialView);
+    setCurrentView(initialView);
+  }
 
   // Option 1: Notifications (backed by real-time /api/chat/settings)
   const chatNotifs = settings.chatNotifications;
@@ -84,9 +98,16 @@ export function ChatSettingsWizard({
   // Option 5: Blocked Accounts (backed by real-time /api/chat/blocks)
   const blockedAccounts = blockedUsers;
 
+  const inChatPaymentCount = useMemo(
+    () => conversations.reduce((n, c) => n + c.messages.filter((m) => m.kind === "payment").length, 0),
+    [conversations],
+  );
+
   // Option 6: Chat Lock (backed by scrypt-hashed /api/chat/settings/lock-pin)
   const [lockPin, setLockPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
+  const [currentPin, setCurrentPin] = useState("");
+  const [removingPin, setRemovingPin] = useState(false);
   const isPinSet = settings.hasLockPin;
   const [lockError, setLockError] = useState("");
   const [lockSuccess, setLockSuccess] = useState("");
@@ -122,17 +143,39 @@ export function ChatSettingsWizard({
     }
     setSavingPin(true);
     try {
-      const res = await setChatLockPin(lockPin);
+      const res = await setChatLockPin(lockPin, isPinSet ? currentPin : undefined);
       if (!res.ok) {
         setLockError(res.error ?? "Could not save PIN");
         return;
       }
       setLockPin("");
       setConfirmPin("");
+      setCurrentPin("");
       setLockError("");
       setLockSuccess("Chat Lock PIN saved");
     } finally {
       setSavingPin(false);
+    }
+  };
+
+  const handleRemovePin = async () => {
+    setLockSuccess("");
+    if (!/^\d{4,8}$/.test(currentPin)) {
+      setLockError("Enter your current PIN to remove it");
+      return;
+    }
+    setRemovingPin(true);
+    try {
+      const res = await removeChatLockPin(currentPin);
+      if (!res.ok) {
+        setLockError(res.error ?? "Could not remove PIN");
+        return;
+      }
+      setCurrentPin("");
+      setLockError("");
+      setLockSuccess("Chat Lock PIN removed");
+    } finally {
+      setRemovingPin(false);
     }
   };
 
@@ -523,7 +566,7 @@ export function ChatSettingsWizard({
                             type="button"
                             onClick={handleAddAllowedUser}
                             disabled={!newUserHandle.trim()}
-                            className="size-9.5 rounded-full bg-[#0066ff] text-white disabled:opacity-40 flex items-center justify-center transition-all cursor-pointer shrink-0 hover:bg-[#0055d4] active:scale-95"
+                            className="size-9.5 rounded-full bg-theme-btn text-white disabled:opacity-40 flex items-center justify-center transition-all cursor-pointer shrink-0 hover:opacity-95 active:scale-95"
                             aria-label="Add caller"
                           >
                             <Plus className="size-4 stroke-[2.2]" />
@@ -736,7 +779,7 @@ export function ChatSettingsWizard({
                       </span>
                     </div>
                     {autoDeleteTime === "off" && (
-                      <div className="size-6 rounded-full bg-[#0066ff] text-white flex items-center justify-center shrink-0">
+                      <div className="size-6 rounded-full bg-theme-btn text-white flex items-center justify-center shrink-0">
                         <Check className="size-3.5 stroke-[2.5]" />
                       </div>
                     )}
@@ -813,7 +856,7 @@ export function ChatSettingsWizard({
                                   </span>
                                 </div>
                                 {isSelected && (
-                                  <div className="size-5 rounded-full bg-[#0066ff] text-white flex items-center justify-center shrink-0">
+                                  <div className="size-5 rounded-full bg-theme-btn text-white flex items-center justify-center shrink-0">
                                     <Check className="size-3 stroke-[2.5]" />
                                   </div>
                                 )}
@@ -889,36 +932,55 @@ export function ChatSettingsWizard({
                   {/* Notice Box: Clean monochrome Fazer style without danger icon */}
                   <div className="p-3.5 rounded-[18px] bg-muted/60 border border-border/70">
                     <p className="text-[12px] text-muted-foreground leading-relaxed">
-                      <strong className="text-foreground">Important Notice:</strong> Once setup, if you change or reset your PIN later, all conversations currently inside your Locked Chats will be permanently deleted for cryptographic privacy.
+                      <strong className="text-foreground">Important Notice:</strong> Chat Lock PIN locks your Locked Chats folder (separate from your 6-digit Encrypted Backup PIN for E2EE keys). Changing or removing your PIN requires your current PIN and keeps your conversations intact.
                     </p>
                   </div>
 
                   {/* Input fields */}
                   <div className="space-y-3">
+                    {isPinSet ? (
+                      <div>
+                        <label className="text-[12.5px] font-semibold text-foreground block mb-1.5">
+                          Current PIN
+                        </label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          placeholder="4 to 8 digit PIN"
+                          maxLength={8}
+                          value={currentPin}
+                          onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                          className="w-full h-10 px-4 rounded-full bg-card border border-border/70 text-[14px] text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-foreground/30 transition-all tracking-widest text-center"
+                        />
+                      </div>
+                    ) : null}
+
                     <div>
                       <label className="text-[12.5px] font-semibold text-foreground block mb-1.5">
-                        {isPinSet ? "Update PIN / Password" : "Enter PIN / Password"}
+                        {isPinSet ? "New PIN" : "Enter PIN"}
                       </label>
                       <input
                         type="password"
-                        placeholder="••••"
-                        maxLength={12}
+                        inputMode="numeric"
+                        placeholder="4 to 8 digit PIN"
+                        maxLength={8}
                         value={lockPin}
-                        onChange={(e) => setLockPin(e.target.value)}
+                        onChange={(e) => setLockPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
                         className="w-full h-10 px-4 rounded-full bg-card border border-border/70 text-[14px] text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-foreground/30 transition-all tracking-widest text-center"
                       />
                     </div>
 
                     <div>
                       <label className="text-[12.5px] font-semibold text-foreground block mb-1.5">
-                        Confirm PIN / Password
+                        Confirm PIN
                       </label>
                       <input
                         type="password"
-                        placeholder="••••"
-                        maxLength={12}
+                        inputMode="numeric"
+                        placeholder="4 to 8 digit PIN"
+                        maxLength={8}
                         value={confirmPin}
-                        onChange={(e) => setConfirmPin(e.target.value)}
+                        onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
                         className="w-full h-10 px-4 rounded-full bg-card border border-border/70 text-[14px] text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-foreground/30 transition-all tracking-widest text-center"
                       />
                     </div>
@@ -938,11 +1000,22 @@ export function ChatSettingsWizard({
                     <button
                       type="button"
                       onClick={() => void handleSavePin()}
-                      disabled={savingPin || !lockPin || !confirmPin}
+                      disabled={savingPin || !lockPin || !confirmPin || (isPinSet && !currentPin)}
                       className="w-full h-10 rounded-full bg-theme-btn hover:opacity-95 text-white text-[13.5px] font-semibold active:scale-98 transition-all cursor-pointer disabled:opacity-40 shadow-none! [box-shadow:none]!"
                     >
                       {savingPin ? "Saving…" : isPinSet ? "Update Locked PIN" : "Save Locked PIN"}
                     </button>
+
+                    {isPinSet ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleRemovePin()}
+                        disabled={removingPin || !currentPin}
+                        className="w-full h-10 rounded-full bg-muted text-foreground text-[13.5px] font-semibold border border-border/70 hover:bg-muted/70 active:scale-98 transition-all cursor-pointer disabled:opacity-40"
+                      >
+                        {removingPin ? "Removing…" : "Remove Chat Lock PIN"}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               </motion.div>
@@ -960,19 +1033,43 @@ export function ChatSettingsWizard({
                 transition={{ duration: 0.16 }}
                 className="space-y-4"
               >
-                <div className="p-6 rounded-[24px] bg-muted/30 border border-border/60 text-center space-y-3">
-                  <div className="size-12 rounded-full bg-muted flex items-center justify-center text-foreground mx-auto border border-border/60">
-                    <CreditCard className="size-6 stroke-[1.8]" />
+                <div className="p-5 rounded-[24px] bg-muted/30 border border-border/60 space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="size-11 rounded-full bg-muted flex items-center justify-center text-foreground border border-border/60 shrink-0">
+                      <CreditCard className="size-5.5 stroke-[1.8]" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-[16px] font-bold text-foreground">
+                        In-Chat Payments
+                      </h3>
+                      <p className="text-[12px] text-muted-foreground">
+                        Live summary for this account
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-[16px] font-bold text-foreground">
-                      In-Chat Web3 Payments
-                    </h3>
-                  </div>
-                  <div className="pt-2">
-                    <span className="inline-block px-3 py-1 rounded-full text-[11px] font-bold bg-muted text-foreground border border-border/60">
-                      Dedicated Suite Under Construction
-                    </span>
+
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between rounded-2xl bg-card border border-border/60 px-4 py-3">
+                      <span className="text-[13px] font-medium text-muted-foreground">Network</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className={cn("size-2 rounded-full", networkMode === "testnet" ? "bg-[#0284c7]" : "bg-success")} />
+                        <span className="text-[13px] font-semibold text-foreground">
+                          {networkMode === "testnet" ? "Arc Testnet" : "Base Mainnet"}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-2xl bg-card border border-border/60 px-4 py-3">
+                      <span className="text-[13px] font-medium text-muted-foreground">Assets</span>
+                      <span className="text-[13px] font-semibold text-foreground text-right">
+                        {networkMode === "testnet" ? "USDC (Free - Sponsored)" : "USDC & live Base assets"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between rounded-2xl bg-card border border-border/60 px-4 py-3">
+                      <span className="text-[13px] font-medium text-muted-foreground">In-chat payments</span>
+                      <span className="text-[13px] font-semibold text-foreground">
+                        {inChatPaymentCount}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </motion.div>
@@ -985,7 +1082,7 @@ export function ChatSettingsWizard({
           <button
             type="button"
             onClick={handleResetWizard}
-            className="h-10 min-w-[130px] px-9 rounded-full bg-[#0066ff] hover:bg-[#0055d4] text-white text-[14px] font-semibold tracking-tight active:scale-95 transition-all cursor-pointer flex items-center justify-center"
+            className="h-10 min-w-[130px] px-9 rounded-full bg-theme-btn hover:opacity-95 text-white text-[14px] font-semibold tracking-tight active:scale-95 transition-all cursor-pointer flex items-center justify-center"
           >
             Done
           </button>

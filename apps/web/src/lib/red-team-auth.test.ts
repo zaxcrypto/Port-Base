@@ -170,7 +170,8 @@ describe("RED TEAM B2: Chat Lock PIN cannot be overwritten or brute-forced", () 
 
   it("uses a small fixed per-user verification window rather than 10 guesses per minute", () => {
     const route = read("src/app/api/chat/settings/lock-pin/route.ts");
-    expect(route).toContain('limitRequest(`chat-lock-pin:${user.id}`, 5, 15 * 60_000)');
+    expect(route).toContain('peekRateLimit(`chat-lock-pin-fail:${user.id}`, 5, 15 * 60_000)');
+    expect(route).toContain('limitRequest(`chat-lock-pin-fail:${user.id}`, 5, 15 * 60_000)');
   });
 });
 
@@ -322,7 +323,7 @@ describe("RED TEAM B3: Chat Lock PIN replacement exploit", () => {
     vi.doMock("next/server", () => ({ connection: async () => {} }));
     vi.doMock("@/db/client", () => ({ db: () => database, ensureDbWarm: async () => true }));
     vi.doMock("@/lib/session", () => ({ requireUser: async () => ({ id: "victim-user" }) }));
-    vi.doMock("@/lib/rate-limit", () => ({ limitRequest: async () => null }));
+    vi.doMock("@/lib/rate-limit", () => ({ limitRequest: async () => null, peekRateLimit: async () => null }));
     vi.doMock("@/lib/chat-events", () => ({ publishChatEvent: async () => {}, isUserOnline: () => false }));
     vi.doMock("@/lib/chat-server", async (importOriginal) => ({
       ...(await importOriginal<typeof import("@/lib/chat-server")>()),

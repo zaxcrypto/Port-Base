@@ -48,6 +48,7 @@ import { useChat } from "./chat-context";
 import { useCall } from "./calls/call-context";
 import { CallLogRow } from "./calls/call-log-row";
 import { ChatSettingsWizard } from "./chat-settings-wizard";
+import { toast } from "@/components/dynamic-island-toast";
 import { ChatContactProfileDrawer } from "./chat-contact-profile-drawer";
 import { ChatE2eePinWizard } from "./chat-e2ee-pin-wizard";
 import { NewChatWizard } from "./new-chat-wizard";
@@ -154,6 +155,7 @@ export function ChatPageView({
     updateConversationState,
     sendTyping,
     verifyChatLockPin,
+    lockChatFolder,
     blockUser,
     isBottomNavVisibleInChat,
     setIsBottomNavVisibleInChat,
@@ -186,9 +188,16 @@ export function ChatPageView({
   const [peerKeyResolution, setPeerKeyResolution] = useState<{ convId: string; status: "ready" | "not_setup" } | null>(null);
   const [isLockedFolderUnlocked, setIsLockedFolderUnlocked] = useState(false);
   const [isLockGateOpen, setIsLockGateOpen] = useState(false);
+  // Set when the PIN gate is opened to unlock a specific locked chat (vs the whole folder).
+  const [pendingUnlockConvId, setPendingUnlockConvId] = useState<string | null>(null);
   const [lockGatePin, setLockGatePin] = useState("");
   const [lockGateError, setLockGateError] = useState<string | null>(null);
   const [verifyingLock, setVerifyingLock] = useState(false);
+
+  const openChatLockSettings = () => {
+    setChatSettingsInitialView("chat-lock");
+    setIsSettingsWizardOpen(true);
+  };
 
   const [searchQuery, setSearchQuery] = useState("");
   const [inputText, setInputText] = useState("");
@@ -196,6 +205,7 @@ export function ChatPageView({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isSettingsWizardOpen, setIsSettingsWizardOpen] = useState(false);
+  const [chatSettingsInitialView, setChatSettingsInitialView] = useState<"root" | "chat-lock">("root");
   const [isContactProfileOpen, setIsContactProfileOpen] = useState(false);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
 
@@ -205,6 +215,22 @@ export function ChatPageView({
 
   // Active Chat Folder: "all" (regular messages) | "archived" | "locked"
   const [activeFolder, setActiveFolder] = useState<"all" | "archived" | "locked">("all");
+
+  // Leaving the locked folder - or hiding the tab - seals it again immediately and revokes the
+  // server-side unlock cookie so previews stay redacted on any other session.
+  useEffect(() => {
+    if (!isLockedFolderUnlocked) return;
+    const seal = () => {
+      setIsLockedFolderUnlocked(false);
+      void lockChatFolder();
+    };
+    const onVisibility = () => {
+      if (document.hidden) seal();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    if (activeFolder !== "locked") seal();
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [isLockedFolderUnlocked, activeFolder, lockChatFolder]);
 
   // Selection Mode state
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -637,6 +663,12 @@ export function ChatPageView({
   // 3-dots: Lock chats
   const handleLockChats = () => {
     if (selectedChatIds.length === 0) return;
+    if (!settings.hasLockPin) {
+      toast.info("Set up a Chat Lock PIN first");
+      handleExitSelection();
+      openChatLockSettings();
+      return;
+    }
     for (const id of selectedChatIds) {
       void updateConversationState(id, { isLocked: true });
     }
@@ -1819,7 +1851,10 @@ export function ChatPageView({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setIsSettingsWizardOpen(true)}
+                    onClick={() => {
+                      setChatSettingsInitialView("root");
+                      setIsSettingsWizardOpen(true);
+                    }}
                     className="size-9 rounded-full flex items-center justify-center text-foreground hover:text-foreground bg-white/40 dark:bg-white/[0.06] hover:bg-white/70 dark:hover:bg-white/[0.12] border border-black/10 dark:border-white/[0.12] backdrop-blur-md active:scale-95 transition-all cursor-pointer shadow-none"
                     title="Chat Settings"
                     aria-label="Chat Settings"
@@ -1900,7 +1935,12 @@ export function ChatPageView({
                             type="button"
                             onClick={() => {
                               setIsMenuOpen(false);
-                              if (settings.hasLockPin && !isLockedFolderUnlocked) {
+                              if (!settings.hasLockPin) {
+                                toast.info("Set up a Chat Lock PIN to use Locked Chats");
+                                openChatLockSettings();
+                                return;
+                              }
+                              if (!isLockedFolderUnlocked) {
                                 setLockGatePin("");
                                 setLockGateError(null);
                                 setIsLockGateOpen(true);
@@ -2583,6 +2623,21 @@ export function ChatPageView({
                   type="button"
                   onClick={() => {
                     const target = chatRowContextMenu.conversation;
+                    if (!target.isLocked && !settings.hasLockPin) {
+                      toast.info("Set up a Chat Lock PIN first");
+                      setChatRowContextMenu(null);
+                      openChatLockSettings();
+                      return;
+                    }
+                    if (target.isLocked && settings.hasLockPin) {
+                      // Unlocking a locked chat proves the Chat Lock PIN; route through the gate.
+                      setPendingUnlockConvId(target.id);
+                      setLockGatePin("");
+                      setLockGateError(null);
+                      setChatRowContextMenu(null);
+                      setIsLockGateOpen(true);
+                      return;
+                    }
                     void updateConversationState(target.id, { isLocked: !target.isLocked });
                     setChatRowContextMenu(null);
                   }}
@@ -3348,7 +3403,11 @@ export function ChatPageView({
       {/* Chat Settings Wizard: Modal bottom drawer with Fazer curved design */}
       <ChatSettingsWizard
         isOpen={isSettingsWizardOpen}
-        onClose={() => setIsSettingsWizardOpen(false)}
+        initialView={chatSettingsInitialView}
+        onClose={() => {
+          setIsSettingsWizardOpen(false);
+          setChatSettingsInitialView("root");
+        }}
         onOpenOwnProfile={() => setIsOwnProfileOpen(true)}
         onOpenChangeE2eePin={() => setIsChangeE2eePinOpen(true)}
       />
@@ -3431,7 +3490,7 @@ export function ChatPageView({
       {e2eePinWizard}
 
       {/* Locked Chats Folder PIN Gate (Fazer_Wizard Style) */}
-      <DrawerPortal isOpen={isLockGateOpen} onClose={() => setIsLockGateOpen(false)} zIndex="z-[110]">
+      <DrawerPortal isOpen={isLockGateOpen} onClose={() => { setIsLockGateOpen(false); setPendingUnlockConvId(null); }} zIndex="z-[110]">
         {isLockGateOpen ? (
           <motion.div
             role="dialog"
@@ -3462,6 +3521,17 @@ export function ChatPageView({
                 setVerifyingLock(true);
                 setLockGateError(null);
                 try {
+                  if (pendingUnlockConvId) {
+                    const res = await updateConversationState(pendingUnlockConvId, { isLocked: false, lockPin: lockGatePin });
+                    if (res && !res.ok) {
+                      setLockGateError(res.status === 403 ? "Incorrect Chat Lock PIN." : "Couldn't unlock. Try again.");
+                      return;
+                    }
+                    setPendingUnlockConvId(null);
+                    setIsLockGateOpen(false);
+                    void refreshConversations();
+                    return;
+                  }
                   const ok = await verifyChatLockPin(lockGatePin);
                   if (!ok) {
                     setLockGateError("Incorrect Chat Lock PIN.");
@@ -3470,6 +3540,8 @@ export function ChatPageView({
                   setIsLockedFolderUnlocked(true);
                   setActiveFolder("locked");
                   setIsLockGateOpen(false);
+                  // The inbox redacts locked previews until the cookie exists; rehydrate now.
+                  void refreshConversations();
                 } finally {
                   setVerifyingLock(false);
                 }

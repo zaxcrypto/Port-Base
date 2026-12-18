@@ -149,6 +149,7 @@ export function CctpBridgeView({
   const {
     remote: liveWalletRemote,
     multiChainBalances: sseMultiChainBalances,
+    refreshBalances,
   } = useLiveWallet({ enabled: active, includeMultiChain: true, includeNotifications: false });
   const liveWallet = liveWalletRemote.status === "ready" ? liveWalletRemote.data.wallet : null;
   const isWalletLoading = liveWalletRemote.status === "loading";
@@ -162,9 +163,9 @@ export function CctpBridgeView({
 
   const arcLiveBalance = liveWallet ? Number(liveWallet.balance) : Number.NaN;
   const liveBalances: Record<string, { usdc: number; gas: number }> = {
+    ...quoteBalances,
     ...sseMultiChainBalances,
     ...(Number.isFinite(arcLiveBalance) ? { arc: { usdc: arcLiveBalance, gas: arcLiveBalance } } : {}),
-    ...quoteBalances,
     ...balances,
   };
   const isBalancesLoading = Boolean(isWalletLoading && !liveWallet && Object.keys(liveBalances).length === 0);
@@ -327,6 +328,7 @@ export function CctpBridgeView({
     setDestChain(null);
     setStep("entry");
     setSelectorType(null);
+    setQuoteBalances({});
     setGasQuote(null);
     setGasQuoteKey(null);
     setIsLoadingQuote(false);
@@ -360,6 +362,29 @@ export function CctpBridgeView({
     if (!active) return;
     prewarmBridgeWallets(sourceChain?.id, destChain?.id);
   }, [active, sourceChain, destChain]);
+
+  // Cached quote balances are scoped to the active network mode; never carry them across a switch.
+  const [quoteBalancesMode, setQuoteBalancesMode] = useState(networkMode);
+  if (quoteBalancesMode !== networkMode) {
+    setQuoteBalancesMode(networkMode);
+    setQuoteBalances({});
+  }
+
+  // One-shot balance refresh when a bridge completes: drop stale quote balances and re-read the
+  // wallet once per completed transfer (single-flighted inside useLiveWallet; no polling).
+  const lastCompletedBalanceRefreshKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!txState?.isCompleted) {
+      if (!txState) lastCompletedBalanceRefreshKeyRef.current = null;
+      return;
+    }
+    const completionKey =
+      txState.mintTxHash ?? txState.idempotencyKey ?? `${txState.sourceChainId}:${txState.destChainId}:${txState.startTime}`;
+    if (lastCompletedBalanceRefreshKeyRef.current === completionKey) return;
+    lastCompletedBalanceRefreshKeyRef.current = completionKey;
+    queueMicrotask(() => setQuoteBalances({}));
+    if (active) void refreshBalances({ silent: true });
+  }, [txState, active, refreshBalances]);
 
   const { openQuickSettings } = useQuickSettings();
   const spendSettings = useSpendSettings({ enabled: active });

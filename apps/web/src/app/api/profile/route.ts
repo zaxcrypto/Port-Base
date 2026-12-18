@@ -1,7 +1,10 @@
 import { connection } from "next/server";
 import { networkModeFromRequest } from "@/lib/network-mode";
 import { cookies } from "next/headers";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/db/client";
+import { chatParticipants } from "@/db/schema";
+import { publishChatEvent } from "@/lib/chat-events";
 import { approvalStatus } from "@/lib/approval-password";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { mockMode } from "@/lib/api/mocks";
@@ -260,6 +263,39 @@ export async function PUT(request: Request) {
 
     if (!existingProfile) {
       await ensureWallet(db(), user.id, circleWalletProvider);
+    }
+
+    // Push the fresh name/avatar/bio to every chat peer so inbox rows and thread headers update
+    // live without a reload. Best-effort only: pub/sub must never fail a profile write.
+    try {
+      const database = db();
+      const myParts = await database
+        .select({ conversationId: chatParticipants.conversationId })
+        .from(chatParticipants)
+        .where(eq(chatParticipants.userId, user.id));
+      if (myParts.length > 0) {
+        const peerRows = await database
+          .select({ userId: chatParticipants.userId })
+          .from(chatParticipants)
+          .where(
+            and(
+              inArray(chatParticipants.conversationId, myParts.map((r) => r.conversationId)),
+              ne(chatParticipants.userId, user.id),
+            ),
+          );
+        const peerIds = [...new Set(peerRows.map((r) => r.userId))];
+        await publishChatEvent(database, [user.id, ...peerIds], {
+          type: "profile:updated",
+          userId: user.id,
+          data: {
+            name: updated.profile.displayName,
+            avatar: updated.profile.avatarUrl,
+            bio: updated.profile.bio,
+          },
+        });
+      }
+    } catch {
+      /* best-effort only */
     }
 
     return Response.json(updated.profile);

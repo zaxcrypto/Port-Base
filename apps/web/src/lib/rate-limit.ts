@@ -1,5 +1,5 @@
 import { isIPv4, isIPv6 } from "node:net";
-import { lt, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import { rateLimits } from "@/db/schema";
 import { apiError } from "./http";
@@ -95,6 +95,48 @@ export async function limitRequest(key: string, limit: number, windowMs = 60_000
   const { db } = await import("@/db/client");
   const result = await rateLimit(db(), key, { limit, windowMs });
   return result.ok ? null : rateLimited(result.retryAfterSeconds);
+}
+
+/**
+ * Read-only counterpart to limitRequest: reports whether the current fixed window is already at or
+ * past `limit` without incrementing the counter. Used by endpoints that only count failures (so
+ * success traffic never burns the budget).
+ */
+export async function peekRateLimit(key: string, limit: number, windowMs = 60_000): Promise<Response | null> {
+  const { db } = await import("@/db/client");
+  const now = new Date();
+  try {
+    return await peekRateLimitDb(db(), key, limit, windowMs, now);
+  } catch {
+    // Mirror the memoryWindow fallback read-only: over-limit in-memory buckets still throttle.
+    const windowStart = Math.floor(now.getTime() / windowMs) * windowMs;
+    const cur = memoryBuckets.get(key);
+    if (cur && cur.windowStart === windowStart && cur.count >= limit) {
+      return rateLimited(Math.max(1, Math.ceil((cur.windowStart + windowMs - now.getTime()) / 1000)));
+    }
+    return null;
+  }
+}
+
+/** The read-only peek against an injected database handle (what peekRateLimit wraps). */
+export async function peekRateLimitDb(
+  database: Database,
+  key: string,
+  limit: number,
+  windowMs = 60_000,
+  now: Date = new Date(),
+): Promise<Response | null> {
+  const windowStart = new Date(Math.floor(now.getTime() / windowMs) * windowMs);
+  const [row] = await database
+    .select({ count: rateLimits.count })
+    .from(rateLimits)
+    .where(and(eq(rateLimits.key, key), eq(rateLimits.windowStart, windowStart)))
+    .limit(1);
+  const count = row?.count ?? 0;
+  if (count >= limit) {
+    return rateLimited(Math.max(1, Math.ceil((windowStart.getTime() + windowMs - now.getTime()) / 1000)));
+  }
+  return null;
 }
 
 /** Per-instance fallback windows, keyed by bucket+window start; entries die with their window. */

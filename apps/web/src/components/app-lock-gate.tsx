@@ -96,6 +96,8 @@ export interface AppLockGateProps {
   serverLockState?: "unlocked" | "locked" | "checking";
   /** Server-verified unlock methods accompanying serverLockState. */
   serverMethods?: AppLockMethods;
+  /** Server-verified App Lock arming state; false suppresses the no-methods pin-flash heuristic. */
+  serverAppLockRequired?: boolean;
   /** Called after a factor verifies and the server mints the unlock cookie. */
   onUnlocked?: () => void;
   /** Signed-in user ID used to isolate persisted App Lock state across accounts. */
@@ -142,6 +144,7 @@ function readServerWebAuthnSupport(): boolean {
 export function AppLockGate({
   serverLockState,
   serverMethods,
+  serverAppLockRequired,
   onUnlocked,
   userId,
   handle,
@@ -192,8 +195,12 @@ export function AppLockGate({
   // enforcement never misses the window while telegram-web-app.js is still downloading.
   const isTmaRef = useRef(isTma || isTelegramWebViewEnvironment());
   const webAppRef = useRef(webApp);
-  const appLockRequiredRef = useRef(serverLockState === "locked" || Boolean(serverMethods?.pin));
-  const tmaConfirmedNotRequiredRef = useRef(false);
+  const appLockRequiredRef = useRef(
+    typeof serverAppLockRequired === "boolean"
+      ? serverAppLockRequired
+      : serverLockState === "locked" || Boolean(serverMethods?.pin),
+  );
+  const tmaConfirmedNotRequiredRef = useRef(serverAppLockRequired === false);
   useEffect(() => {
     isTmaRef.current = isTma || isTelegramWebViewEnvironment();
     webAppRef.current = webApp;

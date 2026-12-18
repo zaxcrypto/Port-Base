@@ -59,6 +59,7 @@ describe("server shell bootstrap app lock verification", () => {
       initialUser: null,
       appLockLocked: false,
       appLockVerifiedUnlocked: false,
+      appLockRequired: false,
     });
   });
 });

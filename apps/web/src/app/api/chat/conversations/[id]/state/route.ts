@@ -53,6 +53,19 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
     const data = parsed.data;
 
+    // Locking a chat only makes sense behind a Chat Lock PIN; without one the folder could never
+    // be re-opened and the flag would orphan the conversation server-side.
+    if (data.isLocked === true && !selfRow.isLocked) {
+      const [settingsRow] = await database
+        .select({ chatLockPinHash: chatSettings.chatLockPinHash })
+        .from(chatSettings)
+        .where(eq(chatSettings.userId, user.id))
+        .limit(1);
+      if (!settingsRow?.chatLockPinHash) {
+        return apiError(400, "CHAT_LOCK_PIN_REQUIRED", "Set up a Chat Lock PIN in Chat Settings before locking chats");
+      }
+    }
+
     // Unlocking a conversation - or deleting a locked one, which would otherwise be the same thing
     // with extra steps - proves the Chat Lock PIN server-side. Without this gate the folder lock is
     // a client-side suggestion any session holder can flip off with one request.

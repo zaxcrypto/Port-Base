@@ -25,6 +25,7 @@ import { apiError, badRequest, guarded } from "@/lib/http";
 import { displayAssetAmount } from "@/lib/payments";
 import { normalizeUsername } from "@/lib/profiles";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
+import { readChatLockCookie, verifyChatLockCookie } from "@/lib/chat-lock-cookie";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
 
@@ -178,6 +179,9 @@ export async function GET(request: Request) {
       ).map((tr) => [tr.id, tr]),
     );
 
+    // Locked chats hide their previews until the Chat Lock PIN cookie proves this session unlocked.
+    const chatLockUnlocked = !mySettings.hasLockPin || verifyChatLockCookie(readChatLockCookie(request), user.id);
+
     const conversations = visible
       .map(({ part, conv, peer }) => {
         const latest = latestByConv.get(conv.id);
@@ -189,7 +193,7 @@ export async function GET(request: Request) {
                   ? (Number(tr.amountUnits) / 1_000_000).toFixed(2)
                   : displayAssetAmount(tr.amountUnits, tr.tokenDecimals),
               token: tr.tokenSymbol,
-              network: tr.networkMode === "testnet" ? "Arc Testnet" : "Arc",
+              network: tr.networkMode === "testnet" ? "Arc Testnet" : "Base",
               networkMode: tr.networkMode,
               status: tr.status === "completed" ? ("completed" as const) : ("pending" as const),
               txRef: tr.txHash ?? "",
@@ -210,7 +214,9 @@ export async function GET(request: Request) {
           autoDeleteSeconds: conv.autoDeleteSeconds,
           unreadCount: unreadByConv.get(conv.id) ?? 0,
           lastMessageAt: (latest?.createdAt ?? conv.lastMessageAt ?? conv.createdAt).toISOString(),
-          latestMessage: latest
+          latestMessage: part.isLocked && !chatLockUnlocked
+            ? null
+            : latest
             ? {
                 id: latest.id,
                 senderId: latest.senderId,
