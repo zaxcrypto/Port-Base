@@ -68,6 +68,31 @@ export function shouldMountFloatingOrb(href: string, isTopFrame: boolean, webOri
   return true;
 }
 
+/**
+ * True when the focused window's active tab is the Fazer site itself (fazer.pro or the
+ * configured web origin). Non-call orb alerts are then already visible live inside that tab,
+ * so the worker suppresses duplicate pill and OS notifications for them.
+ */
+export function isFazerTabFocused(tabs: readonly { active?: boolean; url?: string }[], webOrigin: string): boolean {
+  let expectedOrigin: string | null = null;
+  try {
+    expectedOrigin = new URL(webOrigin).origin;
+  } catch {
+    expectedOrigin = null;
+  }
+  return tabs.some((tab) => {
+    if (tab.active !== true || typeof tab.url !== "string") return false;
+    try {
+      const url = new URL(tab.url);
+      const host = url.hostname.toLowerCase();
+      if (host === "fazer.pro" || host.endsWith(".fazer.pro")) return true;
+      return expectedOrigin !== null && url.origin === expectedOrigin;
+    } catch {
+      return false;
+    }
+  });
+}
+
 export interface OrbIdleController {
   start(): void;
   setHovered(value: boolean): void;

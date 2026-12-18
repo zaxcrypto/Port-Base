@@ -69,6 +69,13 @@ import {
   writeLocalStorage,
 } from "./extension-context.ts";
 import {
+  createOrbActiveResources,
+  createSheetAliveWatch,
+  isDocumentFullscreen,
+  isFloatAliveMessage,
+  ORB_CSP_FALLBACK_MESSAGE,
+} from "./orb-lifecycle.ts";
+import {
   asExtensionMode,
   EXT_MODE_KEY,
   isFloatingCloseMessage,
@@ -325,13 +332,16 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   }
 
   // Mid-call tab opens or reloads: ask the background worker for the live call snapshot so the
-  // morphed orb call pill reappears on the new tab with the exact live timer.
-  void sendRuntimeMessage({ type: CALL_STATE_QUERY_MESSAGE }).then((response) => {
-    const state = asCallIslandState(
-      response && typeof response === "object" ? (response as { state?: unknown }).state : null,
-    );
-    if (state) orbCallPill.update(state);
-  });
+  // morphed orb call pill reappears on the new tab with the exact live timer. Only ever sent
+  // while the orb is actually attached - a hidden orb runs no live state queries at all.
+  function queryLiveCallState(): void {
+    void sendRuntimeMessage({ type: CALL_STATE_QUERY_MESSAGE }).then((response) => {
+      const state = asCallIslandState(
+        response && typeof response === "object" ? (response as { state?: unknown }).state : null,
+      );
+      if (state) orbCallPill.update(state);
+    });
+  }
 
   /** The floating button's settings, from local storage; null until read, so a button that's off never flashes up. */
   let prefs: FloatingPrefs | null = null;
@@ -347,7 +357,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     extensionMode = asExtensionMode(stored[EXT_MODE_KEY]);
     applySyncedBrand();
     if (sync.networkMode !== previousMode) xProfileWidget?.setNetworkMode(sync.networkMode);
-    schedule();
+    syncOrbActiveState();
   });
 
   // Changed in the settings, or moved in another X tab.
@@ -370,7 +380,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     if (SHEET_KEY in changes) sheetSpot = asSheetSpot(changes[SHEET_KEY].newValue);
     if (!(FLOATING_KEY in changes)) return;
     prefs = asFloatingPrefs(changes[FLOATING_KEY].newValue);
-    schedule();
+    syncOrbActiveState();
   };
   addStorageChangedListener(onStorageChanged);
 
@@ -971,7 +981,11 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
       const frameUrl = extensionUrl(`float.html?theme=${theme}`);
       if (!frameUrl) return teardown();
       sheetFrame.src = frameUrl;
+      sheetFrame.addEventListener("error", handleSheetFrameBlocked);
       sheetCard.append(sheetFrame);
+      // Strict host-page CSP (or a missing web-accessible resource on a custom site) can block
+      // float.html entirely: give the frame a short window to prove it booted, then fall back.
+      sheetAliveWatch.arm();
     }
     sheetOpen = true;
     idle.setPanelOpen(true);
@@ -992,6 +1006,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
 
   function closeSheet(restoreKeyboardFocus = false): void {
     if (!sheetOpen) return;
+    sheetAliveWatch.cancel();
     sheetOpen = false;
     idle.setPanelOpen(false);
     delete walletHost.dataset.open;
@@ -1422,6 +1437,120 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
     anchorFrame = requestAnimationFrame(step);
   }
 
+  /**
+   * Fullscreen video: the orb and its stack hide while the document is fullscreen so they never
+   * sit over a video, and the tamper watch exempts the intentional hide (see expectVisible).
+   */
+  let inFullscreen = false;
+
+  function onFullscreenChange(): void {
+    inFullscreen = isDocumentFullscreen(document);
+    if (inFullscreen) {
+      closeSheet();
+      walletHost.style.display = "none";
+      notifyHost.style.display = "none";
+      tamperWatch.pause();
+    } else {
+      walletHost.style.display = "";
+      notifyHost.style.display = "";
+      tamperWatch.resume();
+      schedule();
+    }
+  }
+
+  /**
+   * The sheet's frame either proves it booted (FLOAT_ALIVE ping from its own window) within
+   * SHEET_CSP_FALLBACK_MS, or the page's CSP blocked it and the worker opens the side panel
+   * instead so the user always gets a working wallet surface.
+   */
+  function handleSheetFrameBlocked(): void {
+    if (!sheetAliveWatch.isArmed()) return;
+    sheetAliveWatch.cancel();
+    closeSheet();
+    if (!extensionContextValid()) return teardown();
+    void sendRuntimeMessage({ type: ORB_CSP_FALLBACK_MESSAGE });
+  }
+
+  const sheetAliveWatch = createSheetAliveWatch({
+    setTimeoutFn: (fn, ms) => setTimeout(fn, ms),
+    clearTimeoutFn: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    onExpired: handleSheetFrameBlocked,
+  });
+
+  function onFloatAliveMessage(event: MessageEvent): void {
+    if (isFloatAliveMessage(event.data, event.source, sheetFrame?.contentWindow)) {
+      sheetAliveWatch.cancel();
+    }
+  }
+
+  /**
+   * Everything the orb needs only while it is shown: pointer tracking, geometry listeners,
+   * fullscreen handling, the blink timer, X's DOM observers, the float-alive listener and the
+   * live call-state query. A hidden orb attaches none of it; flipping the setting back on
+   * reattaches and remounts without a page reload.
+   */
+  const activeResources = createOrbActiveResources({
+    win: window,
+    doc: document,
+    handlers: {
+      onPointerMove: (event) => onPointerMove(event as PointerEvent),
+      onPointerOut: (event) => onPointerOut(event as PointerEvent),
+      onViewportGeometryChanged,
+      onResizeSchedule: schedule,
+      onResizeRefit: refitSheet,
+      onFullscreenChange,
+    },
+    startBlink: () => {
+      blinkTimer = setTimeout(blink, 1800);
+      return blinkTimer;
+    },
+    startObservers: () => {
+      if (!onX) return;
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      // X flips light/dark by rewriting inline styles on html/body, not the tree: watch those
+      // attributes too so the Pay button and orb re-mirror the new theme without a reload. This
+      // must be a separate observer: re-observing the same target would replace the childList
+      // registration above.
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
+      if (document.body) themeObserver.observe(document.body, { attributes: true, attributeFilter: ["style", "class"] });
+    },
+    stopObservers: () => {
+      observer.disconnect();
+      themeObserver.disconnect();
+    },
+    onAttach: () => {
+      window.addEventListener("message", onFloatAliveMessage);
+      tamperWatch.resume();
+      queryLiveCallState();
+      place();
+    },
+    onDetach: () => {
+      window.removeEventListener("message", onFloatAliveMessage);
+      sheetAliveWatch.cancel();
+      closeSheet();
+      idle.teardown();
+      orbPill.teardown();
+      toastStack.teardown();
+      notifyStackDom.teardown();
+      orbNotificationDom.hide();
+      orbNotificationDom.refreshVisibility();
+      tamperWatch.pause();
+      inFullscreen = false;
+      notifyHost.remove();
+      walletHost.remove();
+      sheetHost.remove();
+      walletMounted = false;
+    },
+  });
+
+  /** Attach or detach the orb's active resources so they exist exactly when the orb is on. */
+  function syncOrbActiveState(): void {
+    const active = Boolean(prefs) && prefs?.hidden !== true;
+    if (active === activeResources.isAttached()) return;
+    if (active) activeResources.attach();
+    else activeResources.detach();
+  }
+
   let tornDown = false;
 
   /**
@@ -1437,12 +1566,12 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
         element: walletHost as never,
         // The user can hide the orb entirely in settings, and before preferences load it is
         // legitimately unmounted - only a mounted-should-be-visible orb is protected.
-        expectVisible: () => walletMounted && Boolean(prefs) && !prefs?.hidden,
+        expectVisible: () => walletMounted && Boolean(prefs) && !prefs?.hidden && !inFullscreen,
         zIndexes: () => ["0", "2147483646"],
       },
       {
         element: notifyHost as never,
-        expectVisible: () => !notifyHost.hidden,
+        expectVisible: () => !notifyHost.hidden && !inFullscreen,
         expectPointerEventsNone: true,
         zIndexes: () => ["2147483647"],
       },
@@ -1457,17 +1586,11 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
     if (tornDown) return;
     tornDown = true;
     tamperWatch.teardown();
-    observer.disconnect();
-    themeObserver.disconnect();
     removeRuntimeMessageListener(onRuntimeMessage);
     removeStorageChangedListener(onStorageChanged);
     removeEventListener("message", onWindowMessage);
-    removeEventListener("resize", schedule);
-    removeEventListener("resize", onViewportGeometryChanged);
-    removeEventListener("scroll", onViewportGeometryChanged, true);
-    removeEventListener("resize", refitSheet);
-    removeEventListener("pointermove", onPointerMove);
-    document.removeEventListener("pointerout", onPointerOut);
+    activeResources.detach();
+    sheetAliveWatch.cancel();
     clearTimeout(blinkTimer);
     pillProbeObserver.disconnect();
     if (anchorFrame) {
@@ -1487,30 +1610,17 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
     sheetHost.remove();
   }
 
+  // The orb starts paused: the tamper watch only resumes while the orb is attached, so a hidden
+  // orb's removed hosts can never read as a false-positive tamper.
+  tamperWatch.pause();
   addRuntimeMessageListener(onRuntimeMessage);
   addEventListener("message", onWindowMessage);
 
-  if (onX) {
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-    // X flips light/dark by rewriting inline styles on html/body, not the tree: watch those attributes
-    // too so the Pay button and orb re-mirror the new theme without a reload. This must be a separate
-    // observer: re-observing the same target would replace the childList registration above.
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
-    if (document.body) themeObserver.observe(document.body, { attributes: true, attributeFilter: ["style", "class"] });
-  }
-  addEventListener("resize", schedule);
-  addEventListener("resize", onViewportGeometryChanged);
-  addEventListener("scroll", onViewportGeometryChanged, { passive: true, capture: true });
-  addEventListener("resize", refitSheet);
-  addEventListener("pointermove", onPointerMove, { passive: true });
-  document.addEventListener("pointerout", onPointerOut);
-  blinkTimer = setTimeout(blink, 1800);
-  // Measured again once page fonts load.
+  // Measured again once page fonts load - only while the orb is actually attached.
   void document.fonts.ready.then(() => {
     pillWidth = 0;
-    schedule();
+    if (activeResources.isAttached()) schedule();
   });
-  place();
 }
 
 if (shouldMountFloatingOrb(location.href, window.top === window.self, WEB_ORIGIN) && extensionContextValid()) {

@@ -47,7 +47,7 @@ rmSync("dist", { recursive: true, force: true });
 const { execFileSync } = await import("node:child_process");
 execFileSync(process.execPath, ["scripts/gen-orb-token-icons.mjs"], { stdio: "inherit" });
 await build({
-  entryPoints: ["src/content.ts", "src/farcaster.ts", "src/github.ts", "src/discord.ts", "src/gmail.ts", "src/background.ts", "src/panel.ts", "src/popup.ts", "src/float.ts", "src/fazer-sync.ts", "src/offscreen.ts", "src/mic-permission.ts"],
+  entryPoints: ["src/content.ts", "src/farcaster.ts", "src/github.ts", "src/discord.ts", "src/gmail.ts", "src/background.ts", "src/panel.ts", "src/popup.ts", "src/float.ts", "src/fazer-sync.ts", "src/offscreen.ts", "src/mic-permission.ts", "src/options.ts"],
   bundle: true,
   format: "iife",
   target: "chrome120",

@@ -102,9 +102,15 @@ interface WatchEnvironment {
  * surgery touches them, and a slow interval catches everything attributes do not show (host
  * stylesheets can flip computed style without ever mutating the elements).
  */
-export function createOrbTamperWatch(env: WatchEnvironment): { teardown: () => void; checkNow: () => void } {
+export function createOrbTamperWatch(env: WatchEnvironment): {
+  teardown: () => void;
+  checkNow: () => void;
+  pause: () => void;
+  resume: () => void;
+} {
   const intervalMs = env.intervalMs ?? 800;
   let tornDown = false;
+  let paused = false;
   let observer: MutationObserver | null = null;
 
   function snapshotOf(element: HTMLElement): HostComputedSnapshot {
@@ -124,7 +130,7 @@ export function createOrbTamperWatch(env: WatchEnvironment): { teardown: () => v
   }
 
   function checkNow(): void {
-    if (tornDown) return;
+    if (tornDown || paused) return;
     // Print media legitimately hides the orb; nothing about a printout can be clickjacked.
     if (typeof matchMedia === "function" && matchMedia("print").matches) return;
     for (const host of env.hosts()) {
@@ -166,6 +172,16 @@ export function createOrbTamperWatch(env: WatchEnvironment): { teardown: () => v
 
   return {
     checkNow,
+    // While the orb is intentionally hidden (settings off, fullscreen video) nothing it draws can
+    // be clickjacked, so the watch stands down instead of flagging the hidden host as tampered.
+    pause() {
+      paused = true;
+    },
+    resume() {
+      if (tornDown || !paused) return;
+      paused = false;
+      checkNow();
+    },
     teardown() {
       tornDown = true;
       observer?.disconnect();

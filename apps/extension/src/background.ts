@@ -1,7 +1,9 @@
 import {
   APP_LOCK_SYNC_KEY,
   asAppLockSyncHint,
+  asFloatingPrefs,
   asSyncHint,
+  FLOATING_KEY,
   isPay,
   OPEN_KEY,
   type OpenRequest,
@@ -31,7 +33,15 @@ import {
   ORB_TAB_PRESENCE_CACHE_MS,
   type OrbNotificationItem,
 } from "./orb-notifications.ts";
-import { anyPollingRelevantTab } from "./orb-policy.ts";
+import { anyPollingRelevantTab, isFazerTabFocused } from "./orb-policy.ts";
+import { ORB_CSP_FALLBACK_MESSAGE } from "./orb-lifecycle.ts";
+import {
+  asOrbSitesPrefs,
+  ORB_OPEN_OPTIONS_MESSAGE,
+  ORB_SITES_KEY,
+  ORB_SITES_SYNC_MESSAGE,
+  syncDynamicOrbScripts,
+} from "./orb-sites.ts";
 import { createXProfileService, xProfileEndpointUrl } from "./x-profile-service.ts";
 import { isXProfileFetchMessage, isXProfileInvalidateMessage, X_PROFILE_INVALIDATE_MESSAGE } from "./x-profile-shared.ts";
 import {
@@ -747,10 +757,27 @@ async function sendOrbNotifyToTab(tabId: number, items: OrbNotificationItem[]): 
   }
 }
 
+/**
+ * The floating-button setting, cached from local storage: while the orb is off the worker never
+ * messages content scripts for orb delivery - every notification falls back to the OS instead.
+ * null until first read; storage.onChanged keeps it fresh.
+ */
+let orbHidden: boolean | null = null;
+
+async function isOrbHidden(): Promise<boolean> {
+  if (orbHidden === null) {
+    const stored = (await chrome.storage.local.get(FLOATING_KEY).catch(() => ({}))) as Record<string, unknown>;
+    orbHidden = asFloatingPrefs(stored[FLOATING_KEY]).hidden === true;
+  }
+  return orbHidden;
+}
+
 async function deliverOrbItems(
   preferredTabId: number | null,
   items: OrbNotificationItem[],
 ): Promise<{ ok: boolean; tabId: number | null }> {
+  // The orb is off everywhere: delivery to any content script would find nothing attached.
+  if (await isOrbHidden()) return { ok: false, tabId: null };
   const candidates = await findActiveOrbTabIds((query) => chrome.tabs.query(query), WEB_ORIGIN);
   const ordered =
     preferredTabId !== null
@@ -921,8 +948,17 @@ async function handleIncomingCallPush(payload: ExtensionPushPayload): Promise<vo
   if (!delivered) await showPushFallbackNotification(payload);
 }
 
+/** True when the focused window's active tab is fazer.pro: its live UI already shows the event. */
+async function hasFocusedFazerTab(): Promise<boolean> {
+  const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => [] as chrome.tabs.Tab[]);
+  return isFazerTabFocused(tabs, WEB_ORIGIN);
+}
+
 async function handleNotificationPush(payload: ExtensionPushPayload): Promise<void> {
   void orbWatcher.poll({ force: true });
+  // A focused fazer.pro tab renders notifications live in the page - an orb pill or OS toast on
+  // top of it would just be the same alert twice. Calls are never suppressed (handled upstream).
+  if (payload.kind !== "call" && (await hasFocusedFazerTab())) return;
   const delivered = await deliverPushPayloadToOrb(payload);
   if (!delivered) await showPushFallbackNotification(payload);
 }
@@ -2036,6 +2072,34 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
         });
       return true;
     }
+    if (type === ORB_SITES_SYNC_MESSAGE) {
+      // The options page finished a site-prefs change: re-register dynamic scripts from storage.
+      const fromExtension =
+        typeof sender.url === "string" &&
+        sender.url.startsWith(chrome.runtime.getURL(""));
+      if (!fromExtension) return true;
+      void resyncOrbSites()
+        .then(() => sendResponse?.({ ok: true }))
+        .catch(() => sendResponse?.({ ok: false }));
+      return true;
+    }
+    if (type === ORB_OPEN_OPTIONS_MESSAGE) {
+      const fromExtension =
+        typeof sender.url === "string" &&
+        sender.url.startsWith(chrome.runtime.getURL(""));
+      if (!fromExtension) return true;
+      void chrome.runtime.openOptionsPage();
+      sendResponse?.({ ok: true });
+      return true;
+    }
+    if (type === ORB_CSP_FALLBACK_MESSAGE) {
+      // The sheet's frame never came alive on this tab - a strict page CSP or missing
+      // web-accessible resource - so the side panel takes over as the wallet surface.
+      const windowId = typeof sender.tab?.windowId === "number" ? sender.tab.windowId : null;
+      if (windowId !== null) void openSidePanelForWindow(windowId, "orb-csp-fallback");
+      sendResponse?.({ ok: true });
+      return true;
+    }
     if (isOrbOpenPopupMessage(message)) {
       void openPopupForOrbPress(typeof sender.tab?.windowId === "number" ? sender.tab.windowId : undefined)
         .then((result) => sendResponse?.(result))
@@ -3013,13 +3077,21 @@ setInterval(() => {
   }
 }, 1_000);
 
+/** Re-registers the dynamic orb content script for whatever site prefs are currently stored. */
+async function resyncOrbSites(): Promise<void> {
+  const stored = (await chrome.storage.local.get(ORB_SITES_KEY).catch(() => ({}))) as Record<string, unknown>;
+  await syncDynamicOrbScripts(asOrbSitesPrefs(stored[ORB_SITES_KEY]), chrome.scripting, WEB_ORIGIN);
+}
+
 chrome.runtime.onInstalled?.addListener(() => {
   void purgeLocalOriginsFromStorage(chrome.storage.local, WEB_ORIGIN);
   void chrome.alarms?.clear(ORB_POLL_ALARM);
+  void resyncOrbSites();
 });
 chrome.runtime.onStartup?.addListener(() => {
   void purgeLocalOriginsFromStorage(chrome.storage.local, WEB_ORIGIN);
   void chrome.alarms?.clear(ORB_POLL_ALARM);
+  void resyncOrbSites();
 });
 chrome.tabs?.onCreated.addListener(() => {
   void refreshTabPresence(true);
@@ -3109,6 +3181,10 @@ chrome.windows?.onFocusChanged.addListener((windowId) => {
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
+  if (FLOATING_KEY in changes) {
+    orbHidden = asFloatingPrefs(changes[FLOATING_KEY].newValue).hidden === true;
+  }
+  if (ORB_SITES_KEY in changes) void resyncOrbSites();
   if (APP_LOCK_SYNC_KEY in changes) {
     const lockHint = asAppLockSyncHint(changes[APP_LOCK_SYNC_KEY].newValue);
     if (lockHint) {

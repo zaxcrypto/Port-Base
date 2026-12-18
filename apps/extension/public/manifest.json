@@ -20,43 +20,106 @@
   "side_panel": {
     "default_path": "panel.html"
   },
-  "permissions": ["sidePanel", "storage", "idle", "offscreen", "notifications", "activeTab"],
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "idle",
+    "offscreen",
+    "notifications",
+    "activeTab",
+    "scripting"
+  ],
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["content.js"],
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*",
+        "https://www.youtube.com/*",
+        "https://youtube.com/*",
+        "https://www.twitch.tv/*",
+        "https://twitch.tv/*",
+        "https://kick.com/*",
+        "https://discord.com/*",
+        "https://github.com/*",
+        "https://farcaster.xyz/*",
+        "https://warpcast.com/*",
+        "https://mail.google.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle",
       "all_frames": false
     },
     {
-      "matches": ["https://farcaster.xyz/*"],
-      "js": ["farcaster.js"],
+      "matches": [
+        "https://farcaster.xyz/*"
+      ],
+      "js": [
+        "farcaster.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://github.com/*"],
-      "js": ["github.js"],
+      "matches": [
+        "https://github.com/*"
+      ],
+      "js": [
+        "github.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://discord.com/*"],
-      "js": ["discord.js"],
+      "matches": [
+        "https://discord.com/*"
+      ],
+      "js": [
+        "discord.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://mail.google.com/*"],
-      "js": ["gmail.js"],
+      "matches": [
+        "https://mail.google.com/*"
+      ],
+      "js": [
+        "gmail.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["float.html", "fazer-icon-3d.svg"],
-      "matches": ["http://*/*", "https://*/*"]
+      "resources": [
+        "float.html",
+        "fazer-icon-3d.svg"
+      ],
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*",
+        "https://www.youtube.com/*",
+        "https://youtube.com/*",
+        "https://www.twitch.tv/*",
+        "https://twitch.tv/*",
+        "https://kick.com/*",
+        "https://discord.com/*",
+        "https://github.com/*",
+        "https://farcaster.xyz/*",
+        "https://warpcast.com/*",
+        "https://mail.google.com/*"
+      ]
     }
   ],
-  "minimum_chrome_version": "120"
+  "minimum_chrome_version": "120",
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }
