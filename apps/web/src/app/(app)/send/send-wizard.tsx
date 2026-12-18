@@ -48,6 +48,7 @@ import { ApiError } from "@/lib/api/client";
 import { useInPlainView } from "@/lib/use-in-plain-view";
 import { normalizeAmount } from "@/lib/amount";
 import { parseUsdc, primaryChainIdForMode } from "@/lib/chain";
+import { isReplyClaimAmountEligible } from "@/lib/reply-claim-policy";
 import { useOnAnotherSite } from "@/lib/on-another-site";
 import { type Approval, ApprovalStopped, asksForApproval, useApproval } from "@/lib/use-approval";
 import { getCachedPlatformPasskeySupport, resolveStepUpMethodsForScope, useTwoFactorStatus } from "@/lib/use-two-factor-status";
@@ -863,6 +864,22 @@ export function SendWizard({
   // All modes offer every held asset: stocks send directly to external 0x addresses on the
   // same rail they use for Fazer users.
   const assetOptionsForMode = assetOptions;
+  // The reply-claim $5 USD floor: non-USDC amounts convert through the same per-asset price the
+  // selector already displays, so the toggle and the backend agree exactly.
+  const numericAmount = Number(amount);
+  const selectedTokenPriceUsd =
+    selectedToken === "USDC" ? 1 : (assetOptions.find((a) => a.symbol === selectedToken)?.price ?? null);
+  const paymentUsdValue =
+    Number.isFinite(numericAmount) && selectedTokenPriceUsd !== null ? numericAmount * selectedTokenPriceUsd : null;
+  const replyClaimBelowMin = !isReplyClaimAmountEligible(paymentUsdValue);
+  useEffect(() => {
+    if (replyClaim && replyClaimBelowMin) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- auto-uncheck when amount drops below the $5 reply-claim minimum
+      setReplyClaim(false);
+      flow.change({ replyClaim: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replyClaim, replyClaimBelowMin]);
   const selectedAssetIcon = isMainnetSend
     ? (assetOptions.find((asset) => asset.symbol === selectedToken)?.icon ?? "/brand/usdc-token.svg")
     : selectedToken === "USDC" ? "/brand/usdc-token.svg" : "/brand/eurc-token.svg";
@@ -1407,7 +1424,7 @@ export function SendWizard({
       const platform = selectedPlatform as Platform;
       const refundDays = recipientOnDots ? DEFAULT_REFUND_DAYS : isUsernameBound ? 1 : Math.max(1, Math.min(30, Math.round(effectiveExpiryHours / 24)));
       const effectiveReplyClaim =
-        !recipientOnDots && platform === "x" && !effectivePasswordProtected && !effectivePrivatePayment && replyClaim;
+        !recipientOnDots && platform === "x" && !effectivePasswordProtected && !effectivePrivatePayment && !replyClaimBelowMin && replyClaim;
       const normalizedAmt = amount.replace(/\.0+$/, "").replace(/(\.\d*?[1-9])0+$/, "$1");
 
       setApprovalSubmitted(false);
@@ -2992,16 +3009,16 @@ export function SendWizard({
                         type="button"
                         role="switch"
                         aria-checked={replyClaim}
-                        disabled={effectivePasswordProtected || effectivePrivatePayment}
+                        disabled={effectivePasswordProtected || effectivePrivatePayment || replyClaimBelowMin}
                         onClick={() => {
-                          if (effectivePasswordProtected || effectivePrivatePayment) return;
+                          if (effectivePasswordProtected || effectivePrivatePayment || replyClaimBelowMin) return;
                           const next = !replyClaim;
                           setReplyClaim(next);
                           flow.change({ replyClaim: next });
                         }}
                         className={cn(
                           "relative w-9.5 h-5 rounded-full transition-colors shrink-0 p-0.5",
-                          effectivePasswordProtected || effectivePrivatePayment
+                          effectivePasswordProtected || effectivePrivatePayment || replyClaimBelowMin
                             ? "bg-muted-foreground/20 cursor-not-allowed"
                             : replyClaim
                               ? "bg-primary cursor-pointer"
@@ -3016,6 +3033,12 @@ export function SendWizard({
                         />
                       </button>
                     </div>
+
+                    {replyClaimBelowMin && !effectivePasswordProtected && !effectivePrivatePayment && (
+                      <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+                        Available for payments worth $5 or more
+                      </p>
+                    )}
 
                     <AnimatePresence>
                       {openProtectionSection === "x-reply" && (

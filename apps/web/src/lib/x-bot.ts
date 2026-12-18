@@ -69,6 +69,26 @@ export interface XMention {
   repliedTo: { id: string; authorId: string; mentionIds: string[] } | null;
 }
 
+/** Thrown on HTTP 429 so callers can pause until X's rate-limit window resets instead of hammering. */
+export class XRateLimitError extends Error {
+  readonly resetAtMs: number;
+  constructor(message: string, resetAtMs: number) {
+    super(message);
+    this.name = "XRateLimitError";
+    this.resetAtMs = resetAtMs;
+  }
+}
+
+/** 429 -> XRateLimitError carrying the `x-rate-limit-reset` epoch (falls back to +15 minutes). */
+function raiseForStatus(res: Response, what: string): void {
+  if (res.status === 429) {
+    const resetHeader = Number(res.headers.get("x-rate-limit-reset"));
+    const resetAtMs = Number.isFinite(resetHeader) && resetHeader > 0 ? resetHeader * 1000 : Date.now() + 15 * 60 * 1000;
+    throw new XRateLimitError(`${what} rate limited: HTTP 429`, resetAtMs);
+  }
+  throw new Error(`${what} failed: HTTP ${res.status}`);
+}
+
 const str = (v: unknown): v is string => typeof v === "string";
 const numericId = (v: unknown): v is string => str(v) && X_USER_ID.test(v);
 
@@ -159,7 +179,7 @@ export async function fetchXMentions(p: {
     if (next) url.searchParams.set("pagination_token", next);
 
     const res = await (p.fetchImpl ?? fetch)(url, { headers: { authorization: `Bearer ${p.bearer}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`X mentions failed: HTTP ${res.status}`);
+    if (!res.ok) raiseForStatus(res, "X mentions");
     const body = (await res.json()) as {
       data?: RawPost[];
       includes?: { users?: { id?: unknown; username?: unknown; created_at?: unknown }[]; tweets?: RawPost[] };
@@ -196,7 +216,7 @@ export async function postXReply(p: { credentials: OAuth1Credentials; inReplyTo:
     body: JSON.stringify({ text: p.text, reply: { in_reply_to_tweet_id: p.inReplyTo } }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!res.ok) throw new Error(`X reply failed: HTTP ${res.status}`);
+  if (!res.ok) raiseForStatus(res, "X reply");
   const body = (await res.json().catch(() => null)) as { data?: { id?: unknown } } | null;
   const id = body?.data?.id;
   if (!numericId(id)) throw new Error("X reply returned no post ID");
@@ -220,7 +240,7 @@ export async function fetchXParentTweet(p: {
 
   const res = await (p.fetchImpl ?? fetch)(url, { headers: { authorization: `Bearer ${p.bearer}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`X tweet lookup failed: HTTP ${res.status}`);
+  if (!res.ok) raiseForStatus(res, "X tweet lookup");
 
   const body = (await res.json().catch(() => null)) as {
     data?: RawPost;
@@ -252,7 +272,7 @@ export async function fetchXUserById(p: {
 
   const res = await (p.fetchImpl ?? fetch)(url, { headers: { authorization: `Bearer ${p.bearer}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`X user lookup failed: HTTP ${res.status}`);
+  if (!res.ok) raiseForStatus(res, "X user lookup");
 
   const body = (await res.json().catch(() => null)) as {
     data?: { id?: unknown; username?: unknown; created_at?: unknown };
@@ -262,4 +282,70 @@ export async function fetchXUserById(p: {
   const username = str(user.username) && X_USERNAME.test(user.username) ? user.username : null;
   const createdAt = str(user.created_at) && !Number.isNaN(Date.parse(user.created_at)) ? new Date(user.created_at).toISOString() : null;
   return { id: user.id, username, createdAt };
+}
+
+/** X recent search reaches at most 7 days back; stay a safe margin inside it. */
+const SEARCH_LOOKBACK_MS = 6 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000;
+
+/**
+ * Recent-search variant of `fetchXMentions` for waitlist-targeted claim ingestion: the caller's
+ * query selects the posts (typically `from:<waitlist handles> @<bot>`), `sinceId` resumes where the
+ * last pass left off, and `truncated` marks that pagination ran out so the cursor must not advance.
+ */
+export async function searchXClaimMentions(p: {
+  query: string;
+  sinceId: string | null;
+  startTime: Date;
+  bearer: string;
+  fetchImpl?: typeof fetch;
+  maxPages?: number;
+}): Promise<{ posts: XMention[]; newestId: string | null; truncated: boolean }> {
+  const posts: XMention[] = [];
+  let newestId: string | null = null;
+  let next: string | null = null;
+  const maxPages = p.maxPages ?? 3;
+  const startTime = new Date(Math.max(p.startTime.getTime(), Date.now() - SEARCH_LOOKBACK_MS));
+  let truncated = false;
+  for (let page = 0; page < maxPages; page++) {
+    const url = new URL("https://api.x.com/2/tweets/search/recent");
+    url.searchParams.set("query", p.query);
+    url.searchParams.set("max_results", "100");
+    url.searchParams.set(
+      "tweet.fields",
+      "author_id,conversation_id,created_at,in_reply_to_user_id,referenced_tweets,edit_history_tweet_ids,entities",
+    );
+    url.searchParams.set("expansions", "author_id");
+    url.searchParams.set("user.fields", "username,created_at");
+    if (p.sinceId) url.searchParams.set("since_id", p.sinceId);
+    else url.searchParams.set("start_time", startTime.toISOString());
+    if (next) url.searchParams.set("pagination_token", next);
+
+    const res = await (p.fetchImpl ?? fetch)(url, { headers: { authorization: `Bearer ${p.bearer}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) raiseForStatus(res, "X search");
+    const body = (await res.json()) as {
+      data?: RawPost[];
+      includes?: { users?: { id?: unknown; username?: unknown; created_at?: unknown }[]; tweets?: RawPost[] };
+      meta?: { newest_id?: unknown; next_token?: unknown };
+    };
+    const usernames = new Map<string, string>();
+    const createdAts = new Map<string, string>();
+    for (const u of body.includes?.users ?? []) {
+      if (numericId(u.id) && str(u.username)) usernames.set(u.id, u.username);
+      if (numericId(u.id) && str(u.created_at) && !Number.isNaN(Date.parse(u.created_at))) createdAts.set(u.id, u.created_at);
+    }
+    const included = new Map<string, RawPost>();
+    for (const t of body.includes?.tweets ?? []) if (numericId(t.id)) included.set(t.id, t);
+    for (const raw of body.data ?? []) {
+      const mention = toMention(raw, usernames, included, createdAts);
+      if (mention) posts.push(mention);
+    }
+    const newest = body.meta?.newest_id;
+    if (page === 0 && numericId(newest)) newestId = newest;
+    const token = body.meta?.next_token;
+    next = str(token) ? token : null;
+    if (!next) break;
+    if (page === maxPages - 1) truncated = true;
+  }
+  if (next) truncated = true;
+  return { posts, newestId, truncated };
 }

@@ -56,6 +56,8 @@ export function sendErrorResponse(refusal: SendRefusal, platform: Platform = "x"
       return approvalErrorResponse(refusal, "payment");
     case "reply_claim_on_x_only":
       return apiError(400, "BAD_REQUEST", "Claim by reply works only for payments to X accounts");
+    case "reply_claim_min_amount":
+      return apiError(400, "REPLY_CLAIM_MIN_AMOUNT", "Claim with X reply is available for payments worth $5 or more");
     case "recipient_changed":
       return apiError(409, "CONFLICT", `That ${PLATFORM_INFO[platform].handleWord} belongs to a different ${name} account now`);
     case "username_payment_rules":

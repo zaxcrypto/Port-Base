@@ -13,6 +13,7 @@ import type { ApprovalFailure } from "./approvals";
 import { getActiveOutboundCooldown } from "./approval-password";
 import { formatUsdc, usdcAddressForMode } from "./chain";
 import { isUsdcPaymentSql } from "./usdc-envelope";
+import { REPLY_CLAIM_MIN_USD_UNITS } from "./reply-claim-policy";
 import { claimToken, isMultiEscrow, recipientKey, refundDelaySeconds } from "./escrow";
 import { escrowTokenAllowed as escrowTokenAllowedOnchain } from "./escrow-allowlist";
 import { catalogEntryFor, liveTransferPausedEntry } from "./tokenized-stock-catalog-server";
@@ -151,6 +152,7 @@ export type SendFailure =
   | "over_daily_limit"
   | ApprovalFailure["reason"]
   | "reply_claim_on_x_only"
+  | "reply_claim_min_amount"
   | "recipient_changed"
   | "username_payment_rules"
   | "claim_password_conflict"
@@ -263,6 +265,11 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
   // Claim by reply reads replies on X, so it exists only for X recipients, and never on password/private payments.
   if (input.replyClaim && (!PLATFORM_INFO[input.platform].replyClaims || input.claimPassword || input.claimPasswordHash || input.isPrivate)) {
     return { ok: false, reason: "reply_claim_on_x_only" };
+  }
+  // Reply claiming polls X search, which bills per read: dust-size escrows never opt in.
+  if (input.replyClaim) {
+    const usdUnits = input.spendEnvelopeUnits ?? (input.asset ? null : input.totalUnits);
+    if (usdUnits === null || usdUnits < REPLY_CLAIM_MIN_USD_UNITS) return { ok: false, reason: "reply_claim_min_amount" };
   }
   // A caller gives either a plaintext claim password or its hash, never both. Platform-neutral on purpose:
   // it is not the Telegram @username rule and must not read like it.

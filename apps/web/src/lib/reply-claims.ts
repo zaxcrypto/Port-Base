@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import { formatUnits, isAddress, type Address } from "viem";
 import type { Database } from "@/db/client";
-import { identities, payments, xClaimMentions, xMentions } from "@/db/schema";
+import { identities, indexerCursors, payments, xClaimMentions, xMentions } from "@/db/schema";
 import { shortAddress } from "./address";
 import { formatUsdc } from "./chain";
 import { CLAIM_SAFETY_MARGIN_MS, requestClaim, type ClaimDeps } from "./claims";
@@ -9,7 +9,7 @@ import { log } from "./log";
 import { claimToken } from "./payments";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
 import { rateLimit } from "./rate-limit";
-import type { XMention } from "./x-bot";
+import { XRateLimitError, type XMention } from "./x-bot";
 
 /**
  * Claim by X reply (off by default, #9). The sender switches it on for one payment. Recipients can claim:
@@ -57,6 +57,29 @@ export interface ClaimReplyDeps {
 const CLAIM_MENTION_BATCH = 25;
 const CLAIM_MENTION_DAILY_CAP = 20;
 const CLAIM_REPLY_DAILY_CAP = 5;
+/** Bot-wide ceiling on confirmation replies per day, env-overridable for incident tuning. */
+export const CLAIM_REPLY_GLOBAL_DAILY_CAP_DEFAULT = 100;
+export function claimReplyGlobalDailyCap(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.X_CLAIM_REPLY_GLOBAL_DAILY_CAP;
+  const parsed = raw ? Number(raw) : CLAIM_REPLY_GLOBAL_DAILY_CAP_DEFAULT;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : CLAIM_REPLY_GLOBAL_DAILY_CAP_DEFAULT;
+}
+
+/** indexer_cursors rows holding the search watermark and the persisted 429 backoff. */
+export const X_CLAIM_SEARCH_CURSOR_NAME = "x-claim-search:since-id";
+export const X_CLAIM_BACKOFF_CURSOR_NAME = "x-claim-search:backoff-until";
+
+export async function readCursor(db: Database, name: string): Promise<bigint> {
+  const [row] = await db.select({ block: indexerCursors.block }).from(indexerCursors).where(eq(indexerCursors.name, name)).limit(1);
+  return row?.block ?? 0n;
+}
+
+export async function writeCursor(db: Database, name: string, value: bigint): Promise<void> {
+  await db
+    .insert(indexerCursors)
+    .values({ name, block: value })
+    .onConflictDoUpdate({ target: indexerCursors.name, set: { block: value } });
+}
 const UNSUPPORTED_TICKER_RE = /\b(?:eth|weth|sol|btc|wbtc|usdt|eurc|dai|matic|pol|avax|arb|op|bnb)\b/i;
 
 /** The one address in a reply, lowercased; null if there is none or more than one. */
@@ -134,7 +157,7 @@ export async function ingestClaimMentions(
 
   const uniqueAuthors = [...new Set(candidates.map((c) => c.post.authorId))];
   const eligibleRows = await db
-    .select({ accountId: payments.recipientAccountId, handle: payments.recipientHandle })
+    .select({ accountId: payments.recipientAccountId, handle: payments.recipientHandle, networkMode: payments.networkMode })
     .from(payments)
     .where(
       and(
@@ -148,31 +171,65 @@ export async function ingestClaimMentions(
         gt(payments.expiresAt, new Date(now.getTime() + CLAIM_SAFETY_MARGIN_MS)),
       ),
     );
+  // Eligibility is per (accountId, networkMode): a mention queued for one mode must never
+  // settle against the other mode's escrow rows.
   const eligibleHandles = new Map<string, string>();
+  const eligibleModes = new Map<string, Set<NetworkMode>>();
+  // A mention naming a claim code settles only on the mode that code belongs to.
+  const codeModes = new Map<string, Set<NetworkMode>>();
   for (const r of eligibleRows) {
     if (!eligibleHandles.has(r.accountId) && r.handle) eligibleHandles.set(r.accountId, r.handle);
+    const modes = eligibleModes.get(r.accountId) ?? new Set<NetworkMode>();
+    modes.add(r.networkMode);
+    eligibleModes.set(r.accountId, modes);
   }
-  if (eligibleHandles.size === 0) return 0;
+  if (eligibleModes.size === 0) return 0;
+  const codedHandles = candidates.filter((c) => c.ask.claimCode !== null).map((c) => c.ask.claimCode as string);
+  if (codedHandles.length > 0) {
+    const codeRows = await db
+      .select({ accountId: payments.recipientAccountId, claimCode: payments.claimCode, networkMode: payments.networkMode })
+      .from(payments)
+      .where(
+        and(
+          inArray(payments.recipientAccountId, uniqueAuthors),
+          inArray(payments.claimCode, codedHandles),
+          eq(payments.route, "escrow"),
+          eq(payments.status, "held"),
+          eq(payments.replyClaim, true),
+        ),
+      );
+    for (const r of codeRows) {
+      if (!r.claimCode) continue;
+      const key = `${r.accountId}:${r.claimCode}`;
+      const modes = codeModes.get(key) ?? new Set<NetworkMode>();
+      modes.add(r.networkMode);
+      codeModes.set(key, modes);
+    }
+  }
 
   let queued = 0;
   for (const { post, ask } of candidates) {
     if (!eligibleHandles.has(post.authorId)) continue;
-    const inserted = await db
-      .insert(xClaimMentions)
-      .values({
-        postId: post.id,
-        authorAccountId: post.authorId,
-        authorHandle: post.authorUsername ?? eligibleHandles.get(post.authorId) ?? post.authorId,
-        authorCreatedAt: post.authorCreatedAt && !Number.isNaN(Date.parse(post.authorCreatedAt)) ? new Date(post.authorCreatedAt) : null,
-        destination: ask.destination,
-        claimCode: ask.claimCode,
-        token: ask.token,
-        conversationId: post.conversationId,
-        postedAt: new Date(post.createdAt),
-      })
-      .onConflictDoNothing()
-      .returning({ postId: xClaimMentions.postId });
-    queued += inserted.length;
+    const modes = ask.claimCode !== null ? [...(codeModes.get(`${post.authorId}:${ask.claimCode}`) ?? [])] : [...(eligibleModes.get(post.authorId) ?? [])];
+    for (const networkMode of modes) {
+      const inserted = await db
+        .insert(xClaimMentions)
+        .values({
+          postId: post.id,
+          networkMode,
+          authorAccountId: post.authorId,
+          authorHandle: post.authorUsername ?? eligibleHandles.get(post.authorId) ?? post.authorId,
+          authorCreatedAt: post.authorCreatedAt && !Number.isNaN(Date.parse(post.authorCreatedAt)) ? new Date(post.authorCreatedAt) : null,
+          destination: ask.destination,
+          claimCode: ask.claimCode,
+          token: ask.token,
+          conversationId: post.conversationId,
+          postedAt: new Date(post.createdAt),
+        })
+        .onConflictDoNothing()
+        .returning({ postId: xClaimMentions.postId });
+      queued += inserted.length;
+    }
   }
   return queued;
 }
@@ -187,6 +244,8 @@ export function claimedMentionText(p: {
   totalReceiveUnits: bigint;
   claimCode?: string | null;
   txHashes?: string[];
+  /** The chain the claim settled on: @arc on testnet, @base on mainnet. */
+  networkMode?: NetworkMode;
   /** Per-token totals when the batch isn't a plain USDC one; falls back to USDC + totalReceiveUnits. */
   tokenTotals?: Array<{ symbol: string; units: bigint; decimals: number }>;
 }): string {
@@ -195,10 +254,11 @@ export function claimedMentionText(p: {
     ? p.tokenTotals.map((t) => `${t.decimals === 6 ? formatUsdc(t.units) : formatUnits(t.units, t.decimals)} ${t.symbol}`).join(" + ")
     : `${formatUsdc(p.totalReceiveUnits)} USDC`;
   const label = p.claimedCount === 1 ? "payment" : "payments";
+  const chainTag = p.networkMode === "mainnet" ? "@base" : "@arc";
   const header =
     p.claimedCount === 1 && p.claimCode
-      ? `Claimed #${p.claimCode} (${amtText}) to ${dest} on @arc`
-      : `Claimed ${p.claimedCount} ${label} (${amtText}) to ${dest} on @arc`;
+      ? `Claimed #${p.claimCode} (${amtText}) to ${dest} on ${chainTag}`
+      : `Claimed ${p.claimedCount} ${label} (${amtText}) to ${dest} on ${chainTag}`;
   const hashes = [...new Set((p.txHashes ?? []).filter((h) => TX_HASH_RE.test(h)).map((h) => h.toLowerCase()))];
   if (hashes.length === 1) return `${header}\nClaim Hash: ${hashes[0]}`;
   if (hashes.length === 2) return `${header}\nClaim Hashes:\n${hashes[0]}\n${hashes[1]}`;
@@ -438,12 +498,21 @@ export async function sendConfirmedClaimReplies(
       let replyPostId = row.replyPostId;
       let replyErrored = false;
       if (!replyPostId) {
-        const replyAllowed = await rateLimit(db, `x-claim-reply:${row.authorAccountId}`, {
-          limit: CLAIM_REPLY_DAILY_CAP,
-          windowMs: 24 * 60 * 60 * 1000,
-          now,
-        });
-        if (replyAllowed.ok) {
+        // Per-author cap and a bot-wide daily ceiling: a busy day of claims must never run the
+        // bot's reply quota into the ground.
+        const [replyAllowed, globalAllowed] = await Promise.all([
+          rateLimit(db, `x-claim-reply:${row.authorAccountId}`, {
+            limit: CLAIM_REPLY_DAILY_CAP,
+            windowMs: 24 * 60 * 60 * 1000,
+            now,
+          }),
+          rateLimit(db, "x-claim-reply:global", {
+            limit: claimReplyGlobalDailyCap(),
+            windowMs: 24 * 60 * 60 * 1000,
+            now,
+          }),
+        ]);
+        if (replyAllowed.ok && globalAllowed.ok) {
           try {
             replyPostId = await deps.reply(
               row.postId,
@@ -455,12 +524,17 @@ export async function sendConfirmedClaimReplies(
                 tokenTotals,
                 claimCode: singleCode,
                 txHashes,
+                networkMode: row.networkMode,
               }),
             );
             replied++;
           } catch (error) {
             replyErrored = true;
             errors++;
+            // A 429 pauses every later run until X's window resets, instead of retrying blindly.
+            if (error instanceof XRateLimitError) {
+              await writeCursor(db, X_CLAIM_BACKOFF_CURSOR_NAME, BigInt(error.resetAtMs)).catch(() => undefined);
+            }
             log.error("X claim verified reply failed", { postId: row.postId, error: error instanceof Error ? error.message : String(error) });
           }
         }
@@ -570,4 +644,129 @@ export async function runReplyClaims(db: Database, deps: ReplyClaimDeps): Promis
     }
   }
   return { checked: rows.length, claimed, errors };
+}
+
+/** X search caps a query at 512 characters; batches stay strictly under it. */
+export const X_SEARCH_MAX_QUERY_LEN = 512;
+const X_HANDLE_CHARS = /^[A-Za-z0-9_]{1,15}$/;
+
+/**
+ * Waitlist-targeted recent-search queries: `(from:a OR from:b ...) @<bot> -is:retweet -is:quote`
+ * batched so every query fits the 512-char cap. Handles normalize, dedupe and validate to X's
+ * username grammar, so a garbage handle can never inject operators into the query.
+ */
+export function buildWaitlistSearchQueries(handles: string[], botUsername: string, maxLen = X_SEARCH_MAX_QUERY_LEN): string[] {
+  const bot = botUsername.replace(/^@/, "");
+  const clean = [...new Set(handles.map((h) => h.trim().replace(/^@/, "").toLowerCase()).filter((h) => X_HANDLE_CHARS.test(h)))];
+  const queries: string[] = [];
+  let batch: string[] = [];
+  const render = (hs: string[]) => `(${hs.map((h) => `from:${h}`).join(" OR ")}) @${bot} -is:retweet -is:quote`;
+  for (const handle of clean) {
+    const candidate = [...batch, handle];
+    if (batch.length > 0 && render(candidate).length > maxLen) {
+      queries.push(render(batch));
+      batch = [handle];
+    } else {
+      batch = candidate;
+    }
+  }
+  if (batch.length > 0) queries.push(render(batch));
+  return queries;
+}
+
+export interface WaitlistPollDeps {
+  bot: { userId: string; username: string };
+  /** Recent search for one query batch; throws XRateLimitError on HTTP 429. */
+  search: (query: string, sinceId: string | null) => Promise<{ posts: XMention[]; newestId: string | null; truncated: boolean }>;
+  now?: Date;
+  /** Lookback start when no cursor exists yet (recent search clamps it to ~7 days itself). */
+  startTime?: Date;
+}
+
+export interface WaitlistPollResult {
+  skipped?: "rate_limited" | "no_eligible_payments";
+  backoffUntilMs?: number;
+  queries: number;
+  fetched: number;
+  queued: number;
+  truncated?: boolean;
+  newestId?: string | null;
+}
+
+/**
+ * Polls X recent search for claim mentions, but only from authors with eligible replyClaim
+ * escrows. The since_id watermark and 429 backoff live in indexer_cursors so a deploy or restart
+ * never double-fetches or keeps hammering a limited app. The watermark only advances once every
+ * batch completed untruncated - a partial pass can never skip tweets.
+ */
+export async function pollWaitlistClaimMentions(db: Database, deps: WaitlistPollDeps): Promise<WaitlistPollResult> {
+  const now = deps.now ?? new Date();
+
+  const backoffUntil = await readCursor(db, X_CLAIM_BACKOFF_CURSOR_NAME);
+  if (backoffUntil > BigInt(now.getTime())) {
+    return { skipped: "rate_limited", backoffUntilMs: Number(backoffUntil), queries: 0, fetched: 0, queued: 0 };
+  }
+
+  // Waitlist: every (accountId, handle) with an eligible replyClaim escrow, both modes at once.
+  // The search-side handle just narrows the X query; ingest re-checks eligibility per mode anyway.
+  const eligibleRows = await db
+    .select({ recipientHandle: payments.recipientHandle, accountId: payments.recipientAccountId, networkMode: payments.networkMode })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.route, "escrow"),
+        eq(payments.status, "held"),
+        eq(payments.recipientPlatform, "x"),
+        eq(payments.replyClaim, true),
+        isNull(payments.claimPasswordHash),
+        eq(payments.isPrivate, false),
+        gt(payments.expiresAt, new Date(now.getTime() + CLAIM_SAFETY_MARGIN_MS)),
+      ),
+    );
+  if (eligibleRows.length === 0) {
+    return { skipped: "no_eligible_payments", queries: 0, fetched: 0, queued: 0 };
+  }
+
+  const handles = [...new Set(eligibleRows.map((r) => r.recipientHandle).filter((h): h is string => typeof h === "string" && h.length > 0))];
+  const queries = buildWaitlistSearchQueries(handles, deps.bot.username);
+  const sinceIdRaw = await readCursor(db, X_CLAIM_SEARCH_CURSOR_NAME);
+  const sinceId = sinceIdRaw > 0n ? sinceIdRaw.toString() : null;
+
+  const posts: XMention[] = [];
+  let newestId: string | null = null;
+  let truncated = false;
+  let rateLimited = false;
+  let backoffUntilMs: number | undefined;
+  for (const query of queries) {
+    try {
+      const page = await deps.search(query, sinceId);
+      posts.push(...page.posts);
+      truncated ||= page.truncated;
+      if (page.newestId && (!newestId || BigInt(page.newestId) > BigInt(newestId))) newestId = page.newestId;
+    } catch (error) {
+      if (error instanceof XRateLimitError) {
+        // Whatever already fetched still ingests; the watermark stays put so nothing is skipped.
+        rateLimited = true;
+        backoffUntilMs = error.resetAtMs;
+        await writeCursor(db, X_CLAIM_BACKOFF_CURSOR_NAME, BigInt(error.resetAtMs)).catch(() => undefined);
+        break;
+      }
+      throw error;
+    }
+  }
+
+  const queued = await ingestClaimMentions(db, posts, deps.bot, now);
+
+  if (!rateLimited && !truncated && newestId) {
+    await writeCursor(db, X_CLAIM_SEARCH_CURSOR_NAME, BigInt(newestId));
+  }
+
+  return {
+    ...(rateLimited ? { skipped: "rate_limited" as const, backoffUntilMs } : {}),
+    queries: queries.length,
+    fetched: posts.length,
+    queued,
+    ...(truncated ? { truncated } : {}),
+    newestId,
+  };
 }

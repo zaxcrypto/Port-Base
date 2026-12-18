@@ -180,3 +180,259 @@ describe("claimedMentionText non-USDC batches", () => {
     expect(text).toContain("(20 USDC)");
   });
 });
+
+/* ---------------------------------------------------------------- */
+/* $5 minimum, waitlist search batching, cursor poll, mode isolation */
+/* ---------------------------------------------------------------- */
+
+import type { Database } from "@/db/client";
+import {
+  buildWaitlistSearchQueries,
+  ingestClaimMentions,
+  pollWaitlistClaimMentions,
+  X_CLAIM_BACKOFF_CURSOR_NAME,
+  X_CLAIM_SEARCH_CURSOR_NAME,
+  X_SEARCH_MAX_QUERY_LEN,
+} from "./reply-claims";
+import { isReplyClaimAmountEligible, REPLY_CLAIM_MIN_USD, REPLY_CLAIM_MIN_USD_UNITS } from "./reply-claim-policy";
+import { XRateLimitError } from "./x-bot";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { sendErrorResponse } from "./send-errors";
+
+const paymentsSrc = readFileSync(join(__dirname, "payments.ts"), "utf8");
+const intentsSrc = readFileSync(join(__dirname, "..", "app", "api", "verify", "intents", "route.ts"), "utf8");
+const cronSrc = readFileSync(join(__dirname, "..", "app", "api", "cron", "x-reply-claims", "route.ts"), "utf8");
+const wizardSrc = readFileSync(join(__dirname, "..", "app", "(app)", "send", "send-wizard.tsx"), "utf8");
+
+/** Recording drizzle stand-in: selects yield queued row batches, insert values are captured. */
+function fakeDb(selects: unknown[][]) {
+  const inserted: unknown[] = [];
+  let used = 0;
+  const chain = (rows: unknown[]): unknown =>
+    new Proxy(() => undefined, {
+      get(_t, prop) {
+        if (prop === "then") {
+          return (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+            Promise.resolve(rows).then(resolve, reject);
+        }
+        return () => chain(rows);
+      },
+      apply() {
+        return chain(rows);
+      },
+    });
+  const db = {
+    select: () => chain(selects[used++] ?? []),
+    insert: () => ({
+      values: (v: unknown) => {
+        inserted.push(v);
+        return {
+          onConflictDoNothing: () => ({ returning: () => Promise.resolve([{ postId: "ok" }]) }),
+          onConflictDoUpdate: () => Promise.resolve(),
+        };
+      },
+    }),
+  };
+  return { db: db as unknown as Database, inserted };
+}
+
+describe("$5 USD reply-claim minimum", () => {
+  it("isReplyClaimAmountEligible gates at exactly $5", () => {
+    expect(isReplyClaimAmountEligible(4.99)).toBe(false);
+    expect(isReplyClaimAmountEligible(5)).toBe(true);
+    expect(isReplyClaimAmountEligible(25)).toBe(true);
+    expect(isReplyClaimAmountEligible(0)).toBe(false);
+    expect(isReplyClaimAmountEligible(null)).toBe(false);
+    expect(isReplyClaimAmountEligible(undefined)).toBe(false);
+    expect(isReplyClaimAmountEligible(Number.NaN)).toBe(false);
+    expect(REPLY_CLAIM_MIN_USD).toBe(5);
+    expect(REPLY_CLAIM_MIN_USD_UNITS).toBe(5_000_000n);
+  });
+
+  it("createPayment refuses reply_claim_min_amount before any escrow work", () => {
+    expect(paymentsSrc).toContain('"reply_claim_min_amount"');
+    expect(paymentsSrc).toContain("REPLY_CLAIM_MIN_USD_UNITS");
+    expect(paymentsSrc).toContain("input.spendEnvelopeUnits ?? (input.asset ? null : input.totalUnits)");
+    const gateIdx = paymentsSrc.indexOf('reason: "reply_claim_min_amount"');
+    expect(paymentsSrc.indexOf('reason: "reply_claim_on_x_only"')).toBeLessThan(gateIdx);
+  });
+
+  it("the intent route rejects sub-$5 replyClaim before creating the intent", () => {
+    expect(intentsSrc).toContain("envelopeUnitPriceUsd(assetSymbol)");
+    expect(intentsSrc).toContain("isReplyClaimAmountEligible(usdValue)");
+    expect(intentsSrc).toContain('"REPLY_CLAIM_MIN_AMOUNT"');
+  });
+
+  it("sendErrorResponse maps the refusal to 400 REPLY_CLAIM_MIN_AMOUNT", async () => {
+    const res = sendErrorResponse({ ok: false, reason: "reply_claim_min_amount" }, "x");
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("REPLY_CLAIM_MIN_AMOUNT");
+    expect(body.error.message).toContain("$5");
+  });
+
+  it("the wizard disables the toggle below $5 and auto-unchecks it", () => {
+    expect(wizardSrc).toContain("isReplyClaimAmountEligible(paymentUsdValue)");
+    expect(wizardSrc).toContain("replyClaimBelowMin");
+    expect(wizardSrc).toContain("effectivePasswordProtected || effectivePrivatePayment || replyClaimBelowMin");
+    expect(wizardSrc).toContain("Available for payments worth $5 or more");
+    expect(wizardSrc).toContain("if (replyClaim && replyClaimBelowMin)");
+  });
+});
+
+describe("buildWaitlistSearchQueries", () => {
+  it("dedupes, lowercases, strips @, and drops invalid handles", () => {
+    const queries = buildWaitlistSearchQueries(["@Alice", "alice", "BOB", "bad handle!", "waytooooooooooolong"], "usefazer");
+    expect(queries).toEqual(["(from:alice OR from:bob) @usefazer -is:retweet -is:quote"]);
+  });
+
+  it("batches so every query stays within the 512-char cap", () => {
+    const handles = Array.from({ length: 60 }, (_, i) => `user_${String(i).padStart(4, "0")}`);
+    const queries = buildWaitlistSearchQueries(handles, "usefazer");
+    expect(queries.length).toBeGreaterThan(1);
+    for (const q of queries) {
+      expect(q.length).toBeLessThanOrEqual(X_SEARCH_MAX_QUERY_LEN);
+      expect(q).toMatch(/^\(from:[a-z0-9_]+( OR from:[a-z0-9_]+)*\) @usefazer -is:retweet -is:quote$/);
+    }
+  });
+});
+
+describe("pollWaitlistClaimMentions", () => {
+  const bot = { userId: "900", username: "FazerBot" };
+  const eligible = [{ recipientHandle: "alice", accountId: "100", networkMode: "testnet" }];
+
+  it("makes zero X API calls during an active 429 backoff", async () => {
+    const future = BigInt(Date.now() + 60_000);
+    const { db } = fakeDb([[{ block: future }]]);
+    let called = 0;
+    const res = await pollWaitlistClaimMentions(db, {
+      bot,
+      search: async () => {
+        called++;
+        return { posts: [], newestId: null, truncated: false };
+      },
+    });
+    expect(called).toBe(0);
+    expect(res.skipped).toBe("rate_limited");
+    expect(res.backoffUntilMs).toBe(Number(future));
+  });
+
+  it("makes zero X API calls when no replyClaim payments are eligible", async () => {
+    const { db } = fakeDb([[{ block: 0n }], []]);
+    let called = 0;
+    const res = await pollWaitlistClaimMentions(db, {
+      bot,
+      search: async () => {
+        called++;
+        return { posts: [], newestId: null, truncated: false };
+      },
+    });
+    expect(called).toBe(0);
+    expect(res.skipped).toBe("no_eligible_payments");
+  });
+
+  it("advances since_id only when every batch succeeds untruncated", async () => {
+    const { db, inserted } = fakeDb([[{ block: 0n }], eligible, [{ block: 0n }], eligible, []]);
+    const queries: string[] = [];
+    const res = await pollWaitlistClaimMentions(db, {
+      bot,
+      search: async (query: string) => {
+        queries.push(query);
+        return { posts: [], newestId: "777", truncated: false };
+      },
+    });
+    expect(queries).toEqual(["(from:alice) @FazerBot -is:retweet -is:quote"]);
+    expect(res.skipped).toBeUndefined();
+    expect(res.newestId).toBe("777");
+    expect(inserted).toContainEqual({ name: X_CLAIM_SEARCH_CURSOR_NAME, block: 777n });
+  });
+
+  it("does not advance since_id when a batch is truncated", async () => {
+    const { db, inserted } = fakeDb([[{ block: 0n }], eligible, [{ block: 0n }], eligible, []]);
+    const res = await pollWaitlistClaimMentions(db, {
+      bot,
+      search: async () => ({ posts: [], newestId: "888", truncated: true }),
+    });
+    expect(res.truncated).toBe(true);
+    expect(inserted.find((v) => (v as { name?: string }).name === X_CLAIM_SEARCH_CURSOR_NAME)).toBeUndefined();
+  });
+
+  it("persists the 429 backoff and leaves since_id untouched on XRateLimitError", async () => {
+    const { db, inserted } = fakeDb([[{ block: 0n }], eligible, [{ block: 0n }], eligible, []]);
+    const resetAt = Date.now() + 900_000;
+    const res = await pollWaitlistClaimMentions(db, {
+      bot,
+      search: async () => {
+        throw new XRateLimitError("limited", resetAt);
+      },
+    });
+    expect(res.skipped).toBe("rate_limited");
+    expect(res.backoffUntilMs).toBe(resetAt);
+    expect(inserted).toContainEqual({ name: X_CLAIM_BACKOFF_CURSOR_NAME, block: BigInt(resetAt) });
+    expect(inserted.find((v) => (v as { name?: string }).name === X_CLAIM_SEARCH_CURSOR_NAME)).toBeUndefined();
+  });
+});
+
+describe("ingestClaimMentions networkMode isolation", () => {
+  const bot = { userId: "900", username: "FazerBot" };
+
+  it("queues the mention on each network mode the author has an eligible escrow in", async () => {
+    const { db, inserted } = fakeDb([
+      [
+        { accountId: "100", handle: "alice", networkMode: "testnet" },
+        { accountId: "100", handle: "alice", networkMode: "mainnet" },
+      ],
+      [],
+    ]);
+    const queued = await ingestClaimMentions(db, [mention({ authorId: "100" })], bot);
+    expect(queued).toBe(2);
+    const modes = inserted.map((v) => (v as { networkMode?: string }).networkMode).sort();
+    expect(modes).toEqual(["mainnet", "testnet"]);
+  });
+
+  it("queues only the mode the named claim code belongs to", async () => {
+    const { db, inserted } = fakeDb([
+      [
+        { accountId: "100", handle: "alice", networkMode: "testnet" },
+        { accountId: "100", handle: "alice", networkMode: "mainnet" },
+      ],
+      [{ accountId: "100", claimCode: "6473874", networkMode: "mainnet" }],
+    ]);
+    const queued = await ingestClaimMentions(db, [mention({ authorId: "100", text: `@FazerBot claim #6473874 ${DEST}` })], bot);
+    expect(queued).toBe(1);
+    expect((inserted[0] as { networkMode?: string }).networkMode).toBe("mainnet");
+  });
+});
+
+describe("claimedMentionText chain label", () => {
+  const hash = `0x${"ab".repeat(32)}`;
+
+  it("says on @base for mainnet and on @arc for testnet, with zero links", () => {
+    const base = claimedMentionText({
+      recipientHandle: "zax", destination: DEST, claimedCount: 1,
+      totalReceiveUnits: 20_000_000n, txHashes: [hash], networkMode: "mainnet",
+    });
+    const arc = claimedMentionText({
+      recipientHandle: "zax", destination: DEST, claimedCount: 1,
+      totalReceiveUnits: 20_000_000n, txHashes: [hash], networkMode: "testnet",
+    });
+    expect(base).toContain("on @base");
+    expect(base).not.toContain("@arc");
+    expect(arc).toContain("on @arc");
+    for (const t of [base, arc]) expect(t).not.toMatch(/https?:/);
+  });
+});
+
+describe("x-reply-claims cron route", () => {
+  it("is a 25s authed worker with a fast idle path before any X API call", () => {
+    expect(cronSrc).toContain("export const maxDuration = 25;");
+    expect(cronSrc).toContain('cronAuthorized(request.headers.get("authorization"), process.env.CRON_SECRET)');
+    expect(cronSrc).toContain('apiError(401, "UNAUTHORIZED"');
+    expect(cronSrc.indexOf("idle: true")).toBeLessThan(cronSrc.indexOf("pollWaitlistClaimMentions(database"));
+    expect(cronSrc).toContain('"x_claim_mentions" where "status" in');
+    expect(cronSrc).toContain('skipped: "x_bot_unconfigured"');
+    expect(cronSrc).toContain("X_CLAIM_BACKOFF_CURSOR_NAME");
+    expect(cronSrc).toContain("NETWORK_MODES");
+  });
+});
