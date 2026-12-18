@@ -148,6 +148,7 @@ export const apiErrorCode = z.enum([
   "PAYLOAD_TOO_LARGE",
   "MANUAL_CLAIM_REQUIRED",
   "BELOW_RELAYER_MINIMUM",
+  "REPLY_CLAIM_MIN_AMOUNT",
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCode>;
 

@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { z } from "zod";
-import type { Address } from "viem";
+import { formatUnits, type Address } from "viem";
 import { db } from "@/db/client";
 import { and, eq } from "drizzle-orm";
 import { wallets } from "@/db/schema";
@@ -16,6 +16,8 @@ import { limitRequest } from "@/lib/rate-limit";
 import { sendAssetForSymbol } from "@/lib/send-asset-options";
 import { requireUser } from "@/lib/session";
 import { networkModeFromRequest } from "@/lib/network-mode";
+import { isReplyClaimAmountEligible } from "@/lib/reply-claim-policy";
+import { envelopeUnitPriceUsd } from "@/lib/spend-pricing";
 import { createVerificationIntent } from "@/lib/verification-intents";
 
 const bodySchema = z.object({
@@ -71,6 +73,22 @@ export async function POST(request: Request) {
       return apiError(400, "BAD_REQUEST", "Invalid amount");
     }
     if (amountUnits <= 0n) return apiError(400, "BAD_REQUEST", "amount must be greater than zero");
+
+    // Reply claiming polls X search, which bills per read: enforce the $5 floor at intent
+    // creation too, before anything reaches the iframe verifier.
+    if (parsed.data.replyClaim) {
+      const assetSymbol = asset?.symbol ?? "USDC";
+      let unitPriceUsd: number;
+      try {
+        unitPriceUsd = asset ? await envelopeUnitPriceUsd(assetSymbol) : 1;
+      } catch {
+        return apiError(503, "SERVICE_UNAVAILABLE", `Couldn't check the ${assetSymbol} price right now. Try again in a moment.`);
+      }
+      const usdValue = Number(formatUnits(amountUnits, assetDecimals)) * unitPriceUsd;
+      if (!isReplyClaimAmountEligible(usdValue)) {
+        return apiError(400, "REPLY_CLAIM_MIN_AMOUNT", "Claim with X reply is available for payments worth $5 or more");
+      }
+    }
 
     const [wallet] = await database.select({ address: wallets.address }).from(wallets).where(and(eq(wallets.userId, user.id), eq(wallets.networkMode, mode)));
     if (!wallet) return apiError(409, "NO_WALLET", "Set up your wallet first.");
