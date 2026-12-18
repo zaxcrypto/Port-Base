@@ -854,6 +854,8 @@ export type ClaimableResponse = z.infer<typeof claimableResponse>;
 export const claimCheckResponse = z.object({
   profile: accountResolveResponse,
   payments: z.array(claimablePayment),
+  hasMore: z.boolean().optional(),
+  nextCursor: z.string().nullable().optional(),
 });
 export type ClaimCheckResponse = z.infer<typeof claimCheckResponse>;
 

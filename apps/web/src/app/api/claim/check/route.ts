@@ -3,7 +3,7 @@ import { db } from "@/db/client";
 import type { ClaimCheckResponse } from "@/lib/api/contract";
 import { mockClaimCheck, mockMode } from "@/lib/api/mocks";
 import { nudgeClaimSettlement, nudgePendingDeposits } from "@/lib/claim-bridge";
-import { listClaimableEnriched } from "@/lib/claims";
+import { CLAIM_CHECK_PAGE_SIZE, decodeClaimCursor, listClaimableEnrichedPage } from "@/lib/claims";
 import { apiError, guarded, mockResponse } from "@/lib/http";
 import { networkModeFromRequest } from "@/lib/network-mode";
 import { cachedLookupAccount } from "@/lib/lookup-cache";
@@ -55,22 +55,38 @@ async function handleGet(request: NextRequest, platform: Platform, rawHandle: st
       : apiError(503, "SERVICE_UNAVAILABLE", `Couldn't check that ${handleWord} with ${name} right now. Try again in a moment.`);
   }
 
+  const limitParam = request.nextUrl.searchParams.get("limit");
+  const limit = limitParam === null ? CLAIM_CHECK_PAGE_SIZE : Number(limitParam);
+  if (!Number.isInteger(limit) || limit < 1) {
+    return apiError(400, "BAD_REQUEST", "Invalid limit");
+  }
+  const cursorParam = request.nextUrl.searchParams.get("cursor");
+  const cursor = cursorParam === null ? null : decodeClaimCursor(cursorParam);
+  if (cursorParam !== null && cursor === null) {
+    return apiError(400, "BAD_REQUEST", "Invalid cursor");
+  }
+
   const database = db();
   const mode = networkModeFromRequest(request);
   const targetAccount = { platform, accountId: result.user.userId, username: result.user.handle };
-  await Promise.all([
-    nudgePendingDeposits(database, { account: targetAccount, networkMode: mode }),
-    nudgeClaimSettlement(database),
-  ]);
+  // Only the first page may write: paginating through results must not re-nudge deposits or settlements.
+  if (!cursor) {
+    await Promise.all([
+      nudgePendingDeposits(database, { account: targetAccount, networkMode: mode }),
+      nudgeClaimSettlement(database),
+    ]);
+  }
 
-  const [onDots, payments] = await Promise.all([
+  const [onDots, page] = await Promise.all([
     findDotsRecipient(database, platform, result.user.userId),
-    listClaimableEnriched(database, targetAccount, { includePrivate: false, networkMode: mode }),
+    listClaimableEnrichedPage(database, targetAccount, { includePrivate: false, networkMode: mode, limit, cursor }),
   ]);
 
   return Response.json({
     profile: { ...result.user, onDots: onDots !== null },
-    payments,
+    payments: page.payments,
+    hasMore: page.hasMore,
+    nextCursor: page.nextCursor,
   } satisfies ClaimCheckResponse);
 }
 

@@ -5,7 +5,13 @@ import { applyBrandVars, FAZER_LOGO_PALETTE, SURFACE_THEMES } from "./brand.ts";
 import { DOT, payButtonFor, svg } from "./pay-button.ts";
 import { X_SITE } from "./x-site.ts";
 import { createXProfileWidget, xProfileFetchMessage } from "./x-profile-widget.ts";
-import { asXProfilePayload, type XProfileFetchResult } from "./x-profile-shared.ts";
+import {
+  asXProfilePayload,
+  isXProfileInvalidateMessage,
+  X_PROFILE_INVALIDATE_MESSAGE,
+  xProfileHandleFromPath,
+  type XProfileFetchResult,
+} from "./x-profile-shared.ts";
 import {
   asFloatingPrefs,
   asSheetSpot,
@@ -85,17 +91,31 @@ declare const WEB_ORIGIN: string;
 
 function initFloatingOrb(): void {
   const onX = isXHost(location.hostname);
+  // Declared before createXProfileWidget so its initial getNetworkMode() read never hits the TDZ.
+  let sync: SyncHint = DEFAULT_SYNC_HINT;
 
   // The Pay button, in a profile's row of round buttons (x-site.ts), strictly scoped to X.
-  const pay = onX ? payButtonFor(X_SITE, teardown, { onBeforeOpen: closeSheet }) : null;
+  const pay = onX
+    ? payButtonFor(X_SITE, teardown, {
+        onBeforeOpen: closeSheet,
+        // A direct-cookie payment inside the wizard settles server-side: tell the worker to drop
+        // this profile's cached payload and refresh Zone B in place instead of waiting out the TTL.
+        onAfterClose: () => {
+          const handle = xProfileHandleFromPath(location.pathname);
+          if (!handle) return;
+          void sendRuntimeMessage({ type: X_PROFILE_INVALIDATE_MESSAGE, handle, networkMode: sync.networkMode });
+          xProfileWidget?.invalidate({ handle, force: true });
+        },
+      })
+    : null;
 
   // The X profile integration (x-profile-widget.ts): the address pill under a profile's handle and
   // the pending-funds card in the sidebar. It asks the worker once per handle per 2-minute TTL;
   // the worker's shared cache makes repeat views and tab switches free.
   const xProfileWidget = onX
     ? createXProfileWidget({
-        sendRequest: async (handle, xUserId, networkMode) => {
-          const response = (await sendRuntimeMessage(xProfileFetchMessage(handle, xUserId, networkMode))) as XProfileFetchResult | null;
+        sendRequest: async (handle, xUserId, networkMode, force) => {
+          const response = (await sendRuntimeMessage(xProfileFetchMessage(handle, xUserId, networkMode, force))) as XProfileFetchResult | null;
           if (!response || typeof response !== "object") return null;
           return {
             ok: response.ok === true,
@@ -229,6 +249,10 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
 
   const walletHost = document.createElement("span");
   walletHost.dataset.dotsPay = "wallet";
+  // Tracks whether placeWallet() has actually mounted the orb host yet. On backgrounded tabs
+  // requestAnimationFrame can be paused long after prefs load, and without this the tamper watch
+  // would read "should be visible but not connected" and tear the whole orb down as a false positive.
+  let walletMounted = false;
   const walletRoot = walletHost.attachShadow({ mode: "closed" });
   const walletButton = document.createElement("button");
   walletButton.type = "button";
@@ -311,7 +335,6 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
 
   /** The floating button's settings, from local storage; null until read, so a button that's off never flashes up. */
   let prefs: FloatingPrefs | null = null;
-  let sync: SyncHint = DEFAULT_SYNC_HINT;
   /** Which surface an orb press opens, mirrored from the mode the worker owns. */
   let extensionMode: ExtensionMode = "floating";
   const pendingNotifyItems: OrbNotificationItem[] = [];
@@ -319,9 +342,11 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   void readLocalStorage([FLOATING_KEY, SHEET_KEY, SYNC_KEY, EXT_MODE_KEY]).then((stored) => {
     prefs = asFloatingPrefs(stored[FLOATING_KEY]);
     sheetSpot = asSheetSpot(stored[SHEET_KEY]);
+    const previousMode = sync.networkMode;
     sync = asSyncHint(stored[SYNC_KEY]);
     extensionMode = asExtensionMode(stored[EXT_MODE_KEY]);
     applySyncedBrand();
+    if (sync.networkMode !== previousMode) xProfileWidget?.setNetworkMode(sync.networkMode);
     schedule();
   });
 
@@ -1154,6 +1179,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
       notifyStackDom.teardown();
       orbNotificationDom.refreshVisibility();
       walletHost.remove();
+      walletMounted = false;
       return;
     }
     home = slot;
@@ -1193,6 +1219,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
       walletHost.dataset.global = "";
       if (walletHost.parentNode !== document.documentElement) document.documentElement.append(walletHost);
     }
+    walletMounted = true;
     if (!wasConnected) idle.start();
     if (!pillWidth && !("notify" in walletButton.dataset)) {
       pillWidth = Math.max(walletLabel.scrollWidth, walletLabel.offsetWidth, 205);
@@ -1256,6 +1283,11 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
     _sender: chrome.runtime.MessageSender,
     sendResponse: (response?: unknown) => void,
   ): void {
+    if (isXProfileInvalidateMessage(message)) {
+      xProfileWidget?.invalidate({ handle: message.handle ?? null, force: true });
+      sendResponse({ invalidated: true });
+      return;
+    }
     if (isFloatingToggleMessage(message)) {
       // The toolbar click in floating mode, routed here by the worker: open when closed, close when open.
       if (!extensionContextValid()) return;
@@ -1405,7 +1437,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
         element: walletHost as never,
         // The user can hide the orb entirely in settings, and before preferences load it is
         // legitimately unmounted - only a mounted-should-be-visible orb is protected.
-        expectVisible: () => Boolean(prefs) && !prefs?.hidden,
+        expectVisible: () => walletMounted && Boolean(prefs) && !prefs?.hidden,
         zIndexes: () => ["0", "2147483646"],
       },
       {

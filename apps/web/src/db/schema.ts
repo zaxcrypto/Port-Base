@@ -823,6 +823,9 @@ export const payments = pgTable(
     index("payments_mode_held_by_account")
       .on(t.networkMode, t.recipientPlatform, t.recipientAccountId)
       .where(sql`${t.route} = 'escrow' and ${t.status} = 'held'`),
+    index("payments_mode_escrow_account_created_id_idx")
+      .on(t.networkMode, t.recipientPlatform, t.recipientAccountId, t.createdAt.desc(), t.id.desc())
+      .where(sql`${t.route} = 'escrow' and ${t.status} in ('pending', 'held')`),
     index("payments_x_handle_pending_idx")
       .on(t.recipientPlatform, sql`lower(${t.recipientHandle})`, t.status)
       .where(sql`${t.route} = 'escrow' and ${t.status} in ('pending', 'held')`),

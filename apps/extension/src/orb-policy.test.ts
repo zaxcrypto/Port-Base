@@ -40,7 +40,8 @@ test("isXHost and extension registration scope X DOM injection strictly to X", (
   assert.deepEqual(manifest.web_accessible_resources[0].matches, ["http://*/*", "https://*/*"]);
 
   const content = readFileSync(new URL("./content.ts", import.meta.url), "utf8");
-  assert.ok(content.includes("const pay = onX ? payButtonFor(X_SITE, teardown, { onBeforeOpen: closeSheet }) : null;"));
+  assert.ok(content.includes("payButtonFor(X_SITE, teardown"));
+  assert.ok(content.includes("onBeforeOpen: closeSheet"));;
   assert.ok(content.includes("observer.observe(document.documentElement, { childList: true, subtree: true })"));
   assert.ok(content.includes('themeObserver.observe(document.body, { attributes: true, attributeFilter: ["style", "class"] })'));
   // Re-observing the same target with one observer would replace the childList registration.

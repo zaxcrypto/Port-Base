@@ -156,7 +156,7 @@ describe("public x-profile payload safety", () => {
     expect(libSrc).toContain("userHidesPending");
     // Hidden users collapse to zeroed items, never a partially populated list.
     const hiddenBranch = libSrc.slice(libSrc.indexOf("userHidesPending"));
-    expect(hiddenBranch).toContain("pendingCount: userHidesPending ? 0 : pendingItems.length");
+    expect(hiddenBranch).toContain("pendingCount: pendingItems.length");
   });
 
   it("gates addresses behind a non-private profile only - not walletPublic", () => {
@@ -337,7 +337,7 @@ describe("public x-profile route hardening", () => {
   });
 
   it("sets a short CDN TTL and never console-logs on normal hits", () => {
-    expect(routeSrc).toContain('"cache-control": "public, s-maxage=15, stale-while-revalidate=30"');
+    expect(routeSrc).toContain('"cache-control": "public, max-age=0, s-maxage=3, stale-while-revalidate=5"');
     expect(routeSrc).not.toContain("console.log");
     expect(routeSrc).not.toContain("console.info");
     expect(routeSrc).not.toContain("log.info");
@@ -370,5 +370,53 @@ describe("networkMode isolation", () => {
     expect(route).toContain("getXProfilePublic(db(), handle, { xUserId, networkMode })");
     expect(route).toContain("hasPublicWaitingEscrowForXHandle(db(), handle, networkMode)");
     expect(route).toContain("eq(payments.networkMode, networkMode)");
+  });
+});
+
+describe("pending payments cap and hasMore", () => {
+  const row = (createdAt: string) => ({ ...pendingRow, createdAt: new Date(createdAt) });
+
+  it("caps the public list at 10 with a single probe row - no COUNT(*)", () => {
+    expect(libSrc).toContain("MAX_PUBLIC_PENDING_PAYMENTS = 10");
+    expect(libSrc).toContain(".limit(MAX_PUBLIC_PENDING_PAYMENTS + 1)");
+    expect(libSrc).not.toMatch(/count\(\*|COUNT\(\*\)/i);
+    expect(libSrc).toContain("pendingRows.slice(0, MAX_PUBLIC_PENDING_PAYMENTS)");
+  });
+
+  it("orders deterministically by (created_at DESC, id DESC)", () => {
+    expect(libSrc).toContain(".orderBy(desc(payments.createdAt), desc(payments.id))");
+  });
+
+  it("returns hasMore false and the exact count display at 10 rows", async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => row(`2026-12-12T10:${String(i).padStart(2, "0")}:00.000Z`));
+    const { db } = fakeDb([[], rows]);
+    const res = await getXProfilePublic(db, "jesse", { xUserId: "44196397" });
+    expect(res.hasMore).toBe(false);
+    expect(res.pendingCount).toBe(10);
+    expect(res.pendingCountDisplay).toBe("10");
+    expect(res.pendingItems).toHaveLength(10);
+  });
+
+  it("returns hasMore true, 10+ display, and exactly 10 items at 11 rows", async () => {
+    const rows = Array.from({ length: 11 }, (_, i) => row(`2026-12-12T10:${String(i).padStart(2, "0")}:00.000Z`));
+    const { db } = fakeDb([[], rows]);
+    const res = await getXProfilePublic(db, "jesse", { xUserId: "44196397" });
+    expect(res.hasMore).toBe(true);
+    expect(res.pendingCount).toBe(10);
+    expect(res.pendingCountDisplay).toBe("10+");
+    expect(res.pendingItems).toHaveLength(10);
+  });
+
+  it("a recipient who hides pending reports zeroed display without hasMore", async () => {
+    const { db } = fakeDb([
+      [{ userId: "u1", accountId: "44196397" }],
+      [],
+      [{ showPublicPendingOnX: false }],
+      [{ walletPublic: true, isPrivate: false }],
+      [pendingRow],
+    ]);
+    const res = await getXProfilePublic(db, "jesse");
+    expect(res.hasMore).toBe(false);
+    expect(res.pendingCountDisplay).toBe("0");
   });
 });

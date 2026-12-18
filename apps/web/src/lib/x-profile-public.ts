@@ -18,6 +18,9 @@ import { registryEntryBySymbol } from "./tokenized-stock-registry";
  * user IDs, or password-lock hints.
  */
 
+/** Public widget never lists more than this many pending payments; one probe row proves hasMore. */
+export const MAX_PUBLIC_PENDING_PAYMENTS = 10;
+
 export interface XProfilePublicPendingItem {
   networkMode: "mainnet" | "testnet";
   symbol: string;
@@ -40,6 +43,9 @@ export interface XProfilePublicResponse {
   isPrivate: boolean;
   pendingCount: number;
   pendingItems: XProfilePublicPendingItem[];
+  hasMore: boolean;
+  /** Exact count under the cap, or "10+" once more than the cap is waiting. */
+  pendingCountDisplay: string;
 }
 
 /** Lowercases, strips one leading @, and validates X's handle grammar; null when malformed. */
@@ -173,8 +179,8 @@ export async function getXProfilePublic(
               gt(payments.expiresAt, new Date()),
             ),
           )
-          .orderBy(desc(payments.createdAt))
-          .limit(50)
+          .orderBy(desc(payments.createdAt), desc(payments.id))
+          .limit(MAX_PUBLIC_PENDING_PAYMENTS + 1)
       : Promise.resolve([]),
   ]);
 
@@ -191,27 +197,30 @@ export async function getXProfilePublic(
   // wallet views, surfaces where publishing the linkage is not inherent to using it.
   const addressesPublic = connected && profileRows[0]?.isPrivate !== true;
 
-  const pendingItems: XProfilePublicPendingItem[] = userHidesPending
-    ? []
-    : pendingRows.map((row) => {
-        const receiveUnits = row.amountUnits > row.feeUnits ? row.amountUnits - row.feeUnits : 0n;
-        return {
-          networkMode: mode,
-          symbol: tokenDisplaySymbol(row.tokenSymbol),
-          name: tokenDisplayName(row.tokenSymbol),
-          amount: unitsToDecimalString(receiveUnits, row.tokenDecimals),
-          createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
-          expiresAt: row.expiresAt instanceof Date ? row.expiresAt.toISOString() : null,
-          sender: publicSenderFromRow(row),
-        };
-      });
+  const hasMore = !userHidesPending && pendingRows.length > MAX_PUBLIC_PENDING_PAYMENTS;
+  const cappedRows = userHidesPending ? [] : pendingRows.slice(0, MAX_PUBLIC_PENDING_PAYMENTS);
+
+  const pendingItems: XProfilePublicPendingItem[] = cappedRows.map((row) => {
+      const receiveUnits = row.amountUnits > row.feeUnits ? row.amountUnits - row.feeUnits : 0n;
+      return {
+        networkMode: mode,
+        symbol: tokenDisplaySymbol(row.tokenSymbol),
+        name: tokenDisplayName(row.tokenSymbol),
+        amount: unitsToDecimalString(receiveUnits, row.tokenDecimals),
+        createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
+        expiresAt: row.expiresAt instanceof Date ? row.expiresAt.toISOString() : null,
+        sender: publicSenderFromRow(row),
+      };
+    });
 
   return {
     networkMode: mode,
     connected,
     addresses: addressesPublic ? { baseMainnet, arcTestnet } : { baseMainnet: null, arcTestnet: null },
     isPrivate: userHidesPending,
-    pendingCount: userHidesPending ? 0 : pendingItems.length,
+    pendingCount: pendingItems.length,
     pendingItems,
+    hasMore,
+    pendingCountDisplay: hasMore ? `${MAX_PUBLIC_PENDING_PAYMENTS}+` : String(pendingItems.length),
   };
 }

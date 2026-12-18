@@ -101,7 +101,7 @@ export async function GET(request: Request) {
     }
     return Response.json(payload, {
       headers: {
-        "cache-control": "public, s-maxage=15, stale-while-revalidate=30",
+        "cache-control": "public, max-age=0, s-maxage=3, stale-while-revalidate=5",
       },
     });
   });

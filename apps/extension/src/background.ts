@@ -33,7 +33,7 @@ import {
 } from "./orb-notifications.ts";
 import { anyPollingRelevantTab } from "./orb-policy.ts";
 import { createXProfileService, xProfileEndpointUrl } from "./x-profile-service.ts";
-import { isXProfileFetchMessage } from "./x-profile-shared.ts";
+import { isXProfileFetchMessage, isXProfileInvalidateMessage, X_PROFILE_INVALIDATE_MESSAGE } from "./x-profile-shared.ts";
 import {
   asCallIslandState,
   asCallRehydrationIslandState,
@@ -698,6 +698,18 @@ async function handleProxyRequest(message: {
         void commitUnifiedPatch({ wallets: { [mode]: null }, etag: null }).then(() =>
           syncUnifiedFromServer({ force: true, mode }),
         );
+      }
+      // Any settled money event that can change a public X profile's pending list also drops its
+      // cached answer and pings open X tabs - the widget repaints instead of sitting on the TTL.
+      if (
+        res.ok &&
+        method === "POST" &&
+        (/^\/api\/verify\/intents\/[^/]+\/execute$/.test(pathname) ||
+          pathname === "/api/claim/linked" ||
+          pathname === "/api/refunds/claim" ||
+          /^\/api\/payments\/[^/]+\/refund$/.test(pathname))
+      ) {
+        void invalidateXProfileAndNotify(mode);
       }
       return { ok: res.ok, status: res.status, data, etag };
     } catch {
@@ -1915,7 +1927,7 @@ async function acceptCallSilently(
  * dedupe) in x-profile-service.ts, pointed at the public endpoint with no credentials.
  */
 const xProfileService = createXProfileService({
-  fetcher: async (handle, xUserId, networkMode) => {
+  fetcher: async (handle, xUserId, networkMode, opts) => {
     // A stalled network call must never wedge the service's in-flight slot or a waiting content script.
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
@@ -1923,9 +1935,9 @@ const xProfileService = createXProfileService({
       const response = await globalThis.fetch(xProfileEndpointUrl(WEB_ORIGIN, handle, xUserId, networkMode), {
         method: "GET",
         credentials: "omit",
-        cache: "default",
+        cache: opts?.force ? "no-store" : "default",
         signal: controller.signal,
-        headers: { accept: "application/json" },
+        headers: opts?.force ? { accept: "application/json", "cache-control": "no-cache" } : { accept: "application/json" },
       });
       return { status: response.status, body: await response.json().catch(() => null) };
     } finally {
@@ -1939,17 +1951,50 @@ const xProfileService = createXProfileService({
   writeSession: async (key, value) => {
     await chrome.storage.session.set({ [key]: value }).catch(() => {});
   },
+  listSessionKeys: async () => Object.keys(await chrome.storage.session.get(null).catch(() => ({}))),
+  removeSession: async (keys) => {
+    await chrome.storage.session.remove(keys).catch(() => {});
+  },
   now: () => Date.now(),
 });
+
+/**
+ * A payment, claim, or refund just settled: drop the matching X-profile cache entries in the
+ * worker AND tell every open X tab so Zone B re-fetches and repaints without waiting out the TTL.
+ */
+async function invalidateXProfileAndNotify(
+  networkMode?: SyncNetworkMode | null,
+  handle?: string | null,
+): Promise<void> {
+  await xProfileService.invalidate({ handle: handle ?? null, networkMode: networkMode ?? null }).catch(() => {});
+  const tabs = await chrome.tabs.query({ url: ["https://x.com/*", "https://twitter.com/*"] }).catch(() => [] as chrome.tabs.Tab[]);
+  const message = {
+    type: X_PROFILE_INVALIDATE_MESSAGE,
+    handle: handle ?? null,
+    networkMode: networkMode ?? unifiedState.networkMode,
+  };
+  for (const tab of tabs) {
+    if (typeof tab.id !== "number") continue;
+    void chrome.tabs.sendMessage(tab.id, message).catch(() => {});
+  }
+}
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return;
   if (isXProfileFetchMessage(message)) {
     // Public unauthenticated data only: any content script may ask; the service dedupes and caches.
     void xProfileService
-      .get(message.handle, message.xUserId ?? null, message.networkMode ?? unifiedState.networkMode)
+      .get(message.handle, message.xUserId ?? null, message.networkMode ?? unifiedState.networkMode, { force: message.force === true })
       .then((result) => sendResponse?.(result))
       .catch(() => sendResponse?.({ ok: false, status: 0, payload: null, cached: false }));
+    return true;
+  }
+  if (isXProfileInvalidateMessage(message)) {
+    // Only our own extension surface may invalidate: content scripts and extension pages.
+    const fromExtension =
+      sender.tab !== undefined ||
+      (typeof sender.url === "string" && sender.url.startsWith(chrome.runtime.getURL("")));
+    if (fromExtension) void invalidateXProfileAndNotify(message.networkMode ?? unifiedState.networkMode, message.handle ?? null);
     return true;
   }
   if (typeof message === "object" && message !== null) {
