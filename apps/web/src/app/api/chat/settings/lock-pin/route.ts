@@ -115,14 +115,15 @@ export async function POST(request: Request) {
     // Set or update PIN. Replacing an existing lock always proves the current PIN: omitting it is
     // not a bypass, and guessing is bounded by the small per-user window above.
     if (existing?.chatLockPinHash) {
-      if (!parsed.data.currentPin || !verifyLockPin(parsed.data.currentPin, existing.chatLockPinHash)) {
+      if (!parsed.data.currentPin) {
         const failLimit = await countFailedAttempt();
         if (failLimit) return failLimit;
-        return apiError(
-          403,
-          "PASSWORD_INVALID",
-          parsed.data.currentPin ? "Current PIN is incorrect" : "Current PIN is required",
-        );
+        return apiError(403, "PASSWORD_INVALID", "Current PIN is required");
+      }
+      if (!verifyLockPin(parsed.data.currentPin, existing.chatLockPinHash)) {
+        const failLimit = await countFailedAttempt();
+        if (failLimit) return failLimit;
+        return apiError(403, "PASSWORD_INVALID", "Current PIN is incorrect");
       }
     }
     const hash = hashLockPin(parsed.data.pin);

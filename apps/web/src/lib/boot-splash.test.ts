@@ -51,7 +51,7 @@ describe("Telegram never trusts an optimistic unlock", () => {
   it("the shell gate hands the lock gate a checking state inside Telegram", () => {
     const src = read("components/shell-app-lock-gate.tsx");
     expect(src).toContain("isTelegramWebViewEnvironment");
-    expect(src).toMatch(/appLockVerifiedUnlocked\s*\?\s*inTelegram\s*\?\s*"checking"\s*:\s*"unlocked"/);
+    expect(src).toMatch(/appLockVerifiedUnlocked\s*\?\s*inTelegram\s*&&\s*bootstrap\.appLockRequired\s*!==\s*false\s*\?\s*"checking"\s*:\s*"unlocked"/);
     expect(src).toContain('inTelegram ? "tma" : "web"');
   });
 

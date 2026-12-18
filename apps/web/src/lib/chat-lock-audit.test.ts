@@ -45,7 +45,7 @@ describe("chat lock pin route hardening", () => {
     expect(lockPinRoute).not.toContain("chat-lock-pin:${user.id}`");
     // The fail counter is only incremented inside wrong-PIN branches.
     const increments = lockPinRoute.match(/countFailedAttempt\(\)/g) ?? [];
-    expect(increments.length).toBe(3); // verify, remove, set(wrong currentPin)
+    expect(increments.length).toBe(4); // verify, remove, set(missing currentPin), set(wrong currentPin)
   });
 });
 
