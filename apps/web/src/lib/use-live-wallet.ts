@@ -100,6 +100,8 @@ export type NotificationStreamPayload = {
   notificationId?: string;
   createdAt?: string;
   category?: string;
+  /** The network this unread count belongs to; cross-mode payloads are ignored downstream. */
+  networkMode?: NetworkMode;
 };
 
 /**
@@ -256,7 +258,8 @@ let sharedSource: EventSource | null = null;
 let sharedStreamMode: NetworkMode | null = null;
 let streamOpen = false;
 let lastMultiChainSnapshot: MultiChainBalances | null = null;
-let lastUnreadNotificationsSnapshot: number | null = null;
+// The unread snapshot is mode-scoped: a mainnet count must never bleed into the testnet bell.
+let lastUnreadNotificationsSnapshot: Record<NetworkMode, number | null> = { mainnet: null, testnet: null };
 
 /** Fallback REST poll cadence, only used while the SSE stream is down. */
 const FALLBACK_POLL_MS = 75_000;
@@ -424,7 +427,10 @@ function handleLeaderBroadcast(msg: WalletTabBroadcast): void {
     return;
   }
   if (msg.kind === "notification") {
-    lastUnreadNotificationsSnapshot = Math.max(0, msg.payload.unreadCount);
+    // A broadcast from a tab running the other network mode must never overwrite this mode's count.
+    if (msg.payload.networkMode && msg.payload.networkMode !== readNetworkMode()) return;
+    const bucket = msg.payload.networkMode ?? readNetworkMode();
+    lastUnreadNotificationsSnapshot[bucket] = Math.max(0, msg.payload.unreadCount);
     for (const sub of subscribers) sub.onNotification?.(msg.payload);
     for (const listener of notificationListeners) listener(msg.payload);
   }
@@ -523,7 +529,7 @@ async function runFallbackPoll() {
     }
   }
   if (typeof notif?.unreadCount === "number") {
-    setSharedUnreadNotifications(notif.unreadCount);
+    setSharedUnreadNotifications(notif.unreadCount, { networkMode: readNetworkMode() });
   }
 }
 
@@ -538,8 +544,8 @@ function stopFallbackPoll() {
   fallbackTimer = null;
 }
 
-export function getSharedUnreadNotifications(): number | null {
-  return lastUnreadNotificationsSnapshot;
+export function getSharedUnreadNotifications(mode?: NetworkMode): number | null {
+  return lastUnreadNotificationsSnapshot[mode ?? readNetworkMode()];
 }
 
 /**
@@ -565,11 +571,15 @@ function dispatchNotificationEventCoalesced(payload: NotificationStreamPayload):
   }, NOTIFICATION_EVENT_COALESCE_MS);
 }
 
-export function setSharedUnreadNotifications(unreadCount: number, opts?: { broadcast?: boolean }): void {
-  const prev = lastUnreadNotificationsSnapshot;
+export function setSharedUnreadNotifications(
+  unreadCount: number,
+  opts?: { broadcast?: boolean; networkMode?: NetworkMode },
+): void {
+  const bucket = opts?.networkMode ?? readNetworkMode();
+  const prev = lastUnreadNotificationsSnapshot[bucket];
   const clamped = Math.max(0, unreadCount);
-  lastUnreadNotificationsSnapshot = clamped;
-  const payload: NotificationStreamPayload = { unreadCount: clamped };
+  lastUnreadNotificationsSnapshot[bucket] = clamped;
+  const payload: NotificationStreamPayload = { unreadCount: clamped, networkMode: bucket };
   for (const sub of subscribers) {
     sub.onNotification?.(payload);
   }
@@ -656,7 +666,7 @@ function openSharedStream() {
         Number(nextBalance) > Number(lastSseBalanceUsdc);
       lastSseBalanceUsdc = nextBalance ?? lastSseBalanceUsdc;
       if (balanceIncreased) {
-        dispatchNotificationEventCoalesced({ unreadCount: lastUnreadNotificationsSnapshot ?? 0 });
+        dispatchNotificationEventCoalesced({ unreadCount: getSharedUnreadNotifications() ?? 0 });
       }
     } catch {
       // ignore malformed SSE payload
@@ -691,17 +701,23 @@ function openSharedStream() {
         notificationId?: unknown;
         createdAt?: unknown;
         category?: unknown;
+        networkMode?: unknown;
       };
+      // The event is stamped with the mode it was written in: the other mode's unread count must
+      // never push into this stream (and never rebroadcast to follower tabs either).
+      const eventMode = parsed.networkMode === "mainnet" || parsed.networkMode === "testnet" ? parsed.networkMode : null;
+      if (eventMode && eventMode !== readNetworkMode()) return;
       if (typeof parsed.unreadCount !== "number") return;
       const payload: NotificationStreamPayload = {
         unreadCount: Math.max(0, parsed.unreadCount),
+        ...(eventMode ? { networkMode: eventMode } : {}),
         ...(typeof parsed.notificationId === "string"
           ? { notificationId: parsed.notificationId }
           : {}),
         ...(typeof parsed.createdAt === "string" ? { createdAt: parsed.createdAt } : {}),
         ...(typeof parsed.category === "string" ? { category: parsed.category } : {}),
       };
-      lastUnreadNotificationsSnapshot = payload.unreadCount;
+      lastUnreadNotificationsSnapshot[eventMode ?? readNetworkMode()] = payload.unreadCount;
       for (const sub of subscribers) {
         sub.onNotification?.(payload);
       }
@@ -766,7 +782,7 @@ subscribeNetworkMode(() => {
   // the other mode's tokens never render while the new mode's stream reconnects.
   for (const sub of subscribers) sub.onMultiChain({});
   lastMultiChainSnapshot = null;
-  lastUnreadNotificationsSnapshot = null;
+  lastUnreadNotificationsSnapshot = { mainnet: null, testnet: null };
   // Drop the other network's last-live markers so a snapshot is never persisted under the
   // wrong mode after switching.
   lastLiveArcBalance = null;
@@ -800,7 +816,7 @@ export function resetLiveWalletState(): void {
   fallbackFailures = 0;
   fallbackNextAllowedAt = 0;
   lastMultiChainSnapshot = null;
-  lastUnreadNotificationsSnapshot = null;
+  lastUnreadNotificationsSnapshot = { mainnet: null, testnet: null };
   lastLiveArcBalance = null;
   lastLiveWalletAddress = null;
   lastSseBalanceUsdc = null;
@@ -1016,7 +1032,7 @@ export function useLiveWallet(options?: {
     () => !lastMultiChainSnapshot || Object.keys(lastMultiChainSnapshot).length === 0,
   );
   const [unreadNotifications, setUnreadNotifications] = useState<number>(
-    () => lastUnreadNotificationsSnapshot ?? 0,
+    () => lastUnreadNotificationsSnapshot[readNetworkMode()] ?? 0,
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const lastManualRefreshAt = useRef(0);
@@ -1148,7 +1164,7 @@ export function useLiveWallet(options?: {
   }, [effectiveEnabled, includeMultiChain]);
 
   useEffect(() => {
-    if (!effectiveEnabled || !includeNotifications || lastUnreadNotificationsSnapshot !== null) return;
+    if (!effectiveEnabled || !includeNotifications || lastUnreadNotificationsSnapshot[readNetworkMode()] !== null) return;
     let cancelled = false;
     void fetchUnreadProbe().then((data) => {
       if (cancelled) return;

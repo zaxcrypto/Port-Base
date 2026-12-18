@@ -470,6 +470,9 @@ export async function GET(request: Request) {
 
       const unsubscribeNotifications = subscribeWalletNotificationEvents(user.id, (payload) => {
         if (closed) return;
+        // Notification events are stamped with the mode they were written in: the other mode's
+        // counts must never push down this stream.
+        if (payload.networkMode && payload.networkMode !== mode) return;
         try {
           controller.enqueue(
             encoder.encode(`event: notification\ndata: ${JSON.stringify(payload)}\n\n`),

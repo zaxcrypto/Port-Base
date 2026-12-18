@@ -3,6 +3,7 @@ import { db } from "@/db/client";
 import { guarded } from "@/lib/http";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
+import { networkModeFromRequest } from "@/lib/network-mode";
 import { mockMode } from "@/lib/api/mocks";
 import { listScopedVaultHistory, resolveAssetFilter } from "@/lib/asset-activity";
 import { getMockVaultHistory, type VaultHistoryFilter } from "@/mocks/vaults";
@@ -43,6 +44,11 @@ export async function GET(request: Request) {
     if (user instanceof Response) return user;
     const limited = await limitRequest(`vault-history:${user.id}`, 60);
     if (limited) return limited;
+
+    // Morpho vaults are Base Mainnet only: testnet reads are an empty ledger, never mainnet rows.
+    if (networkModeFromRequest(request) === "testnet") {
+      return Response.json({ items: [], page, limit, total: 0, hasMore: false });
+    }
 
     const database = db();
     if (!database) return Response.json({ items: [], page, limit, total: 0, hasMore: false });

@@ -118,6 +118,7 @@ export async function syncPayment(db: Database, paymentId: string, deps: Trackin
   if (row.route === "escrow") {
     await notifySafe(db, {
       userId: row.senderUserId,
+      networkMode: row.networkMode,
       type: "payment",
       title: "Payment Sent",
       body: `${formatUnits(row.amountUnits, assetDecimals)} ${assetSymbol} is waiting to be claimed by @${row.recipientHandle} on ${platformName} to claim.`,
@@ -128,6 +129,7 @@ export async function syncPayment(db: Database, paymentId: string, deps: Trackin
       emitWalletBalanceEvent(linked.userId).catch(() => {});
       await notifySafe(db, {
         userId: linked.userId,
+        networkMode: row.networkMode,
         type: "payment",
         title: "Payment Waiting",
         body: `${netAsset} ${assetSymbol} is waiting to claim on your ${platformName} account (@${row.recipientHandle}).`,
@@ -154,6 +156,7 @@ export async function syncPayment(db: Database, paymentId: string, deps: Trackin
     emitWalletBalanceEvent(row.recipientUserId).catch(() => {});
     await notifySafe(db, {
       userId: row.recipientUserId,
+      networkMode: row.networkMode,
       type: "payment",
       title: `${assetSymbol} Received`,
       body: `Received ${netAsset} ${assetSymbol} via ${platformName} (@${row.recipientHandle}).`,

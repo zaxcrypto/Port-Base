@@ -6,6 +6,7 @@ import { listenOnSharedPgConnection } from "./pg-listen";
 import { deleteWalletBalanceSnapshotsForUser } from "./wallet-balance-cache";
 import { deleteWalletLkgSnapshotsForUser } from "./wallet-lkg-store";
 import { deleteWalletRouteSyncEntriesForUser } from "./wallet-route-sync";
+import type { NetworkMode } from "./network-mode";
 
 /**
  * Multi-instance real-time pub/sub bus for wallet balance and notification events.
@@ -27,6 +28,8 @@ export interface WalletNotificationEvent {
   notificationId?: string;
   createdAt?: string;
   category?: string;
+  /** The network the unread count belongs to; absent means the stream's own mode may accept it. */
+  networkMode?: NetworkMode;
 }
 
 interface WalletBusEnvelope {

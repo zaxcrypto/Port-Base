@@ -583,6 +583,7 @@ async function emitVaultActionNotification(
     "Repay Completed";
   await notifySafe(database, {
     userId,
+    networkMode: "mainnet",
     type: "payment",
     title,
     body,
