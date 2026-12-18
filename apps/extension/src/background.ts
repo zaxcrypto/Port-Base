@@ -2075,7 +2075,6 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
     if (type === ORB_SITES_SYNC_MESSAGE) {
       // The options page finished a site-prefs change: re-register dynamic scripts from storage.
       const fromExtension =
-        sender.tab === undefined &&
         typeof sender.url === "string" &&
         sender.url.startsWith(chrome.runtime.getURL(""));
       if (!fromExtension) return true;
@@ -2086,7 +2085,6 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
     }
     if (type === ORB_OPEN_OPTIONS_MESSAGE) {
       const fromExtension =
-        sender.tab === undefined &&
         typeof sender.url === "string" &&
         sender.url.startsWith(chrome.runtime.getURL(""));
       if (!fromExtension) return true;
