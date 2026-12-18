@@ -476,6 +476,7 @@ const ALLOWED_PROXY_POST_EXACT = new Set([
   "/api/notifications/read",
   "/api/refunds/claim",
   "/api/gas/preflight",
+  "/api/wallet/refresh",
 ]);
 
 const ALLOWED_PROXY_POST_PATTERNS = [

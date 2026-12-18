@@ -10,6 +10,9 @@ export const X_PROFILE_CACHE_TTL_MS = 120_000;
 /** The content script -> worker message asking for one handle's public profile payload. */
 export const X_PROFILE_FETCH_MESSAGE = "fazer/x-profile/fetch" as const;
 
+/** The network a widget reads: mainnet (Base) and testnet (Arc + EVM testnets) never mix. */
+export type XProfileNetworkMode = "mainnet" | "testnet";
+
 export interface XProfilePendingSender {
   name: string;
   handle: string | null;
@@ -17,6 +20,7 @@ export interface XProfilePendingSender {
 }
 
 export interface XProfilePendingItem {
+  networkMode?: XProfileNetworkMode;
   symbol: string;
   name: string;
   amount: string;
@@ -26,7 +30,15 @@ export interface XProfilePendingItem {
 }
 
 /** Exactly what GET /api/public/x-profile answers - and all it may ever answer. */
+export interface XProfileFetchMessage {
+  type: typeof X_PROFILE_FETCH_MESSAGE;
+  handle: string;
+  xUserId?: string | null;
+  networkMode?: XProfileNetworkMode;
+}
+
 export interface XProfilePayload {
+  networkMode?: XProfileNetworkMode;
   connected: boolean;
   addresses: { baseMainnet: string | null; arcTestnet: string | null };
   isPrivate: boolean;
@@ -70,13 +82,12 @@ export function xProfileHandleFromPath(pathname: string): string | null {
   return first.toLowerCase();
 }
 
-export function isXProfileFetchMessage(
-  message: unknown,
-): message is { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string; xUserId?: string | null } {
+export function isXProfileFetchMessage(message: unknown): message is XProfileFetchMessage {
   if (typeof message !== "object" || message === null) return false;
-  const candidate = message as { type?: unknown; handle?: unknown; xUserId?: unknown };
+  const candidate = message as { type?: unknown; handle?: unknown; xUserId?: unknown; networkMode?: unknown };
   if (candidate.type !== X_PROFILE_FETCH_MESSAGE || typeof candidate.handle !== "string" || !X_HANDLE.test(candidate.handle)) return false;
   if (candidate.xUserId !== undefined && candidate.xUserId !== null && (typeof candidate.xUserId !== "string" || !X_USER_ID.test(candidate.xUserId))) return false;
+  if (candidate.networkMode !== undefined && candidate.networkMode !== "mainnet" && candidate.networkMode !== "testnet") return false;
   return true;
 }
 
@@ -112,6 +123,7 @@ export function asXProfilePayload(value: unknown): XProfilePayload | null {
     if (typeof item.symbol !== "string" || typeof item.name !== "string") return null;
     if (typeof item.amount !== "string") return null;
     items.push({
+      networkMode: item.networkMode === "testnet" ? "testnet" : "mainnet",
       symbol: item.symbol,
       name: item.name,
       amount: item.amount,
@@ -121,6 +133,9 @@ export function asXProfilePayload(value: unknown): XProfilePayload | null {
     });
   }
   return {
+    // A payload that predates networkMode still answers for the mode it was asked under;
+    // defaulting to mainnet keeps old cached entries honest.
+    networkMode: candidate.networkMode === "testnet" ? "testnet" : "mainnet",
     connected: candidate.connected,
     addresses: { baseMainnet: addr(addresses.baseMainnet), arcTestnet: addr(addresses.arcTestnet) },
     isPrivate: candidate.isPrivate,

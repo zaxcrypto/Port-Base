@@ -19,6 +19,7 @@ import { registryEntryBySymbol } from "./tokenized-stock-registry";
  */
 
 export interface XProfilePublicPendingItem {
+  networkMode: "mainnet" | "testnet";
   symbol: string;
   name: string;
   /** Net recipient-receive amount as a human decimal string (never rounded), e.g. "250" or "1.172". */
@@ -33,6 +34,7 @@ export interface XProfilePublicPendingItem {
 }
 
 export interface XProfilePublicResponse {
+  networkMode: "mainnet" | "testnet";
   connected: boolean;
   addresses: { baseMainnet: string | null; arcTestnet: string | null };
   isPrivate: boolean;
@@ -98,8 +100,11 @@ export function publicSenderFromRow(row: SenderRow): XProfilePublicPendingItem["
 export async function getXProfilePublic(
   db: Database,
   handle: string,
-  opts?: { xUserId?: string | null },
+  opts?: { xUserId?: string | null; networkMode?: "mainnet" | "testnet" },
 ): Promise<XProfilePublicResponse> {
+  // Testnet and mainnet escrows live in the same table: pending reads must be strictly
+  // mode-scoped so a testnet widget never surfaces mainnet payments (or vice versa).
+  const mode = opts?.networkMode === "testnet" ? "testnet" : "mainnet";
   // Connected: an active linked X identity. When the caller proves a numeric X user ID we match on
   // it - immune to handle renames and recycled handles - and only fall back to the handle string
   // when no ID is known at all.
@@ -162,6 +167,7 @@ export async function getXProfilePublic(
               eq(payments.recipientAccountId, targetAccountId),
               eq(payments.route, "escrow"),
               sql`${payments.status} in ('pending', 'held')`,
+              eq(payments.networkMode, mode),
               eq(payments.isPrivate, false),
               // Expired escrows are the sender's to refund, never the recipient's to claim (claims.ts agrees).
               gt(payments.expiresAt, new Date()),
@@ -190,6 +196,7 @@ export async function getXProfilePublic(
     : pendingRows.map((row) => {
         const receiveUnits = row.amountUnits > row.feeUnits ? row.amountUnits - row.feeUnits : 0n;
         return {
+          networkMode: mode,
           symbol: tokenDisplaySymbol(row.tokenSymbol),
           name: tokenDisplayName(row.tokenSymbol),
           amount: unitsToDecimalString(receiveUnits, row.tokenDecimals),
@@ -200,6 +207,7 @@ export async function getXProfilePublic(
       });
 
   return {
+    networkMode: mode,
     connected,
     addresses: addressesPublic ? { baseMainnet, arcTestnet } : { baseMainnet: null, arcTestnet: null },
     isPrivate: userHidesPending,

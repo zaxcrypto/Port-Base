@@ -61,6 +61,7 @@ const ALLOWED: Array<[string, string]> = [
   ["POST", "/api/notifications/read"],
   ["POST", "/api/refunds/claim"],
   ["POST", "/api/gas/preflight"],
+  ["POST", "/api/wallet/refresh"],
   ["POST", "/api/verify/intents/abc/execute"],
   ["POST", "/api/payments/abc/refund"],
   ["DELETE", "/api/notifications"],
@@ -92,6 +93,7 @@ const DENIED: Array<[string, string]> = [
   ["POST", "/api/tokenized-stocks"],
   ["DELETE", "/api/me"],
   ["DELETE", "/api/notifications/read"],
+  ["GET", "/api/wallet/refresh"],
   ["PUT", "/api/me"],
   ["HEAD", "/api/me"],
 ];

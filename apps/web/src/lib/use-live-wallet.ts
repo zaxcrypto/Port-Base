@@ -23,7 +23,7 @@ import {
   clearDepositWatermarks,
   recordObservedBalanceWatermark,
 } from "@/lib/live-notification-ledger";
-import { isExtensionFrameContext, notifyExtensionBalanceUpdated } from "@/lib/extension-bridge";
+import { extensionFetch, isExtensionFrameContext, notifyExtensionBalanceUpdated } from "@/lib/extension-bridge";
 import { subscribeSessionSync } from "@/lib/session-sync";
 import { createVisibilitySseController } from "@/lib/sse-visibility";
 import { createTabLeader, type TabLeader } from "@/lib/tab-leader";
@@ -1185,7 +1185,7 @@ export function useLiveWallet(options?: {
       refreshAbortRef.current = controller;
       const timeout = setTimeout(() => controller.abort(), WALLET_REFRESH_TIMEOUT_MS);
       try {
-        const res = await fetch("/api/wallet/refresh", {
+        const res = await extensionFetch("/api/wallet/refresh", {
           method: "POST",
           credentials: "include",
           cache: "no-store",
@@ -1406,6 +1406,17 @@ export function useLiveWallet(options?: {
     if (remote.status !== "ready" || remote.data.wallet?.unconfigured !== true) return remote;
     return { ...remote, data: { ...remote.data, wallet: null } };
   }, [remote]);
+
+  // Cookie-blocked extension frames cannot ride the wallet SSE stream, so their multi-chain rows
+  // only ever hydrate through POST /api/wallet/refresh (proxied by the worker). Fire one silent,
+  // single-flight refresh per mount and per network-mode switch - never a poll.
+  const lastFrameHydrateModeRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!effectiveEnabled || !includeMultiChain || !isExtensionFrameContext()) return;
+    if (lastFrameHydrateModeRef.current === networkMode) return;
+    lastFrameHydrateModeRef.current = networkMode;
+    void refreshBalances({ silent: true });
+  }, [effectiveEnabled, includeMultiChain, networkMode, refreshBalances]);
 
   // "Syncing balance..." can never hang: the multichain flag settles when the wallet request
   // fails, when a ready payload arrives on a mode that emits no `multichain` leg worth waiting

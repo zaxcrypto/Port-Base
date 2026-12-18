@@ -1,7 +1,7 @@
 import { ORB_TOKEN_ICON_DATA_URIS } from "./orb-token-icons.gen.ts";
 import { FAZER_ORB_AVATAR_PRESETS, resolveOrbAvatarPreset, type OrbAvatarPresetKey } from "./orb-notifications.ts";
 import { pageSurfaceColor, parseCssColor } from "./x-site.ts";
-import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResult, type XProfilePayload, type XProfilePendingItem, type XProfilePendingSender } from "./x-profile-shared.ts";
+import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResult, type XProfileNetworkMode, type XProfilePayload, type XProfilePendingItem, type XProfilePendingSender } from "./x-profile-shared.ts";
 
 /**
  * The Fazer X profile integration: two small surfaces injected into x.com profiles, each inside its
@@ -20,9 +20,11 @@ import { xProfileHandleFromPath, X_PROFILE_FETCH_MESSAGE, type XProfileFetchResu
 
 export interface XProfileWidgetDeps {
   /** Asks the worker for one handle's payload; null when the extension context is gone. */
-  sendRequest: (handle: string, xUserId?: string | null) => Promise<XProfileFetchResult | null>;
+  sendRequest: (handle: string, xUserId: string | null, networkMode: XProfileNetworkMode) => Promise<XProfileFetchResult | null>;
   /** Site origin the "Claim on Fazer" link points at; injected at build time. */
   webOrigin?: string;
+  /** The extension's active network mode; read on every fetch so the widget follows the sync hint. */
+  getNetworkMode?: () => XProfileNetworkMode;
 }
 
 const ZONE_A_ATTR = "data-fazer-x-address";
@@ -523,6 +525,12 @@ function zoneAStyle(theme: WidgetTheme): string {
 .acc-chips { display: flex; align-items: center; margin-left: 5px; flex: 0 0 auto; }
 .acc-chips img { width: 15px; height: 15px; border-radius: 4px; display: block; border: 1.5px solid ${theme.card}; }
 .acc-chips img + img { margin-left: -5px; }
+.mode-pill {
+  display: inline-flex; align-items: center; flex: 0 0 auto; padding: 1px 7px; margin-left: 4px;
+  border-radius: 9999px; font-size: 11px; font-weight: 600; line-height: 15px; letter-spacing: 0.02em;
+  color: ${theme.muted}; background: ${theme.dark ? "rgba(255,255,255,0.06)" : "rgba(15,20,25,0.05)"};
+  border: 1px solid ${theme.border};
+}
 .acc-body { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 8px 0 8px 36px; }
 .acc-body[hidden] { display: none; }
 .rail { position: absolute; left: 9px; top: -2px; bottom: 16px; border-left: 2px dotted ${theme.dark ? "rgba(255,255,255,0.18)" : "rgba(15,20,25,0.18)"}; }
@@ -595,6 +603,17 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .amt { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: ${theme.ink}; }
 .sym { font-size: 11.5px; font-weight: 600; color: ${theme.muted}; }
 .pay-line2 { font-size: 12.5px; line-height: 16px; margin-top: 1.5px; color: ${theme.muted}; }
+.mode-pill {
+  display: inline-flex; align-items: center; flex: 0 0 auto; padding: 2px 8px; margin-left: 2px;
+  border-radius: 9999px; font-size: 11px; font-weight: 600; line-height: 14px; letter-spacing: 0.02em;
+  color: ${theme.muted}; background: ${theme.dark ? "rgba(255,255,255,0.06)" : "rgba(15,20,25,0.05)"};
+  border: 1px solid ${theme.border};
+}
+.token-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
+.chain-badge {
+  position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%;
+  border: 1.5px solid ${theme.card}; display: block; object-fit: cover; background: ${theme.card};
+}
 .status-pill {
   display: inline-flex; align-items: center; flex: 0 0 auto;
   padding: 3px 8px; border-radius: 9999px; white-space: nowrap;
@@ -628,7 +647,14 @@ export function zoneBPlacementAction(hostConnected: boolean, wasPrecise: boolean
   return "insert";
 }
 
-export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void; teardown(): void } {
+export interface XProfileWidgetHandle {
+  place(): void;
+  teardown(): void;
+  /** Switches the widget to a different network mode: clears the current payload and re-fetches under the new mode. */
+  setNetworkMode(mode: XProfileNetworkMode): void;
+}
+
+export function createXProfileWidget(deps: XProfileWidgetDeps): XProfileWidgetHandle {
   const webOrigin = deps.webOrigin ?? "https://fazer.pro";
   const zoneAHost = document.createElement("div");
   zoneAHost.setAttribute(ZONE_A_ATTR, "");
@@ -648,6 +674,9 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
   let zoneAExpanded = false;
   // The verified numeric ID for the current handle, when the DOM has proven it.
   let xUserId: string | null = null;
+  // The active network never comes from the payload: it is the extension's own mode, so a stale
+  // cached answer can never paint the wrong network's badge onto a current render.
+  let networkMode: XProfileNetworkMode = deps.getNetworkMode?.() ?? "mainnet";
   let fetchedWithId = false;
   let refetchedWithId = false;
   let idTimer: ReturnType<typeof setTimeout> | null = null;
@@ -667,7 +696,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     asking = true;
     const withId = xUserId !== null;
     try {
-      const result = await deps.sendRequest(next, xUserId);
+      const result = await deps.sendRequest(next, xUserId, networkMode);
       // A navigation while the answer was in flight must never paint the previous profile's data.
       if (handle !== next) return;
       if (result?.ok && result.payload) {
@@ -740,9 +769,11 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       zoneARoot.append(pill);
       return;
     }
-    const rows: { chain: string; address: string; icon: string }[] = [];
-    if (data.addresses.baseMainnet) rows.push({ chain: "Base Mainnet", address: data.addresses.baseMainnet, icon: BASE_CHAIN_ICON_URI });
-    if (data.addresses.arcTestnet) rows.push({ chain: "Arc Testnet", address: data.addresses.arcTestnet, icon: ARC_CHAIN_ICON_URI });
+    const rows: { chain: string; address: string; icon: string; mode: XProfileNetworkMode }[] = [];
+    if (data.addresses.baseMainnet) rows.push({ chain: "Base Mainnet", address: data.addresses.baseMainnet, icon: BASE_CHAIN_ICON_URI, mode: "mainnet" });
+    if (data.addresses.arcTestnet) rows.push({ chain: "Arc Testnet", address: data.addresses.arcTestnet, icon: ARC_CHAIN_ICON_URI, mode: "testnet" });
+    // The active network's address leads so the pill reads as one network's card, not a mix.
+    rows.sort((a, b) => (a.mode === networkMode ? -1 : 0) - (b.mode === networkMode ? -1 : 0));
     if (rows.length === 0) {
       // Linked but unpublished wallet: the same flat "Fazer Verified" row, not expandable.
       const flat = document.createElement("div");
@@ -780,6 +811,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       chip.alt = "";
       chips.append(chip);
     }
+    if (networkMode === "testnet") headButton.append(modePill("Testnet"));
     const chev = document.createElement("span");
     chev.className = "chev";
     chev.append(chevronIcon(14, zoneAExpanded));
@@ -863,6 +895,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     brand.className = "brand-name";
     brand.textContent = "Fazer";
     head.append(plain, mark, brand);
+    if (networkMode === "testnet") head.append(modePill("Testnet"));
     card.append(head);
 
     if (data.isPrivate) {
@@ -912,6 +945,27 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     return wrap;
   }
 
+  /** A subtle mode tag used by both zones so testnet payments can never be read as real USDC. */
+  function modePill(label: string): HTMLElement {
+    const pill = document.createElement("span");
+    pill.className = "mode-pill";
+    pill.textContent = label;
+    return pill;
+  }
+
+  /** The token icon with the active network's chain badge overlaid at the bottom-right corner. */
+  function badgedTokenEl(item: XProfilePendingItem, size: number, className: "chip" | "token"): HTMLElement {
+    const wrap = document.createElement("span");
+    wrap.className = "token-wrap";
+    wrap.append(tokenIconEl(item, size, className));
+    const badge = document.createElement("img");
+    badge.className = "chain-badge";
+    badge.src = networkMode === "testnet" ? ARC_CHAIN_ICON_URI : BASE_CHAIN_ICON_URI;
+    badge.alt = "";
+    wrap.append(badge);
+    return wrap;
+  }
+
   /** The expanded detail rows under one sender: dotted rail, one row per payment. */
   function paymentRows(group: XProfileSenderGroup): HTMLElement {
     const tree = document.createElement("div");
@@ -920,7 +974,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
     for (const item of group.payments) {
       const row = document.createElement("div");
       row.className = "pay";
-      row.append(tokenIconEl(item, 28, "token"));
+      row.append(badgedTokenEl(item, 28, "token"));
       const text = document.createElement("span");
       text.className = "pay-text";
       const line1 = document.createElement("span");
@@ -993,7 +1047,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       text.append(line1, meta);
       const right = document.createElement("span");
       right.className = "chips";
-      for (const item of group.payments.slice(0, 2)) right.append(tokenIconEl(item, 24, "chip"));
+      for (const item of group.payments.slice(0, 2)) right.append(badgedTokenEl(item, 24, "chip"));
       if (group.payments.length > 2) {
         const plus = document.createElement("span");
         plus.className = "plus";
@@ -1066,7 +1120,7 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
       firstItem && [firstItem.amount, firstItem.symbol, firstItem.sender.name, firstItem.sender.handle].join(":"),
       lastItem && [lastItem.amount, lastItem.symbol, lastItem.sender.name, lastItem.sender.handle].join(":"),
     ].join("/");
-    const sig = [theme.signature, look.signature, data.connected, data.isPrivate, data.pendingCount, pendingDigest, data.addresses.baseMainnet, data.addresses.arcTestnet].join("|");
+    const sig = [theme.signature, look.signature, networkMode, data.connected, data.isPrivate, data.pendingCount, pendingDigest, data.addresses.baseMainnet, data.addresses.arcTestnet].join("|");
     if (sig === renderSig) return;
     renderSig = sig;
     renderZoneA(theme);
@@ -1188,6 +1242,23 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
 
   return {
     place,
+    setNetworkMode(mode: XProfileNetworkMode) {
+      const next = mode === "testnet" ? "testnet" : "mainnet";
+      if (next === networkMode) return;
+      networkMode = next;
+      // Drop everything tied to the old mode: the next place() re-fetches through the
+      // mode-scoped worker cache, so a testnet answer can never paint under mainnet.
+      data = null;
+      failed = false;
+      asking = false;
+      renderSig = "";
+      zoneBPrecise = false;
+      zoneAExpanded = false;
+      expandedSenders.clear();
+      zoneAHost.remove();
+      zoneBHost.remove();
+      place();
+    },
     teardown() {
       clearIdTimer();
       zoneAHost.remove();
@@ -1199,6 +1270,11 @@ export function createXProfileWidget(deps: XProfileWidgetDeps): { place(): void;
 }
 
 /** The worker message shape the content script sends for one handle. */
-export function xProfileFetchMessage(handle: string, xUserId?: string | null): { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string; xUserId?: string } {
-  return xUserId ? { type: X_PROFILE_FETCH_MESSAGE, handle, xUserId } : { type: X_PROFILE_FETCH_MESSAGE, handle };
+export function xProfileFetchMessage(
+  handle: string,
+  xUserId?: string | null,
+  networkMode: XProfileNetworkMode = "mainnet",
+): { type: typeof X_PROFILE_FETCH_MESSAGE; handle: string; xUserId?: string; networkMode: XProfileNetworkMode } {
+  const base = { type: X_PROFILE_FETCH_MESSAGE, handle, networkMode };
+  return xUserId ? { ...base, xUserId } : base;
 }

@@ -207,8 +207,8 @@ export const PUBLIC_FALLBACK_RPCS_BY_CHAIN: Record<CctpChainId, readonly string[
     "https://avalanche-fuji-c-chain-rpc.publicnode.com",
   ],
   polygon: [
-    "https://rpc-amoy.polygon.technology",
     "https://polygon-amoy-bor-rpc.publicnode.com",
+    "https://rpc-amoy.polygon.technology",
   ],
   unichain: [
     "https://sepolia.unichain.org",

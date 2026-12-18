@@ -233,7 +233,7 @@ describe("getXProfilePublic behavior", () => {
     expect(item?.createdAt).toBe("2026-12-12T10:00:00.000Z");
     expect(item?.sender).toEqual({ name: "Vas", handle: "vas_dev", avatar: "/ai-avatars/nova-ai.svg" });
     expect(JSON.stringify(item)).not.toContain("Password");
-    expect(Object.keys(item ?? {}).sort()).toEqual(["amount", "createdAt", "expiresAt", "name", "sender", "symbol"]);
+    expect(Object.keys(item ?? {}).sort()).toEqual(["amount", "createdAt", "expiresAt", "name", "networkMode", "sender", "symbol"]);
   });
 
   it("connected non-private user returns addresses even with walletPublic false", async () => {
@@ -300,7 +300,7 @@ describe("public x-profile route hardening", () => {
   });
 
   it("rejects unknown or repeated query params before any database work", () => {
-    expect(routeSrc).toContain('new Set(["handle", "xUserId"])');
+    expect(routeSrc).toContain('new Set(["handle", "xUserId", "networkMode"])');
     expect(routeSrc).toContain('apiError(400, "BAD_REQUEST", "Unexpected query parameter")');
     expect(routeSrc.indexOf("Unexpected query parameter")).toBeLessThan(routeSrc.indexOf("getXProfilePublic(db()"));
   });
@@ -310,7 +310,7 @@ describe("public x-profile route hardening", () => {
     expect(routeSrc).toContain('apiError(400, "BAD_REQUEST", "Invalid X user ID")');
     const rateLimitIdx = routeSrc.indexOf("limitRequest(`public-x-profile");
     const validateIdx = routeSrc.indexOf("normalizeXHandle(url.searchParams");
-    const queryIdx = routeSrc.indexOf("getXProfilePublic(db(), handle, { xUserId })");
+    const queryIdx = routeSrc.indexOf("getXProfilePublic(db(), handle, { xUserId, networkMode })");
     expect(validateIdx).toBeGreaterThan(rateLimitIdx);
     expect(queryIdx).toBeGreaterThan(validateIdx);
   });
@@ -321,7 +321,7 @@ describe("public x-profile route hardening", () => {
     // The paid lookup is strictly gated: it only runs for unlinked handles whose first pass
     // found no pending rows AND an indexed existence probe confirmed escrow candidates.
     expect(routeSrc).toContain("!xUserId && !payload.connected && payload.pendingCount === 0");
-    const probeIdx = routeSrc.indexOf("await hasPublicWaitingEscrowForXHandle(db(), handle)");
+    const probeIdx = routeSrc.indexOf("await hasPublicWaitingEscrowForXHandle(db(), handle, networkMode)");
     const lookupIdx = routeSrc.indexOf('await cachedLookupAccount("x", handle)');
     const requeryIdx = routeSrc.indexOf("xUserId: lookup.user.userId");
     expect(probeIdx).toBeGreaterThan(-1);
@@ -351,5 +351,24 @@ describe("public x-profile route hardening", () => {
       expect(libSrc).not.toContain(rpc);
       expect(routeSrc).not.toContain(rpc);
     }
+  });
+});
+
+describe("networkMode isolation", () => {
+  const src = libSrc;
+  const route = routeSrc;
+
+  it("scopes pending escrows to the requested network mode", () => {
+    expect(src).toContain('opts?.networkMode === "testnet" ? "testnet" : "mainnet"');
+    expect(src).toContain("eq(payments.networkMode, mode)");
+    expect(src).toContain('networkMode: "mainnet" | "testnet";');
+  });
+
+  it("accepts only mainnet|testnet and threads the mode into both reads", () => {
+    expect(route).toContain('new Set(["handle", "xUserId", "networkMode"])');
+    expect(route).toContain('"Invalid networkMode"');
+    expect(route).toContain("getXProfilePublic(db(), handle, { xUserId, networkMode })");
+    expect(route).toContain("hasPublicWaitingEscrowForXHandle(db(), handle, networkMode)");
+    expect(route).toContain("eq(payments.networkMode, networkMode)");
   });
 });

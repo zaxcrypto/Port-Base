@@ -1080,6 +1080,7 @@ describe("v0.2.8 synced proxy allowlist", () => {
     "/api/notifications/read",
     "/api/refunds/claim",
     "/api/gas/preflight",
+    "/api/wallet/refresh",
   ];
   const ALLOWED_POST_PATTERNED = [
     "/api/verify/intents/abc/execute",
