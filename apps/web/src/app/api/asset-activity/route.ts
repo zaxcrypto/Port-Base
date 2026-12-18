@@ -72,7 +72,9 @@ export async function GET(request: Request) {
     }
     const assetFilter = resolveAssetFilter(entries, asset.symbol);
     const morpho = canonicalTokenizedMarketForSymbol(asset.symbol) != null;
-    const withVault = (morpho || asset.symbol === "USDC") && (filter === "all" || filter === "vault");
+    const mode = networkModeFromRequest(request);
+    // Morpho vaults are Base Mainnet only: a testnet request never sees mainnet vault history.
+    const withVault = mode === "mainnet" && (morpho || asset.symbol === "USDC") && (filter === "all" || filter === "vault");
 
     if (mockMode()) {
       const collected: ScopedActivityItem[] =
@@ -104,7 +106,6 @@ export async function GET(request: Request) {
     const lockBlock = await requireAppLockReadAccess(database, request, user.id);
     if (lockBlock) return lockBlock;
 
-    const mode = networkModeFromRequest(request);
     const [history, vaultHistory] = await Promise.all([
       filter === "vault" ? Promise.resolve({ items: [] as Awaited<ReturnType<typeof pagedHistory>>["items"], total: 0 }) : pagedHistory(database, user.id, page, pageSize, mode, assetFilter),
       withVault

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const useApiSrc = readFileSync(join(__dirname, "api", "use-api.ts"), "utf8");
 const liveWalletSrc = readFileSync(join(__dirname, "use-live-wallet.ts"), "utf8");
@@ -82,5 +82,96 @@ describe("wallet data consumers all opt into mode isolation", () => {
     expect(src).toContain('"/api/wallet/provision"');
     expect(src).not.toContain("shortAddress");
     expect(src).not.toMatch(/0x[0-9a-fA-F]/);
+  });
+});
+
+describe("notification write paths carry the row's own networkMode", () => {
+  it("notifySenderRefunded forwards row.networkMode", () => {
+    const src = readFileSync(join(__dirname, "telegram-claim.ts"), "utf8");
+    expect(src).toContain('"id" | "senderUserId" | "networkMode" | "amountUnits"');
+    expect(src).toMatch(/notifySafe\(db, \{\s*userId: row\.senderUserId,\s*networkMode: row\.networkMode,\s*type: "payment",\s*title: "Payment Refunded"/);
+  });
+
+  it("tracking.ts forwards row.networkMode on Sent, Waiting and Received", () => {
+    const src = readFileSync(join(__dirname, "tracking.ts"), "utf8");
+    expect(src.match(/networkMode: row\.networkMode,/g)?.length).toBe(3);
+  });
+
+  it("vault action notifications are pinned to mainnet", () => {
+    const src = readFileSync(join(__dirname, "..", "app", "api", "vaults", "action", "route.ts"), "utf8");
+    expect(src).toMatch(/notifySafe\(database, \{\s*userId,\s*networkMode: "mainnet",/);
+  });
+});
+
+describe("notification read paths never cross modes", () => {
+  it("asset-activity only fetches vault history in mainnet", () => {
+    const src = readFileSync(join(__dirname, "..", "app", "api", "asset-activity", "route.ts"), "utf8");
+    expect(src).toContain('const withVault = mode === "mainnet" && (morpho || asset.symbol === "USDC")');
+  });
+
+  it("vaults/history returns an empty page for testnet before any DB read", () => {
+    const src = readFileSync(join(__dirname, "..", "app", "api", "vaults", "history", "route.ts"), "utf8");
+    const modeCheck = src.indexOf('networkModeFromRequest(request) === "testnet"');
+    const dbCheck = src.indexOf("const database = db()");
+    expect(modeCheck).toBeGreaterThan(-1);
+    expect(dbCheck).toBeGreaterThan(modeCheck);
+  });
+
+  it("the wallet SSE stream drops notification events stamped with the other mode", () => {
+    const src = readFileSync(join(__dirname, "..", "app", "api", "wallet", "stream", "route.ts"), "utf8");
+    expect(src).toContain("payload.networkMode && payload.networkMode !== mode");
+  });
+
+  it("notification events are stamped with the mode that wrote them", () => {
+    const src = readFileSync(join(__dirname, "notifications.ts"), "utf8");
+    expect(src).toMatch(/category: metadata\?\.category,\s*networkMode: mode,/);
+    expect(src).toContain('emitWalletNotificationEvent(userId, { unreadCount: 0, networkMode: mode })');
+    expect(src).toContain("emitWalletNotificationEvent(p.userId, { unreadCount, networkMode: mode })");
+  });
+
+  it("the shared unread snapshot is per-mode and drops cross-mode events", () => {
+    const src = liveWalletSrc;
+    expect(src).toContain("Record<NetworkMode, number | null>");
+    expect(src).toContain("msg.payload.networkMode && msg.payload.networkMode !== readNetworkMode()");
+    expect(src).toContain("eventMode && eventMode !== readNetworkMode()");
+    expect(src).toContain("lastUnreadNotificationsSnapshot[eventMode ?? readNetworkMode()]");
+  });
+
+  it("use-notifications scopes shared unread reads and writes to its mode", () => {
+    const src = readFileSync(join(__dirname, "use-notifications.ts"), "utf8");
+    expect(src).toContain("getSharedUnreadNotifications(networkMode)");
+    expect(src).toContain("payload.networkMode && payload.networkMode !== networkMode");
+    expect(src).not.toMatch(/setSharedUnreadNotifications\([^,]+\);/);
+  });
+});
+
+vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
+vi.mock("@/lib/rate-limit", () => ({ limitRequest: vi.fn(async () => null) }));
+vi.mock("@/lib/session", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/session")>();
+  return { ...original, requireUser: vi.fn(async () => ({ id: "u1" })) };
+});
+vi.mock("@/db/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/db/client")>();
+  return {
+    ...original,
+    db: () => {
+      throw new Error("testnet vault history must never reach the database");
+    },
+  };
+});
+
+// The session module's auth env must parse even when mocked.
+process.env.BETTER_AUTH_SECRET ??= "mode-isolation-test-secret-0123456789";
+process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
+process.env.GOOGLE_CLIENT_ID ??= "test-google-client-id";
+process.env.GOOGLE_CLIENT_SECRET ??= "test-google-client-secret";
+
+describe("GET /api/vaults/history", () => {
+  it("answers an empty ledger for testnet without touching the database", async () => {
+    const { GET } = await import("../app/api/vaults/history/route");
+    const res = await GET(new Request("https://fazer.pro/api/vaults/history?page=1", { headers: { "x-fazer-network-mode": "testnet" } }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ items: [], page: 1, limit: 10, total: 0, hasMore: false });
   });
 });

@@ -1746,6 +1746,13 @@ export interface BackgroundWatcherDeps {
   onCallEnded?: (callId: string, reason: "ringing-ended" | "terminal") => Promise<void> | void;
   /** The persistent terminal-call blocklist: incoming-call rows for these ids never alert. */
   isCallEnded?: (callId: string) => boolean;
+  /**
+   * The active network mode ("mainnet" | "testnet"), when the worker knows it. It is sent on
+   * every poll as the `networkMode` param and `x-fazer-network-mode` header so the server only
+   * ever returns that mode's rows, and a mode switch drops the other mode's cursor/etag so the
+   * two ledgers can never collide.
+   */
+  getNetworkMode?: () => "mainnet" | "testnet";
   now?: () => number;
 }
 
@@ -1826,6 +1833,8 @@ export function createBackgroundNotificationWatcher(deps: BackgroundWatcherDeps)
   let lastActiveCallId: string | null = null;
   let lastLiveCallId: string | null = null;
   let callCursorsHydrated = false;
+  /** The network mode the last poll ran against; a flip drops stale cursor/etag of the other mode. */
+  let lastPolledMode: "mainnet" | "testnet" | null = null;
 
   async function recordDebug(debug: OrbNotifyDebugState, event: string): Promise<void> {
     deps.onLog?.(event, { ...debug });
@@ -1906,7 +1915,21 @@ export function createBackgroundNotificationWatcher(deps: BackgroundWatcherDeps)
     }
     lastAttemptAt = currentNow;
 
+    const requestMode = deps.getNetworkMode?.() ?? null;
+    // A mode switch makes the stored cursor and etag belong to the other network's ledger: drop
+    // them so the first poll of the new mode reseeds a fresh baseline instead of 400ing forever.
+    const modeSwitched = requestMode !== null && lastPolledMode !== null && requestMode !== lastPolledMode;
+    if (modeSwitched) {
+      state.cursor = null;
+      state.etag = null;
+      await deps.setState(state);
+    }
+    if (requestMode !== null) lastPolledMode = requestMode;
+
     const url = new URL("/api/notifications/latest", deps.webOrigin);
+    if (requestMode !== null) {
+      url.searchParams.set("networkMode", requestMode);
+    }
     const cleanCursor = state.cursor?.trim();
     if (cleanCursor) {
       url.searchParams.set("since", cleanCursor);
@@ -1922,6 +1945,7 @@ export function createBackgroundNotificationWatcher(deps: BackgroundWatcherDeps)
         method: "GET",
         credentials: "include",
         cache: "no-store",
+        ...(requestMode !== null ? { headers: { "x-fazer-network-mode": requestMode } } : {}),
       });
     } catch (error) {
       await recordDebug(

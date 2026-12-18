@@ -118,7 +118,7 @@ export function useNotifications(options?: {
 
   const [pages, setPages] = useState<Record<string, NotificationsResponse>>({});
   const [unreadCount, setUnreadCount] = useState<number>(
-    () => getSharedUnreadNotifications() ?? 0,
+    () => getSharedUnreadNotifications(networkMode) ?? 0,
   );
   const [hasAnyNotifications, setHasAnyNotifications] = useState<boolean>(false);
   const [isDeletingAll, setIsDeletingAll] = useState<boolean>(false);
@@ -133,6 +133,8 @@ export function useNotifications(options?: {
     clearNotificationsClientCache();
     setPages({});
     setHasAnyNotifications(false);
+    // The shared unread snapshot is per-mode: the bell shows this mode's own count, never the last.
+    setUnreadCount(getSharedUnreadNotifications(networkMode) ?? 0);
   }, [networkMode]);
 
   useEffect(() => {
@@ -153,7 +155,7 @@ export function useNotifications(options?: {
         rememberLiveNotificationKeys(fresh.items.map((item) => liveNotificationOccurrenceKey(item.id, item.createdAt)));
         setPages((prev) => (prev[activeKey] === fresh ? prev : { ...prev, [activeKey]: fresh }));
         setUnreadCount(fresh.unreadCount);
-        setSharedUnreadNotifications(fresh.unreadCount);
+        setSharedUnreadNotifications(fresh.unreadCount, { networkMode });
         if (filter === "all") {
           setHasAnyNotifications(fresh.totalCount > 0);
         } else if (fresh.totalCount > 0 || fresh.unreadCount > 0) {
@@ -170,7 +172,7 @@ export function useNotifications(options?: {
         writeCache(activeKey, data);
         setPages((prev) => ({ ...prev, [activeKey]: data }));
         setUnreadCount(data.unreadCount);
-        setSharedUnreadNotifications(data.unreadCount);
+        setSharedUnreadNotifications(data.unreadCount, { networkMode });
         if (filter === "all") {
           setHasAnyNotifications(data.totalCount > 0);
         } else if (data.totalCount > 0 || data.unreadCount > 0) {
@@ -201,6 +203,8 @@ export function useNotifications(options?: {
 
   useEffect(() => {
     return subscribeToNotificationEvents((payload) => {
+      // Cross-mode events are never this hook's count: only the matching mode may bump the bell.
+      if (payload.networkMode && payload.networkMode !== networkMode) return;
       setUnreadCount(payload.unreadCount);
       if (
         payload.notificationId &&
@@ -212,7 +216,7 @@ export function useNotifications(options?: {
         }
       }
     });
-  }, [enabled]);
+  }, [enabled, networkMode]);
 
   const currentData = pages[activeKey] ?? null;
   const items: NotificationItemDto[] = useMemo(() => currentData?.items ?? [], [currentData]);
@@ -246,7 +250,7 @@ export function useNotifications(options?: {
       });
       const nextCount = Math.max(0, unreadCount - 1);
       setUnreadCount(nextCount);
-      setSharedUnreadNotifications(nextCount);
+      setSharedUnreadNotifications(nextCount, { networkMode });
 
       try {
         const res = await extensionFetch("/api/notifications/read", {
@@ -258,7 +262,7 @@ export function useNotifications(options?: {
         const parsed = notificationsReadResponse.safeParse(await res.json().catch(() => null));
         if (parsed.success) {
           setUnreadCount(parsed.data.unreadCount);
-          setSharedUnreadNotifications(parsed.data.unreadCount);
+          setSharedUnreadNotifications(parsed.data.unreadCount, { networkMode });
         }
       } catch {
         // keep optimistic state
@@ -281,7 +285,7 @@ export function useNotifications(options?: {
       return next;
     });
     setUnreadCount(0);
-    setSharedUnreadNotifications(0);
+    setSharedUnreadNotifications(0, { networkMode });
 
     try {
       const res = await extensionFetch("/api/notifications/read", {
@@ -293,7 +297,7 @@ export function useNotifications(options?: {
       const parsed = notificationsReadResponse.safeParse(await res.json().catch(() => null));
       if (parsed.success) {
         setUnreadCount(parsed.data.unreadCount);
-        setSharedUnreadNotifications(parsed.data.unreadCount);
+        setSharedUnreadNotifications(parsed.data.unreadCount, { networkMode });
       }
     } catch {
       // keep optimistic state
@@ -329,7 +333,7 @@ export function useNotifications(options?: {
       setPages({ [`${networkMode}:all:1`]: emptyPage, [activeKey]: emptyPage });
       setHasAnyNotifications(false);
       setUnreadCount(parsed.data.unreadCount);
-      setSharedUnreadNotifications(parsed.data.unreadCount);
+      setSharedUnreadNotifications(parsed.data.unreadCount, { networkMode });
       return true;
     } catch {
       return false;

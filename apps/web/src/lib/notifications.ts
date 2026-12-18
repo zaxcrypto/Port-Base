@@ -249,6 +249,7 @@ export async function notify(database: Database, input: NotifyInput): Promise<No
     notificationId: row.id,
     createdAt: effectiveCreatedAt.toISOString(),
     category: metadata?.category,
+    networkMode: mode,
   });
 
   // Mirror the durable in-app notification to every enabled device. Push failures are
@@ -934,7 +935,7 @@ export async function deleteAllNotifications(
     .where(and(eq(notifications.userId, userId), eq(notifications.networkMode, mode)))
     .returning({ id: notifications.id });
 
-  emitWalletNotificationEvent(userId, { unreadCount: 0 });
+  emitWalletNotificationEvent(userId, { unreadCount: 0, networkMode: mode });
   return { deletedCount: deleted.length, unreadCount: 0 };
 }
 
@@ -969,6 +970,6 @@ export async function markNotificationsRead(
   }
 
   const unreadCount = await countUnreadNotifications(database, p.userId, mode);
-  emitWalletNotificationEvent(p.userId, { unreadCount });
+  emitWalletNotificationEvent(p.userId, { unreadCount, networkMode: mode });
   return { unreadCount };
 }

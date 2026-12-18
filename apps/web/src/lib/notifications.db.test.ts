@@ -10,6 +10,7 @@ import {
   notify,
 } from "./notifications";
 import { disablePushSubscription, isPushEndpointEnabled, savePushSubscription } from "./push-notifications";
+import { defaultNetworkMode } from "./network-mode";
 import { subscribeWalletNotificationEvents, type WalletNotificationEvent } from "./wallet-events";
 
 describeDb("notifications db", () => {
@@ -61,6 +62,8 @@ describeDb("notifications db", () => {
     expect(duplicate).toEqual({ created: false, id: null });
     expect(events).toHaveLength(1);
     expect(events[0]?.unreadCount).toBe(1);
+    // Every emitted event is stamped with the mode it was written in so cross-mode streams drop it.
+    expect(events[0]?.networkMode).toBe(defaultNetworkMode());
   });
 
   it("coalesces burst chat notifications into one refreshed unread row", async () => {
@@ -358,5 +361,60 @@ describeDb("notifications db", () => {
 
     await disablePushSubscription(t.db, { userId, endpoint });
     await expect(isPushEndpointEnabled(t.db, { userId, endpoint })).resolves.toBe(false);
+  });
+  it("isolates mainnet and testnet notifications end to end", async () => {
+    const userId = await makeUser("Mode Split");
+    const events: WalletNotificationEvent[] = [];
+    const unsubscribe = subscribeWalletNotificationEvents(userId, (evt) => events.push(evt));
+
+    await notify(t.db, {
+      userId,
+      networkMode: "mainnet",
+      type: "payment",
+      title: "Mainnet Deposit",
+      body: "mainnet",
+      dedupeKey: `test-mode:${userId}:main`,
+    });
+    await notify(t.db, {
+      userId,
+      networkMode: "testnet",
+      type: "payment",
+      title: "Testnet Deposit",
+      body: "testnet",
+      dedupeKey: `test-mode:${userId}:t1`,
+    });
+    await notify(t.db, {
+      userId,
+      networkMode: "testnet",
+      type: "payment",
+      title: "Testnet Deposit 2",
+      body: "testnet",
+      dedupeKey: `test-mode:${userId}:t2`,
+    });
+
+    const mainPage = await listNotifications(t.db, { userId, networkMode: "mainnet" });
+    const testPage = await listNotifications(t.db, { userId, networkMode: "testnet" });
+    expect(mainPage.unreadCount).toBe(1);
+    expect(mainPage.items.map((i) => i.title)).toEqual(["Mainnet Deposit"]);
+    expect(testPage.unreadCount).toBe(2);
+    expect(testPage.items.map((i) => i.title).sort()).toEqual(["Testnet Deposit", "Testnet Deposit 2"]);
+
+    // Every SSE event carries the mode of the row it was counted from.
+    expect(events.map((evt) => evt.networkMode).sort()).toEqual(["mainnet", "testnet", "testnet"]);
+
+    // Marking all testnet rows read zeroes only the testnet bucket and stamps the event testnet.
+    const marked = await markNotificationsRead(t.db, { userId, target: { all: true }, networkMode: "testnet" });
+    expect(marked.unreadCount).toBe(0);
+    expect(events.at(-1)).toMatchObject({ unreadCount: 0, networkMode: "testnet" });
+    expect((await listNotifications(t.db, { userId, networkMode: "mainnet" })).unreadCount).toBe(1);
+
+    // Deleting all mainnet rows never touches testnet, and the zero event is mode-stamped too.
+    const deleted = await deleteAllNotifications(t.db, userId, "mainnet");
+    expect(deleted.deletedCount).toBe(1);
+    expect(events.at(-1)).toMatchObject({ unreadCount: 0, networkMode: "mainnet" });
+    expect((await listNotifications(t.db, { userId, networkMode: "mainnet" })).totalCount).toBe(0);
+    expect((await listNotifications(t.db, { userId, networkMode: "testnet" })).totalCount).toBe(2);
+
+    unsubscribe();
   });
 });

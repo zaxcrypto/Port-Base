@@ -2744,6 +2744,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 
 const orbWatcher = createBackgroundNotificationWatcher({
   webOrigin: WEB_ORIGIN,
+  getNetworkMode: () => unifiedState.networkMode,
   async getIdleState() {
     return chrome.idle.queryState(60);
   },

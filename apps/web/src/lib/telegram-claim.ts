@@ -267,7 +267,7 @@ export async function notifyTelegramClaimParties(
  */
 export type RefundNotificationRow = Pick<
   typeof payments.$inferSelect,
-  "id" | "senderUserId" | "amountUnits" | "feeUnits" | "recipientHandle" | "recipientPlatform"
+  "id" | "senderUserId" | "networkMode" | "amountUnits" | "feeUnits" | "recipientHandle" | "recipientPlatform"
 > & { tokenSymbol?: string | null; tokenDecimals?: number | null };
 
 export async function notifySenderRefunded(db: Database, row: RefundNotificationRow): Promise<void> {
@@ -276,6 +276,7 @@ export async function notifySenderRefunded(db: Database, row: RefundNotification
   const text = `Your ${amount} ${rowSymbol(row)} transfer to ${recipient} expired unclaimed and has been refunded to your wallet.`;
   await notifySafe(db, {
     userId: row.senderUserId,
+    networkMode: row.networkMode,
     type: "payment",
     title: "Payment Refunded",
     body: text,

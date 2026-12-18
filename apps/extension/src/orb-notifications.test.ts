@@ -2625,3 +2625,53 @@ test("host-page-visible elements never expose peer identity or call actions", ()
   assert.equal(dom.pill.dataset.callPeer, undefined);
   assert.equal(dom.pill.dataset.callActions, undefined);
 });
+
+test("notification polls are mode-scoped and a mode switch drops the stale cursor/etag", async () => {
+  let mode: "mainnet" | "testnet" = "mainnet";
+  let state: OrbNotifyStorageState = {
+    ...DEFAULT_ORB_NOTIFY_STATE,
+    cursor: "main-cursor",
+    etag: 'W/"main"',
+    baselineHydrated: true,
+  };
+  const seen: { url: string; headers?: HeadersInit }[] = [];
+
+  const watcher = createBackgroundNotificationWatcher({
+    webOrigin: "https://fazer.pro",
+    getIdleState: async () => "active",
+    getState: async () => state,
+    setState: async (next) => {
+      state = next;
+    },
+    getNetworkMode: () => mode,
+    fetchFn: (async (url: string | URL, init?: RequestInit) => {
+      seen.push({ url: String(url), headers: init?.headers });
+      return new Response(JSON.stringify({ items: [], cursor: "next" }), {
+        status: 200,
+        headers: { etag: 'W/"next"' },
+      });
+    }) as typeof fetch,
+    getActiveTabId: async () => null,
+    sendToTab: async () => { },
+    now: () => Date.now(),
+  });
+
+  await watcher.poll({ force: true });
+  const mainPoll = seen[0]!;
+  assert.ok(mainPoll.url.includes("networkMode=mainnet"));
+  assert.ok(mainPoll.url.includes("since=main-cursor"));
+  assert.deepEqual((mainPoll.headers as Record<string, string>)["x-fazer-network-mode"], "mainnet");
+  assert.equal(state.cursor, "next");
+
+  // Same mode: cursor and etag keep flowing.
+  await watcher.poll({ force: true });
+  assert.ok(seen[1]!.url.includes("since=next"));
+
+  // The flip drops the mainnet cursor/etag: the testnet poll reseeds a fresh baseline.
+  mode = "testnet";
+  await watcher.poll({ force: true });
+  const testPoll = seen[2]!;
+  assert.ok(testPoll.url.includes("networkMode=testnet"));
+  assert.ok(!testPoll.url.includes("since="));
+  assert.deepEqual((testPoll.headers as Record<string, string>)["x-fazer-network-mode"], "testnet");
+});
