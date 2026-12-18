@@ -203,17 +203,26 @@ export function sessionRetryDelay(consecutiveFailures: number): number {
 }
 
 /** Minimum gap between opportunistic refreshes (focus/visibility/online), below the /api/me rate limit. */
-export const SESSION_REVALIDATE_MIN_MS = 10_000;
+export const SESSION_REVALIDATE_MIN_MS = 60_000;
 // Event-triggered immediate revalidations (unlock, refresh events) also collapse to one fetch per
 // this gap, so a burst of triggers around one auth change still costs a single /api/me.
 export const SESSION_EVENT_REFRESH_MIN_GAP_MS = 5_000;
 
 /**
  * How long an opportunistic revalidation must wait so it stays `SESSION_REVALIDATE_MIN_MS` after the
- * last fetch. 0 means fetch now; otherwise the caller defers (never drops) it by that many ms.
+ * last fetch. 0 means fetch now; a positive value means the trigger is still inside the cooldown.
+ * Callers drop opportunistic triggers inside the cooldown rather than deferring them: a focus or
+ * online event that lands 30s after the last fetch simply does nothing, and the next trigger past
+ * the 60s mark revalidates on its own. This keeps the cooldown timer-free and cuts timer churn on
+ * hot Vercel functions.
  */
 export function sessionRevalidateDelay(lastFetchedAt: number, now: number): number {
   return Math.max(0, lastFetchedAt + SESSION_REVALIDATE_MIN_MS - now);
+}
+
+/** True when an opportunistic revalidation may run now (cooldown elapsed). */
+export function shouldRevalidateSession(lastFetchedAt: number, now: number): boolean {
+  return sessionRevalidateDelay(lastFetchedAt, now) === 0;
 }
 
 /**

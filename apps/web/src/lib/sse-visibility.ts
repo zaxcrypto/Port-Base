@@ -1,5 +1,5 @@
 /** Delay before a hidden tab relinquishes its SSE slot. Short tab switches never disconnect. */
-export const SSE_HIDDEN_CLOSE_DELAY_MS = 60_000;
+export const SSE_HIDDEN_CLOSE_DELAY_MS = 30_000;
 
 /**
  * Shared visibility-state machine for client SSE consumers: hidden starts one bounded timer,

@@ -342,19 +342,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [session.status]);
 
   // Revalidate when this tab may have missed an auth change: window focus, a TMA handoff's cookie,
-  // or coming back online are opportunistic and throttled (deferred to the end of the cooldown, never
-  // dropped). A sign-in/out in another tab (storage write) or an explicit `requestSessionRefresh()`
-  // is a definite auth change and refreshes immediately.
+  // or coming back online are opportunistic and dropped inside the 60s cooldown (never deferred -
+  // the next trigger past the cooldown revalidates on its own). A sign-in/out in another tab
+  // (storage write) or an explicit `requestSessionRefresh()` is a definite auth change and
+  // refreshes immediately.
   useEffect(() => {
-    let deferred: ReturnType<typeof setTimeout> | null = null;
     let lastEventRefreshAt = 0;
     // An unlock fires several refresh triggers in a row (SESSION_REFRESH_EVENT, lock-state, focus):
     // collapse them to one /api/me per gap. Cross-tab sign-in/out stays immediate (force).
     const refreshNow = (force = false) => {
-      if (deferred !== null) {
-        clearTimeout(deferred);
-        deferred = null;
-      }
       const now = Date.now();
       if (!force && now - lastEventRefreshAt < SESSION_EVENT_REFRESH_MIN_GAP_MS) return;
       lastEventRefreshAt = now;
@@ -363,14 +359,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
     const revalidate = () => {
       if (lastFetched.current === 0 && canSkipAnonymousMarketingSessionFetch(window.location.pathname)) return;
-      const wait = sessionRevalidateDelay(lastFetched.current, Date.now());
-      if (wait === 0) refreshNow();
-      else if (deferred === null) {
-        deferred = setTimeout(() => {
-          deferred = null;
-          revalidate();
-        }, wait);
-      }
+      if (sessionRevalidateDelay(lastFetched.current, Date.now()) > 0) return;
+      refreshNow();
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") revalidate();
@@ -390,7 +380,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(SESSION_REFRESH_EVENT, onSessionRefreshEvent);
       document.removeEventListener("visibilitychange", onVisibility);
-      if (deferred !== null) clearTimeout(deferred);
       if (retryTimer.current !== null) clearTimeout(retryTimer.current);
     };
   }, [refresh]);

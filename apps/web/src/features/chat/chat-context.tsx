@@ -45,6 +45,7 @@ import {
   readSharedAppLockState,
 } from "@/lib/app-lock-state";
 import { shouldConnectChatStream } from "@/lib/chat-stream";
+import { createVisibilitySseController } from "@/lib/sse-visibility";
 import { onClientStateReset } from "@/lib/client-state-reset";
 import { isMinimalExtensionWindow } from "@/lib/focused-pay";
 import {
@@ -1323,8 +1324,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   }, [isOpen, refreshConversations, ensureE2eeBootstrap]);
 
   useEffect(() => {
+    // Hidden tabs keep their chat SSE for a 30s grace window (short alt-tabs stay live),
+    // then pause; returning before the deadline cancels the pause, after it resumes once.
+    const visibilityController = createVisibilitySseController({
+      onPause: () => setIsDocumentVisible(false),
+      onResume: () => setIsDocumentVisible(true),
+    });
     const onVisibilityChange = () => {
-      setIsDocumentVisible(document.visibilityState === "visible");
+      visibilityController.handleVisibilityChange();
     };
     const clearChatSecretsInMemory = () => {
       myKeyRef.current = null;
@@ -1352,6 +1359,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener(APP_LOCK_EXTERNAL_EVENT, onAppLockEvent);
     window.addEventListener("storage", onStorage);
     return () => {
+      visibilityController.dispose();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener(APP_LOCK_EVENT, onAppLockEvent);
       window.removeEventListener(APP_LOCK_EXTERNAL_EVENT, onAppLockEvent);

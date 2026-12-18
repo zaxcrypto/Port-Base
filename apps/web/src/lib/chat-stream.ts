@@ -1,5 +1,5 @@
-export const CHAT_STREAM_MAX_DURATION_SEC = 60;
-export const CHAT_STREAM_LIFETIME_MS = 50_000;
+export const CHAT_STREAM_MAX_DURATION_SEC = 200;
+export const CHAT_STREAM_LIFETIME_MS = 180_000;
 /** Zero-RPC keepalive comment interval; cheap, so it stays frequent enough to hold NATs open. */
 export const CHAT_STREAM_HEARTBEAT_MS = 10_000;
 
