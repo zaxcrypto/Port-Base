@@ -22,6 +22,7 @@ const SIGNED_OR_HEALTH_EXEMPT_ROUTES = new Set<string>([
   "app/api/cron/bridge-mint/route.ts",
   "app/api/cron/gateway-sync/route.ts",
   "app/api/cron/payments/route.ts",
+  "app/api/cron/x-reply-claims/route.ts",
   "app/api/jobs/refund-payment/route.ts",
   "app/api/jobs/chain-sync/route.ts",
   "app/api/webhooks/circle/route.ts",
