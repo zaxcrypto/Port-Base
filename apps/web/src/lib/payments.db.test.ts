@@ -1068,7 +1068,7 @@ describeDb("username-bound Telegram payments", () => {
     expect(r.payment.recipientHandle).toBe("bea1");
     expect(r.payment.isPrivate).toBe(true);
     expect(r.payment.refundDays).toBe(1);
-    expect(r.payment.claimCode).toMatch(/^[0-9]{7}$/);
+    expect(r.payment.claimCode).toMatch(/^[0-9]{8}$/);
     expect(r.payment.claimPasswordHash).toBeTruthy();
     expect(r.payment.escrowRecipientKey).toBe(recipientKey("telegram", pseudo("bea1"), r.payment.escrowSalt as `0x${string}`));
   });
