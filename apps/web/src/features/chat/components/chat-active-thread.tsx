@@ -14,7 +14,6 @@ import {
   Check,
   CheckCheck,
   Clock,
-  ExternalLink,
 } from "lucide-react";
 import { useChat } from "../chat-context";
 import { ChatPayWizard } from "../chat-pay-wizard";
@@ -23,8 +22,6 @@ import { initialThreadState } from "../conversation-map";
 import { dedupeSecurityNotices } from "../message-merge";
 import { useWatchdogThreadState } from "../use-thread-watchdog";
 import type { ChatConversation } from "../types";
-import { primaryChainIdForMode } from "@/lib/chain";
-import { txUrl } from "@/lib/explorer";
 import { cn } from "@/lib/utils";
 
 interface ChatActiveThreadProps {
@@ -246,15 +243,10 @@ export function ChatActiveThread({
                   const pay = msg.payment;
                   const statusLabel =
                     pay.status === "claimed" || pay.status === "completed"
-                      ? "Claimed"
+                      ? isOutgoing ? "Sent" : "Received"
                       : pay.status === "refunded"
                         ? "Refunded"
-                        : "Pending claim";
-                  const verifiedExplorerUrl =
-                    pay.explorerUrl ??
-                    (pay.txRef && /^0x[0-9a-fA-F]{64}$/.test(pay.txRef)
-                      ? txUrl(pay.txRef, primaryChainIdForMode(pay.networkMode), pay.networkMode)
-                      : null);
+                        : "Pending";
                   return (
                   <div className="rounded-2xl border border-border/80 bg-slate-900 text-white dark:bg-secondary p-3.5 shadow-sm max-w-[240px] space-y-2">
                     <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -262,21 +254,10 @@ export function ChatActiveThread({
                         <CheckCircle2 className="size-3.5 fill-success text-slate-900 stroke-[2]" />
                         <span>{statusLabel} - {pay.network}</span>
                       </div>
-                      {verifiedExplorerUrl ? (
-                        <a
-                          href={verifiedExplorerUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-slate-400 hover:text-white inline-flex items-center gap-0.5 cursor-pointer text-[10.5px]"
-                        >
-                          <span>Explorer</span>
-                          <ExternalLink className="size-2.5" />
-                        </a>
-                      ) : null}
                     </div>
 
                     <div className="text-[17px] font-bold text-white tracking-tight">
-                      ${pay.amount} {pay.token} {isOutgoing ? "Sent" : "Received"}
+                      ${pay.amount} {pay.token}
                     </div>
 
                     <div className="flex items-center justify-between text-[10.5px] text-slate-400 pt-1 border-t border-slate-800">

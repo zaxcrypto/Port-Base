@@ -1315,15 +1315,10 @@ export function ChatPageView({
                           const pay = msg.payment;
                           const statusLabel =
                             pay.status === "claimed" || pay.status === "completed"
-                              ? "Claimed"
+                              ? isOutgoing ? "Sent" : "Received"
                               : pay.status === "refunded"
                                 ? "Refunded"
-                                : "Pending claim";
-                          const verifiedExplorerUrl =
-                            pay.explorerUrl ??
-                            (pay.txRef && /^0x[0-9a-fA-F]{64}$/.test(pay.txRef)
-                              ? txUrl(pay.txRef, primaryChainIdForMode(pay.networkMode), pay.networkMode)
-                              : null);
+                                : "Pending";
                           return (
                             <div
                               role="button"
@@ -1361,27 +1356,8 @@ export function ChatPageView({
                                 contextMenu?.message.id === msg.id && "brightness-95 dark:brightness-110 shadow-xs"
                               )}
                             >
-                              {/* Top row: $X.XX USDC Sent / Received */}
-                              <div className="flex items-center justify-between gap-2">
-                                <p className="text-[12px] font-semibold text-muted-foreground truncate">
-                                  ${pay.amount} {pay.token} {isOutgoing ? "Sent" : "Received"}
-                                </p>
-                                {verifiedExplorerUrl ? (
-                                  <a
-                                    href={verifiedExplorerUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-primary hover:underline shrink-0"
-                                  >
-                                    <span>Explorer</span>
-                                    <ExternalLink className="size-2.5" />
-                                  </a>
-                                ) : null}
-                              </div>
-
-                              {/* Middle row: Asset Logo + Amount */}
-                              <div className="flex items-center gap-2 my-2">
+                              {/* Top row: Asset Logo + Amount */}
+                              <div className="flex items-center gap-2 mb-2">
                                 <AssetTokenIcon symbol={pay.token} size={24} className="size-6 rounded-full shrink-0 select-none" />
                                 <span className="text-[20px] font-bold text-foreground tracking-tight fazer-num">
                                   ${pay.amount}{" "}
