@@ -271,6 +271,8 @@ interface ChatContextType {
   setChatLockPin: (pin: string, currentPin?: string) => Promise<{ ok: boolean; error?: string }>;
   verifyChatLockPin: (pin: string) => Promise<boolean>;
   removeChatLockPin: (pin: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Clears the server-side chat-lock cookie so the Locked Chats folder seals again. */
+  lockChatFolder: () => Promise<void>;
   blockUser: (userId: string) => Promise<void>;
   unblockUser: (userId: string) => Promise<void>;
   setupE2eePin: (pin: string) => Promise<{ ok: boolean; error?: string }>;
@@ -353,6 +355,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const derivedKeyCacheRef = useRef<Map<string, CryptoKey>>(new Map());
+  const receiptFlushTimersRef = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; action: "read" | "delivered" }>());
   const chatEventSubscribersRef = useRef<
     Set<(payload: { type: string; conversationId?: string; messageId?: string; userId?: string; data?: Record<string, unknown> }) => void>
   >(new Set());
@@ -1402,14 +1405,24 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             void refreshConversations();
             return;
           }
+          const liveSender = payload.data?.sender as { id?: string; name?: string; avatar?: string | null } | undefined;
           void (async () => {
             const dec = await decryptEnvelope(rawMsg, conv.friend);
             const isActive = activeConvIdRef.current === payload.conversationId;
             setConversations((prev) => {
               const updated = prev.map((c) => {
                 if (c.id !== payload.conversationId) return c;
+                const friend =
+                  !dec.isOutgoing && liveSender && (liveSender.name || liveSender.avatar)
+                    ? {
+                        ...c.friend,
+                        ...(liveSender.name ? { name: liveSender.name } : {}),
+                        ...(liveSender.avatar ? { avatar: liveSender.avatar } : {}),
+                      }
+                    : c.friend;
                 return {
                   ...c,
+                  friend,
                   messages: mergeChatMessages(c.messages, [dec]),
                   lastMessage: previewTextFor(dec),
                   lastMessageTime: formatInboxTime(rawMsg.createdAt),
@@ -1424,11 +1437,22 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             });
 
             if (!dec.isOutgoing) {
-              void fetch(`/api/chat/conversations/${payload.conversationId}/state`, {
-                method: "PATCH",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ action: isActive ? "read" : "delivered" }),
-              });
+              // Coalesce read/delivered receipts: a burst of incoming messages flushes one PATCH
+              // per conversation after 400ms of quiet instead of one per message.
+              const convId = payload.conversationId!;
+              const action = isActive ? "read" : "delivered";
+              const pending = receiptFlushTimersRef.current.get(convId);
+              const mergedAction = pending?.action === "read" || action === "read" ? "read" : "delivered";
+              if (pending) clearTimeout(pending.timer);
+              const timer = setTimeout(() => {
+                receiptFlushTimersRef.current.delete(convId);
+                void fetch(`/api/chat/conversations/${convId}/state`, {
+                  method: "PATCH",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ action: mergedAction }),
+                });
+              }, 400);
+              receiptFlushTimersRef.current.set(convId, { timer, action: mergedAction });
             }
           })();
           return;
@@ -1560,6 +1584,26 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
         if (payload.type === "settings:updated" && payload.data?.settings) {
           setSettings(payload.data.settings as ChatSettingsState);
+          return;
+        }
+
+        if (payload.type === "profile:updated" && payload.userId) {
+          const updatedProfile = payload.data as { name?: string; avatar?: string | null; bio?: string | null } | undefined;
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.friend.id === payload.userId || c.friend.userId === payload.userId
+                ? {
+                    ...c,
+                    friend: {
+                      ...c.friend,
+                      ...(updatedProfile?.name ? { name: updatedProfile.name } : {}),
+                      ...(updatedProfile?.avatar ? { avatar: updatedProfile.avatar } : {}),
+                      ...(updatedProfile && "bio" in updatedProfile ? { bio: updatedProfile.bio ?? null } : {}),
+                    },
+                  }
+                : c,
+            ),
+          );
           return;
         }
 
@@ -1761,7 +1805,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           const data = (await res.json()) as { conversation: ApiConversationRow };
           const row = data.conversation;
           const existing = conversationsRef.current.find((c) => c.id === row.id);
-          const hydrated: ChatConversation = existing ?? {
+          // Merge fresh peer metadata so a renamed/re-avatared friend never stays stale.
+          const hydrated: ChatConversation = existing
+            ? { ...existing, friend: row.friend }
+            : {
             id: row.id,
             friend: row.friend,
             lastMessage: "Start an encrypted chat",
@@ -2372,6 +2419,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     return res.ok;
   }, []);
 
+  const lockChatFolder = useCallback(async () => {
+    await fetch("/api/chat/settings/lock-pin", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "lock" }),
+    }).catch(() => {});
+  }, []);
+
   const removeChatLockPin = useCallback(async (pin: string) => {
     const res = await fetch("/api/chat/settings/lock-pin", {
       method: "POST",
@@ -2773,6 +2828,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         setChatLockPin,
         verifyChatLockPin,
         removeChatLockPin,
+        lockChatFolder,
         blockUser,
         unblockUser,
         setupE2eePin,

@@ -392,7 +392,10 @@ export async function startCall(
       },
     },
   });
-  await pushIncomingCall(db, row);
+  // Honour the callee's call notification setting for the OS push; SSE signalling is unaffected.
+  if (calleeSettings.callNotifications !== false) {
+    await pushIncomingCall(db, row);
+  }
   emitWalletNotificationEvent(row.calleeId, {
     unreadCount: 1,
     notificationId: row.id,

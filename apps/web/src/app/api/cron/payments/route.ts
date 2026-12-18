@@ -1,7 +1,9 @@
 export const maxDuration = 60;
 
+import { and, isNotNull, lt } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db/client";
+import { chatMessages } from "@/db/schema";
 import { authEnv } from "@/lib/auth";
 import { usdcAddressForMode } from "@/lib/chain";
 import { circlePaymentRail, circleRelayRailForMode } from "@/lib/circle";
@@ -143,6 +145,13 @@ async function handleGet(request: Request) {
   const modePasses = {} as Record<NetworkMode, Awaited<ReturnType<typeof runModePass>>>;
   for (const mode of NETWORK_MODES) modePasses[mode] = await runModePass(mode);
   const pruned = await runPhase(() => pruneExpired(database));
+  // Disappearing chat messages: bounded by the chat_messages_expires_at partial index.
+  const expiredChat = await runPhase(async () => {
+    const deleted = await database
+      .delete(chatMessages)
+      .where(and(isNotNull(chatMessages.expiresAt), lt(chatMessages.expiresAt, new Date())));
+    return { expiredChatMessagesDeleted: deleted.rowCount ?? 0 };
+  });
   const combinedPayments = Object.values(modePasses).flatMap((pass) =>
     pass.payments.ok && "stuck" in pass.payments ? pass.payments.stuck : [],
   );
@@ -184,7 +193,7 @@ async function handleGet(request: Request) {
     sendAlerts(database, alertList, { webhookUrl: process.env.ALERT_WEBHOOK_URL }).then(() => ({})),
   );
 
-  const phases = { modes: modePasses, pruned, alerts };
+  const phases = { modes: modePasses, pruned, expiredChat, alerts };
   const flatPhases = Object.values(modePasses).flatMap((pass) => Object.values(pass));
   for (const result of flatPhases) {
     if (result && typeof result === "object" && "ok" in result && !result.ok) {
@@ -192,7 +201,7 @@ async function handleGet(request: Request) {
     }
   }
   const body = JSON.stringify(
-    { ok: flatPhases.every((phase) => !phase || phase.ok) && pruned.ok && alerts.ok, ...phases },
+    { ok: flatPhases.every((phase) => !phase || phase.ok) && pruned.ok && expiredChat.ok && alerts.ok, ...phases },
     (_key, value) => (typeof value === "bigint" ? value.toString() : value),
   );
   return new Response(body, { headers: { "content-type": "application/json" } });

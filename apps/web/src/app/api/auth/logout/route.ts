@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { headers as requestHeaders } from "next/headers";
 import { clearAppLockCookieHeader, clearAppLockHintCookieHeader } from "@/lib/app-lock";
+import { buildChatLockClearCookieHeader } from "@/lib/chat-lock-cookie";
 import { auth } from "@/lib/auth";
 import { guarded } from "@/lib/http";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
@@ -17,6 +18,7 @@ export async function POST(request: Request) {
     const hdrs = await requestHeaders();
     const res = await auth().api.signOut({ headers: hdrs, asResponse: true });
     res.headers.append("set-cookie", clearAppLockCookieHeader());
+    res.headers.append("set-cookie", buildChatLockClearCookieHeader());
     res.headers.append("set-cookie", clearAppLockHintCookieHeader());
     return res;
   });

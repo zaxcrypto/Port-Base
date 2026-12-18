@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { connection } from "next/server";
 import { db } from "@/db/client";
 import { clearAppLockCookieHeader, clearAppLockHintCookieHeader, recordAppLockLocked } from "@/lib/app-lock";
+import { buildChatLockClearCookieHeader } from "@/lib/chat-lock-cookie";
 import { auth } from "@/lib/auth";
 import { guarded } from "@/lib/http";
 import { log } from "@/lib/log";
@@ -46,6 +47,7 @@ export async function POST(request: Request) {
     const outHeaders = new Headers();
     outHeaders.set("Cache-Control", "private, no-store");
     outHeaders.append("set-cookie", clearAppLockCookieHeader());
+    outHeaders.append("set-cookie", buildChatLockClearCookieHeader());
     outHeaders.append("set-cookie", clearAppLockHintCookieHeader());
     return Response.json({ locked: true }, { headers: outHeaders });
   });
