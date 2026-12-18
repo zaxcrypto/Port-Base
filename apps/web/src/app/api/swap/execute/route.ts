@@ -29,7 +29,7 @@ import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { BASE_USDC_ADDRESS } from "@/lib/swap";
 import { swapAssetMeta } from "@/lib/swap-asset-server";
-import { verifySwapQuoteToken } from "@/lib/swap-quote-token";
+import { claimSwapQuoteJti, isSwapQuoteJtiUsed, pruneExpiredSwapQuoteJtis, verifySwapQuoteToken } from "@/lib/swap-quote-token";
 import { swapErrorCleanup, swapGateDecision } from "@/lib/swap-gate";
 import { mockMode } from "@/lib/api/mocks";
 import {
@@ -411,6 +411,9 @@ const bodySchema = z.object({
   gasRoute: z.enum(["PAYMASTER_TOKEN_DEDUCT", "USER_NATIVE_ETH"]).optional(),
 });
 
+/** Mock mode has no Postgres, so its single-use replay set stays in-process. */
+const mockUsedQuoteJtis = new Set<string>();
+
 export async function POST(request: Request) {
   return guarded("swap/execute", async () => {
     await connection();
@@ -435,6 +438,20 @@ export async function POST(request: Request) {
     }
     if (quote.exp < Date.now()) {
       return apiError(409, "CONFLICT", "This swap quote expired. Refresh and try again.");
+    }
+    // The quote is bound to the account it was minted for: a token lifted from another user's
+    // session (or minted pre-binding) can never move this user's funds.
+    if (quote.userId !== user.id) {
+      return apiError(409, "CONFLICT", "This swap quote is invalid. Refresh and try again.");
+    }
+    // Single-use: a quote that already executed - or is executing right now - is rejected no
+    // matter which idempotency key the replay carries. Mock mode has no Postgres, so it keeps a
+    // tiny in-process Set; live mode goes through `used_swap_quote_jtis`.
+    const jtiAlreadyUsed = mockMode()
+      ? mockUsedQuoteJtis.has(quote.jti)
+      : await isSwapQuoteJtiUsed(db(), quote.jti);
+    if (jtiAlreadyUsed) {
+      return apiError(409, "CONFLICT", "This swap quote was already used. Refresh and try again.");
     }
     const id = `swap_${parsed.data.idempotencyKey ?? randomUUID()}`;
     const mode = networkModeFromRequest(request);
@@ -477,6 +494,7 @@ export async function POST(request: Request) {
         buyAmount: quote.buyAmount,
         txHash,
       });
+      mockUsedQuoteJtis.add(quote.jti);
       return Response.json({
         payment,
         txHash,
@@ -544,6 +562,16 @@ export async function POST(request: Request) {
       rp: stepUpRp(authEnv().BETTER_AUTH_URL),
     });
     if (!spend.ok) return spendFailureResponse(spend);
+
+    // The approval passed: atomically claim the quote's single-use jti before any on-chain
+    // work. A failed claim means a concurrent execution of the same token already owns it.
+    if (!(await claimSwapQuoteJti(db(), quote.jti, new Date(quote.exp)))) {
+      if (spend.reserved) {
+        await releaseReservedSpend(db(), user.id, spendEnvelopeUnits, spend.dayUtc, parseNetworkMode(mode)).catch(() => {});
+      }
+      return apiError(409, "CONFLICT", "This swap quote was already used. Refresh and try again.");
+    }
+    void pruneExpiredSwapQuoteJtis(db()).catch(() => {});
 
     // Execution gate: the first writer of this idempotency key owns the execution. A retried
     // request with the same key (a timed-out confirm the user repeats with a fresh passkey

@@ -1,6 +1,7 @@
-import { formatUnits, isAddress, type Address, type Hex } from "viem";
+import { erc20Abi, formatUnits, isAddress, type Address, type Hex } from "viem";
 import type { BorrowMarket, UserBorrowPosition, Vault, VaultCollateral, VaultHistoricalApyPoint } from "@/features/vaults/types";
 import { getBaseMainnetClient } from "@/lib/cdp";
+import { withTimeoutMs } from "@/lib/base-balances";
 import { coinbaseTokenizedStocks } from "@/lib/tokenized-stock-feed";
 import { mockMode } from "@/lib/api/mocks";
 import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
@@ -804,6 +805,65 @@ export async function readMorphoBlueBorrowPositions(
   }
   return positions;
 }
+
+export interface MorphoDeletionExposure {
+  /** MetaMorpho vaults whose shares the address still holds. */
+  vaultShares: Array<{ address: string; name: string; shares: bigint }>;
+  /** Morpho Blue positions with any supply, borrow or collateral still open. */
+  positions: Array<{ marketId: string; symbol: string; supplyShares: bigint; borrowShares: bigint; collateral: bigint }>;
+}
+
+/**
+ * Account-deletion check (F-02): one fail-closed Multicall3 batch (`allowFailure: false`,
+ * bounded) reading `balanceOf` on every canonical MetaMorpho USDC vault and `position` on
+ * every canonical Morpho Blue market. Any RPC failure throws - deletion must never treat an
+ * unreadable Morpho position as an empty one.
+ */
+export async function readBaseMorphoDeletionExposure(userAddress: Address): Promise<MorphoDeletionExposure> {
+  const client = getBaseMainnetClient();
+  const results = await withTimeoutMs(
+    client.multicall({
+      multicallAddress: MULTICALL3_ADDRESS,
+      allowFailure: false,
+      contracts: [
+        ...CANONICAL_METAMORPHO_USDC_VAULTS.map((vault) => ({
+          address: vault.address as Address,
+          abi: erc20Abi,
+          functionName: "balanceOf" as const,
+          args: [userAddress] as const,
+        })),
+        ...CANONICAL_TOKENIZED_STOCK_MARKETS.map((market) => ({
+          address: MORPHO_BLUE_ADDRESS as Address,
+          abi: morphoBluePositionAbi,
+          functionName: "position" as const,
+          args: [market.marketId as Hex, userAddress] as const,
+        })),
+      ],
+    }),
+    DELETION_CHECK_TIMEOUT_MS,
+    "morpho deletion-exposure multicall",
+  );
+
+  const vaultShares: MorphoDeletionExposure["vaultShares"] = [];
+  for (const [index, vault] of CANONICAL_METAMORPHO_USDC_VAULTS.entries()) {
+    const shares = typeof results[index] === "bigint" ? results[index] : 0n;
+    if (shares > 0n) vaultShares.push({ address: vault.address, name: vault.name, shares });
+  }
+  const positions: MorphoDeletionExposure["positions"] = [];
+  for (const [index, market] of CANONICAL_TOKENIZED_STOCK_MARKETS.entries()) {
+    const result = results[CANONICAL_METAMORPHO_USDC_VAULTS.length + index];
+    if (!Array.isArray(result)) continue;
+    const supplyShares = typeof result[0] === "bigint" ? result[0] : 0n;
+    const borrowShares = typeof result[1] === "bigint" ? result[1] : 0n;
+    const collateral = typeof result[2] === "bigint" ? result[2] : 0n;
+    if (supplyShares > 0n || borrowShares > 0n || collateral > 0n) {
+      positions.push({ marketId: market.marketId, symbol: market.symbol, supplyShares, borrowShares, collateral });
+    }
+  }
+  return { vaultShares, positions };
+}
+
+const DELETION_CHECK_TIMEOUT_MS = 6_000;
 
 export async function fetchMorphoBaseMarkets(): Promise<MorphoBaseMarkets> {
   try {

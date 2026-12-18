@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isProxyableApiPath } from "./extension-proxy-allowlist";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -102,9 +103,9 @@ describe("tokenized-stocks fan-out guards", () => {
   });
 
   it("extension proxying and coalescing cover /api/tokenized-stocks", () => {
-    const source = read(join("lib", "extension-bridge.ts"));
-    expect(source).toContain('pathname === "/api/tokenized-stocks"');
-    expect(source).toContain('"/api/tokenized-stocks"]');
+    const source = read(join("lib", "extension-proxy-allowlist.ts"));
+    expect(source).toContain('"/api/tokenized-stocks",');
+    expect(isProxyableApiPath("/api/tokenized-stocks", "GET")).toBe(true);
   });
 });
 

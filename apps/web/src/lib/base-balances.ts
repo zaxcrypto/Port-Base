@@ -12,7 +12,7 @@ export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" a
 const BASE_MULTICALL_TIMEOUT_MS = 6_000;
 
 /** Bounded race so a hung RPC can never consume the whole serverless invocation budget. */
-function withTimeoutMs<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+export function withTimeoutMs<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);

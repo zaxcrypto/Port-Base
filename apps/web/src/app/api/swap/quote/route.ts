@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { connection } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { formatUnits, type Address } from "viem";
@@ -51,6 +52,8 @@ async function zeroXQuote(params: {
   sellAmount: string;
   slippageBps: number;
   taker?: string;
+  userId: string;
+  jti: string;
 }) {
   const key = process.env.ZEROX_API_KEY;
   if (!key) return null;
@@ -94,6 +97,8 @@ async function zeroXQuote(params: {
   const now = Date.now();
   const payload = {
     v: 1,
+    userId: params.userId,
+    jti: params.jti,
     sellToken: sell.symbol,
     buyToken: buy.symbol,
     sellAmount: params.sellAmount,
@@ -139,6 +144,8 @@ async function lifiQuoteCandidate(params: {
   sellAmount: string;
   slippageBps: number;
   fromAddress: Address;
+  userId: string;
+  jti: string;
 }): Promise<LiveQuoteCandidate> {
   const sell = swapAssetMeta(params.sellToken);
   const buy = swapAssetMeta(params.buyToken);
@@ -170,6 +177,8 @@ async function lifiQuoteCandidate(params: {
   const now = Date.now();
   const payload = {
     v: 1,
+    userId: params.userId,
+    jti: params.jti,
     sellToken: sell.symbol,
     buyToken: buy.symbol,
     sellAmount: params.sellAmount,
@@ -272,13 +281,14 @@ export async function GET(request: Request) {
         .catch(() => [] as Array<{ address: string }>);
       const fromAddress = (walletRows[0]?.address as Address | undefined) ?? INDICATIVE_FROM_ADDRESS;
 
+      const jti = randomBytes(16).toString("base64url");
       const attempts: Array<Promise<LiveQuoteCandidate>> = [
-        lifiQuoteCandidate({ sellToken, buyToken, sellAmount: parsed.data.sellAmount, slippageBps, fromAddress }),
+        lifiQuoteCandidate({ sellToken, buyToken, sellAmount: parsed.data.sellAmount, slippageBps, fromAddress, userId: user.id, jti }),
       ];
       if (process.env.ZEROX_API_KEY) {
         attempts.push(
           (async (): Promise<LiveQuoteCandidate> => {
-            const quote = await zeroXQuote({ sellToken, buyToken, sellAmount: parsed.data.sellAmount, slippageBps });
+            const quote = await zeroXQuote({ sellToken, buyToken, sellAmount: parsed.data.sellAmount, slippageBps, userId: user.id, jti });
             if (!quote || !quote.liquidityAvailable || quote.buyAmountRaw <= 0n) {
               const error = new Error("0x reports no liquidity for this pair") as Error & { status: number };
               error.status = 422;
@@ -341,6 +351,8 @@ export async function GET(request: Request) {
       sellPrice,
       buyPrice,
       slippageBps,
+      userId: user.id,
+      jti: randomBytes(16).toString("base64url"),
     }, signSwapQuotePayload);
     if (!quote) return apiError(400, "BAD_REQUEST", "Enter a valid swap amount");
     return Response.json({ quote });

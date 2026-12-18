@@ -24,6 +24,7 @@ import { GlassTabs } from "@/components/glass-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SafeLogo } from "@/features/vaults/components/safe-logo";
 import { ASSET_ACTIVITY_CHANGED_EVENT } from "@/lib/asset-activity-refresh";
+import { extensionFetch, isExtensionFrameContext } from "@/lib/extension-bridge";
 import type { ScopedActivityFilter, ScopedActivityItem } from "@/lib/asset-activity";
 import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
 import { getActiveUserId } from "@/lib/active-user";
@@ -720,7 +721,7 @@ export function TransactionHistoryDetailView({
     const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch(
+        const res = await extensionFetch(
           `/api/asset-activity?symbol=${encodeURIComponent(symbol)}&page=${page}&pageSize=20&filter=${filter}`,
           { signal: controller.signal, credentials: "same-origin" },
         );
@@ -953,7 +954,7 @@ function AssetDetailSheetFrame({
     const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch(`/api/asset-detail?symbol=${encodeURIComponent(shown.symbol)}`, {
+        const res = await extensionFetch(`/api/asset-detail?symbol=${encodeURIComponent(shown.symbol)}`, {
           signal: controller.signal,
           credentials: "same-origin",
         });
@@ -1046,13 +1047,19 @@ function AssetDetailSheetFrame({
     writeFlowState(key, next);
     onClose();
     if (onSwap) onSwap(shown);
-    else router.push("/swap");
+    else if (isExtensionFrameContext()) {
+      // A router.push inside the extension iframe navigates the frame, not the user's browser:
+      // open the full page in a real tab instead.
+      window.open(`${window.location.origin}/swap`, "_blank", "noopener,noreferrer");
+    } else router.push("/swap");
   };
 
   const openBorrow = () => {
     onClose();
     if (onBorrow) onBorrow(shown);
-    else router.push(`/vaults?tab=borrow&market=${encodeURIComponent(symbol)}`);
+    else if (isExtensionFrameContext()) {
+      window.open(`${window.location.origin}/vaults?tab=borrow&market=${encodeURIComponent(symbol)}`, "_blank", "noopener,noreferrer");
+    } else router.push(`/vaults?tab=borrow&market=${encodeURIComponent(symbol)}`);
   };
 
   const description = detail?.asset.description?.trim() ?? "";

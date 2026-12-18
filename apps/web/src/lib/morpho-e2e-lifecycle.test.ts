@@ -39,6 +39,8 @@ describe("Phase 3 chained lifecycle: Swap -> Morpho borrow -> Portfolio -> Repay
     // ---- Leg 1: USDC -> AAPL through the real swap execute route (mock mode).
     const quoteToken = signSwapQuotePayload({
       v: 1,
+      userId: "user-e2e",
+      jti: "e2e-swap-jti-1",
       sellToken: "USDC",
       buyToken: "AAPL",
       sellAmount: "5",

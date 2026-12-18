@@ -22,6 +22,8 @@ overrides:
   ip-address@<=10.7.3: ^10.7.4
   undici@>=7.0.0 <7.30.1: ^7.30.1
   zod@>=4.0.0 <4.6.6: ^4.6.6
+  vite@>=8.3.0 <8.3.7: ^8.3.7
+  toml@<=5.0.0: ^5.0.1
   # Wave 3 advisory fixes - same-major patches only (cross-major ones left as accepted).
   cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
   follow-redirects@>=1.16.0 <1.16.2: ^1.16.2

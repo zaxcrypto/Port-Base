@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import {
   cryptoTransfers,
+  deletedWalletRecords,
   fazerTransfers,
   identities,
   payments,
@@ -97,6 +98,20 @@ export async function DELETE(request: Request) {
           "Cannot delete account while payments are pending, held, or settling.",
         );
       }
+      if (balanceCheck.hasActiveMorpho) {
+        return apiError(
+          409,
+          "CONFLICT",
+          "Cannot delete account while Morpho vault deposits or borrow positions are open. Withdraw and repay them first.",
+        );
+      }
+      if (balanceCheck.hasUnpricedAssets) {
+        return apiError(
+          409,
+          "CONFLICT",
+          "Cannot delete account while some held assets cannot be priced. Try again later.",
+        );
+      }
       return apiError(
         400,
         "BAD_REQUEST",
@@ -162,6 +177,20 @@ export async function DELETE(request: Request) {
       await tx.delete(cryptoTransfers).where(eq(cryptoTransfers.userId, user.id));
 
       await tx.delete(identities).where(eq(identities.userId, user.id));
+      // F-02: keep an immutable record of every deleted wallet so stranded on-chain funds can
+      // be traced back to the (now removed) account if support ever needs to recover them.
+      const deletedWallets = await tx
+        .select({
+          userId: wallets.userId,
+          networkMode: wallets.networkMode,
+          provider: wallets.blockchain,
+          address: wallets.address,
+        })
+        .from(wallets)
+        .where(eq(wallets.userId, user.id));
+      if (deletedWallets.length > 0) {
+        await tx.insert(deletedWalletRecords).values(deletedWallets);
+      }
       await tx.delete(wallets).where(eq(wallets.userId, user.id));
       await tx.delete(users).where(eq(users.id, user.id));
       return false;

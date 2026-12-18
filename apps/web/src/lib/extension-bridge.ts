@@ -9,6 +9,7 @@ import {
   resetAuthLatch,
   tripAuthLatch,
 } from "./auth-latch";
+import { isProxyableApiPath } from "./extension-proxy-allowlist";
 import { isPinnedExtensionOrigin } from "./fazer-extension-ids";
 import type { NetworkMode } from "./network-mode";
 import {
@@ -248,6 +249,22 @@ export function extensionProxiedRequest(
 
 function toResponse(res: { status: number; data: unknown; etag: string | null }): Response {
   const status = res.status || 503;
+  // A v0.2.7 worker rejects v0.2.8 allowlist entries with this exact message; rewrite it to an
+  // actionable upgrade notice so the frame shows "update the extension" instead of a bare 403.
+  if (
+    status === 403 &&
+    (res.data as { error?: { message?: string } } | null)?.error?.message === "Disallowed proxy route"
+  ) {
+    return new Response(
+      JSON.stringify({
+        error: {
+          code: "FORBIDDEN",
+          message: "Update the Fazer extension to v0.2.8 to use this feature.",
+        },
+      }),
+      { status: 403, headers: { "content-type": "application/json" } },
+    );
+  }
   const headers = new Headers({ "content-type": "application/json" });
   if (res.etag) headers.set("etag", res.etag);
   return new Response(status === 304 || status === 204 ? null : JSON.stringify(res.data ?? null), {
@@ -256,48 +273,7 @@ function toResponse(res: { status: number; data: unknown; etag: string | null })
   });
 }
 
-function isProxyableApiPath(path: string, method = "GET"): boolean {
-  if (!path.startsWith("/api/") || path.startsWith("//") || path.includes("://")) return false;
-  const pathname = path.split("?")[0] ?? "";
-  const upper = method.toUpperCase();
-  if (upper === "GET") {
-    return (
-      pathname === "/api/me" ||
-      pathname === "/api/wallet" ||
-      // Only the wallet hook's unread-count read: a cookie-blocked panel frame has no other way to get it.
-      path === "/api/notifications?limit=1" ||
-      pathname === "/api/security/app-lock/status" ||
-      pathname === "/api/extension/sync" ||
-      pathname === "/api/settings/network-mode" ||
-      pathname === "/api/tokenized-stocks" ||
-      pathname === "/api/send/quote" ||
-      // The call ledger powers the panel's ring/active island; without a proxy entry a cookie-blocked
-      // frame can only 401 it directly forever.
-      pathname === "/api/chat/calls/active" ||
-      pathname.startsWith("/api/resolve/") ||
-      pathname.startsWith("/api/verify/intents") ||
-      pathname.startsWith("/api/payments/")
-    );
-  }
-  if (upper === "PUT") {
-    // The mode toggle must persist from inside the cookie-blocked panel frame; a 401 revert loop
-    // is what fed the mainnet<->testnet oscillation.
-    return pathname === "/api/settings/network-mode";
-  }
-  if (upper === "POST") {
-    return (
-      pathname === "/api/send/quote" ||
-      pathname === "/api/security/app-lock/verify" ||
-      pathname === "/api/security/app-lock/lock" ||
-      pathname === "/api/security/app-lock/extend" ||
-      pathname === "/api/pin/verify" ||
-      pathname === "/api/auth/2fa/verify/passkey/options" ||
-      pathname === "/api/verify/intents" ||
-      /^\/api\/verify\/intents\/[^/]+\/(execute|passkey|cancel)$/.test(pathname)
-    );
-  }
-  return false;
-}
+export { isProxyableApiPath } from "./extension-proxy-allowlist";
 
 function isAppLockAuthPath(path: string): boolean {
   const pathname = path.split("?")[0] ?? "";

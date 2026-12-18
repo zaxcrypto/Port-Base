@@ -140,6 +140,8 @@ export function routeDisplay(sellToken: string, buyToken: string): { display: st
 
 export interface SwapQuoteTokenPayloadInput {
   v: number;
+  userId: string;
+  jti: string;
   sellToken: string;
   buyToken: string;
   sellAmount: string;
@@ -157,6 +159,8 @@ export function buildReferenceSwapQuote(params: {
   buyPrice: number;
   slippageBps?: number;
   now?: Date;
+  userId: string;
+  jti: string;
 }, signPayload: (payload: SwapQuoteTokenPayloadInput) => string): SwapQuote | null {
   const sellAmount = Number(params.sellAmount);
   if (!Number.isFinite(sellAmount) || sellAmount <= 0 || params.sellToken.toUpperCase() === params.buyToken.toUpperCase()) return null;
@@ -170,6 +174,8 @@ export function buildReferenceSwapQuote(params: {
   const now = params.now ?? new Date();
   const payload: SwapQuoteTokenPayloadInput = {
     v: 1,
+    userId: params.userId,
+    jti: params.jti,
     sellToken: params.sellToken.toUpperCase(),
     buyToken: params.buyToken.toUpperCase(),
     sellAmount: decimalAmount(params.sellToken, sellAmount),

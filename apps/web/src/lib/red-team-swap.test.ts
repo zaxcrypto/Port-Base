@@ -19,6 +19,8 @@ const quoteRouteSource = readFileSync(join(process.cwd(), "src/app/api/swap/quot
 
 const basePayload = {
   v: 1,
+  userId: "user-victim",
+  jti: "jti-victim-1",
   sellToken: "USDC",
   buyToken: "NVDA",
   sellAmount: "100",

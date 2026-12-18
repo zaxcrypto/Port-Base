@@ -61,6 +61,8 @@ describe("reference swap quotes", () => {
       sellPrice: 1,
       buyPrice: 180,
       slippageBps: 50,
+      userId: "user-1",
+      jti: "jti-1",
     }, signTestQuote);
     expect(quote).not.toBeNull();
     if (!quote) return;
@@ -79,6 +81,8 @@ describe("reference swap quotes", () => {
       sellPrice: 180,
       buyPrice: 250,
       slippageBps: 50,
+      userId: "user-1",
+      jti: "jti-2",
     }, signTestQuote);
     expect(quote).not.toBeNull();
     if (!quote) return;

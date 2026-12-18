@@ -273,6 +273,39 @@ export const wallets = pgTable(
 );
 
 /**
+ * Immutable audit copy of every wallet row erased by account deletion: if funds are later
+ * discovered on-chain at one of these addresses, support can still attribute them (F-02).
+ * No foreign key - the user row is gone by design.
+ */
+export const deletedWalletRecords = pgTable(
+  "deleted_wallet_records",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    networkMode: networkModeColumn(),
+    provider: text("provider").notNull(),
+    address: text("address").notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("deleted_wallet_records_user_idx").on(t.userId)],
+);
+
+/**
+ * Single-use swap quote IDs (F-06): a row exists iff the quote was claimed by an execution that
+ * passed approval, so Postgres' primary key is the cross-instance atomic claim. `expiresAt`
+ * mirrors the token's own `exp` so the opportunistic pruner can drop dead rows.
+ */
+export const usedSwapQuoteJtis = pgTable(
+  "used_swap_quote_jtis",
+  {
+    jti: text("jti").primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("used_swap_quote_jtis_expires_idx").on(t.expiresAt)],
+);
+
+/**
  * Unique Fazer profile & handle (`@steve`) bound 1-to-1 to a Fazer user (email).
  * Case-insensitive unique index on `username` prevents duplicate or lookalike claims across accounts.
  */
