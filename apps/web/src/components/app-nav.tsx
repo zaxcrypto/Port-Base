@@ -2,19 +2,23 @@
 
 import { ArrowDownToLine, ArrowLeftRight, ChevronDown, ChevronUp, House, Landmark, MessageSquare, Send, Settings, ShieldCheck } from "lucide-react";
 import { motion } from "motion/react";
-import { useReducedMotion } from "@/lib/use-reduced-motion";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useChat } from "@/features/chat/chat-context";
 import { Account } from "@/components/account";
-import { MobileMoreDrawer } from "@/components/mobile-more-drawer";
 import { NavTransitionContext, useNavTransition } from "@/components/nav-transition-context";
 import { NetworkModeBadge } from "@/components/network-mode-badge";
 import { Wordmark } from "@/components/wordmark";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { cn } from "@/lib/utils";
+
+const MobileMoreDrawer = dynamic(
+  () => import("@/components/mobile-more-drawer").then((m) => m.MobileMoreDrawer),
+  { ssr: false },
+);
 
 const MAINNET_ITEMS = [
   { href: "/wallet", label: "Home", icon: House },
@@ -315,6 +319,10 @@ function TabBarView({
   rightMobileItems: readonly { href: string; label: string; icon: typeof House }[];
 }) {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [moreEverOpened, setMoreEverOpened] = useState(false);
+  if (isMoreOpen && !moreEverOpened) {
+    setMoreEverOpened(true);
+  }
   const pathname = usePathname();
   const { activeConversationId } = useChat();
   const { hasMobileBackHeader } = useNavTransition();
@@ -322,16 +330,49 @@ function TabBarView({
   const [navRevealedPath, setNavRevealedPath] = useState<string | null>(null);
   const navRevealed = navRevealedPath === pathname;
 
-  const reducedMotion = useReducedMotion();
-  // Scroll-reactive compact state: shrinks smoothly when scrolling down (content moving up)
-  // and expands smoothly back to normal when scrolling up (or returning near the top).
+  const navRef = useRef<HTMLElement>(null);
+  const isMoreOpenRef = useRef(isMoreOpen);
+  // Scroll-reactive compact state: shrinks smoothly via GPU CSS transform when scrolling down
+  // and expands back when scrolling up or returning near the top.
   // Keyed by pathname so route transitions automatically restore full size without effect resets.
   const [compactState, setCompactState] = useState<{ path: string; value: boolean }>({ path: pathname, value: false });
   const navCompact = !isMoreOpen && compactState.path === pathname && compactState.value;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    isMoreOpenRef.current = isMoreOpen;
+    if (isMoreOpen && navRef.current) {
+      delete navRef.current.dataset.navCompact;
+    }
+  }, [isMoreOpen]);
+
+  useLayoutEffect(() => {
     const lastTops = new WeakMap<EventTarget, number>();
     let accumDelta = 0;
+
+    const applyCompact = (next: boolean) => {
+      const navEl = navRef.current;
+      if (navEl) {
+        if (next && !isMoreOpenRef.current) {
+          navEl.dataset.navCompact = "true";
+        } else {
+          delete navEl.dataset.navCompact;
+        }
+      }
+      setCompactState((cur) => (cur.path === pathname && cur.value === next ? cur : { path: pathname, value: next }));
+    };
+
+    const initialScrollEl =
+      document.querySelector<HTMLElement>('[data-wallet-scroll="true"]') ??
+      Array.from(document.querySelectorAll<HTMLElement>('[data-app-shell="true"] main *')).find(
+        (node) => node.scrollHeight > node.clientHeight + 24 && node.offsetParent !== null,
+      ) ??
+      null;
+    if (initialScrollEl && initialScrollEl.scrollTop > 32) {
+      lastTops.set(initialScrollEl, initialScrollEl.scrollTop);
+      applyCompact(true);
+    } else {
+      applyCompact(false);
+    }
 
     const handleScroll = (event: Event) => {
       const raw = event.target;
@@ -347,15 +388,14 @@ function TabBarView({
       if (el.scrollHeight <= el.clientHeight + 24) return;
 
       const top = Math.max(0, el.scrollTop);
-      const prev = lastTops.get(el);
+      const prev = lastTops.get(el) ?? 0;
       lastTops.set(el, top);
 
       if (top <= 16) {
         accumDelta = 0;
-        setCompactState((cur) => (cur.path === pathname && !cur.value ? cur : { path: pathname, value: false }));
+        applyCompact(false);
         return;
       }
-      if (prev === undefined) return;
 
       const delta = top - prev;
       if (Math.abs(delta) < 1) return;
@@ -367,10 +407,10 @@ function TabBarView({
 
       if (accumDelta >= 14 && top > 32) {
         accumDelta = 0;
-        setCompactState((cur) => (cur.path === pathname && cur.value ? cur : { path: pathname, value: true }));
+        applyCompact(true);
       } else if (accumDelta <= -12) {
         accumDelta = 0;
-        setCompactState((cur) => (cur.path === pathname && !cur.value ? cur : { path: pathname, value: false }));
+        applyCompact(false);
       }
     };
 
@@ -398,6 +438,7 @@ function TabBarView({
         </button>
       ) : null}
       <nav
+        ref={navRef}
         id="mobile-bottom-nav"
         data-nav-hidden={navHidden ? "true" : undefined}
         data-nav-compact={navCompact ? "true" : undefined}
@@ -409,13 +450,8 @@ function TabBarView({
             : "translate-y-0 opacity-100 pointer-events-none"
         )}
       >
-        <motion.div
-          animate={{ scale: navCompact ? 0.84 : 1, y: navCompact ? 6 : 0 }}
-          transition={
-            reducedMotion
-              ? { duration: 0.14, ease: "easeOut" }
-              : { type: "spring", stiffness: 360, damping: 30, mass: 0.8 }
-          }
+        <div
+          data-mobile-nav-pill="true"
           style={{ transformOrigin: "bottom center" }}
           className="pointer-events-auto relative flex items-center py-1.5 rounded-full fazer-android-solid bg-gradient-to-b from-white/55 via-white/35 to-white/25 dark:from-white/[0.12] dark:via-white/[0.06] dark:to-white/[0.03] backdrop-blur-2xl backdrop-saturate-150 border border-white/50 dark:border-white/[0.12] shadow-[0_8px_24px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] transform-gpu will-change-transform"
         >
@@ -522,7 +558,7 @@ function TabBarView({
               </div>
             );
           })}
-        </motion.div>
+        </div>
       </nav>
 
       {/* Down-chevron under the revealed bar: slides it back out of the way. */}
@@ -537,11 +573,13 @@ function TabBarView({
         </button>
       ) : null}
 
-      {/* Mobile More Quick Actions Drawer */}
-      <MobileMoreDrawer
-        isOpen={isMoreOpen}
-        onClose={() => setIsMoreOpen(false)}
-      />
+      {/* Mobile More Quick Actions Drawer (kept mounted after first open so sub-drawers stay alive) */}
+      {moreEverOpened ? (
+        <MobileMoreDrawer
+          isOpen={isMoreOpen}
+          onClose={() => setIsMoreOpen(false)}
+        />
+      ) : null}
     </>
   );
 }

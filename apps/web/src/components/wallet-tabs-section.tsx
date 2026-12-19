@@ -1,16 +1,28 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
-import { ActivityList } from "@/components/activity";
 import { TokenChainList, type TokenRowSwipeHandler } from "@/components/token-chain-list";
 import type { AssetDetailTarget } from "@/components/asset-detail-sheet";
-import { DefiPositionList } from "@/components/defi-position-list";
+import { useLazyMount } from "@/lib/use-lazy-mount";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { resolveChainBalanceDisplay } from "@/lib/wallet-display-state";
 import { GlassTabs } from "@/components/glass-tabs";
-import { ManageAssetsDrawer } from "@/components/manage-assets-drawer";
+
+const ManageAssetsDrawer = dynamic(
+  () => import("@/components/manage-assets-drawer").then((m) => m.ManageAssetsDrawer),
+  { ssr: false },
+);
+const DefiPositionList = dynamic(
+  () => import("@/components/defi-position-list").then((m) => m.DefiPositionList),
+  { ssr: false },
+);
+const ActivityList = dynamic(
+  () => import("@/components/activity").then((m) => m.ActivityList),
+  { ssr: false },
+);
 
 export type WalletTab = "tokens" | "defi" | "activity";
 
@@ -74,13 +86,16 @@ export function WalletTabsSection({
   const liveWallet = remote.status === "ready" ? remote.data.wallet : null;
   const [activeTab, setActiveTab] = useState<WalletTab>("tokens");
   const [manageOpen, setManageOpen] = useState(false);
+  const renderManage = useLazyMount(manageOpen);
 
   return (
     <div className="flex flex-col">
       {/* Top Header: Tokens, DeFi & Activity Tabs */}
       <WalletTabsHeader activeTab={activeTab} onChange={setActiveTab} />
 
-      <ManageAssetsDrawer isOpen={manageOpen} onClose={() => setManageOpen(false)} networkMode={networkMode} />
+      {renderManage ? (
+        <ManageAssetsDrawer isOpen={manageOpen} onClose={() => setManageOpen(false)} networkMode={networkMode} />
+      ) : null}
 
       {/* Tab Content */}
       <div>

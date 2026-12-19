@@ -1464,6 +1464,21 @@ input:-webkit-autofill:active {
   will-change: transform, opacity;
 }
 
+/* Scroll-reactive mobile bottom nav pill: pure GPU transform transition with zero JS animation frames. */
+#mobile-bottom-nav [data-mobile-nav-pill="true"] {
+  transform: translate3d(0, 0, 0) scale(1);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#mobile-bottom-nav[data-nav-compact="true"] [data-mobile-nav-pill="true"] {
+  transform: translate3d(0, 6px, 0) scale(0.84);
+}
+@media (prefers-reduced-motion: reduce) {
+  #mobile-bottom-nav [data-mobile-nav-pill="true"] {
+    transition-duration: 120ms;
+    transition-timing-function: ease-out;
+  }
+}
+
 /* Telegram Mini App boot: a head script marks the document data-tma-boot before first paint when
    Telegram signed init data is present, so the landing page never flashes inside the app - the
    splash shows until React hydrates and TmaGate takes over. */

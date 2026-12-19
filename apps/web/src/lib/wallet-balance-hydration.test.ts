@@ -170,9 +170,13 @@ describe("balance hydration regression pins", () => {
     expect(live).toContain("lastMultiChainSnapshot = seed;");
   });
 
-  it("the empty-wallet notice never renders while the live total is unresolved", () => {
+  it("never renders the empty-wallet or faucet notice above the hero card on mainnet or testnet", () => {
     const overview = readFileSync(join(SRC, "app/(app)/wallet/wallet-overview.tsx"), "utf8");
-    expect(overview).toContain("liveTotal !== null && totalPortfolio === 0");
+    expect(overview).not.toContain("Wallet empty.");
+    expect(overview).not.toContain("Get test USDC");
+    expect(overview).not.toContain("Claim free test USDC.");
+    expect(overview).not.toContain("Deposit USDC on Base to get started.");
+    expect(overview).not.toContain("FAUCET_URL");
   });
 });
 

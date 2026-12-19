@@ -6,7 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode, RefObject } from "react";
 import { NetworkModeBadge } from "@/components/network-mode-badge";
-import { QrScanIcon } from "@/components/qr-scanner-overlay";
+import { QrScanIcon } from "@/components/qr-scan-icon";
 import { cn } from "@/lib/utils";
 
 /** A round action under the balance in uniform iPhone frosted glassmorphism style. */
@@ -126,20 +126,17 @@ export function WalletHeroCard({
       aria-busy={busy}
       className="pointer-events-none xl:pointer-events-auto relative text-white w-full px-5 pb-3 sm:px-8 sm:pb-3.5 pt-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] xl:pt-6 xl:pb-6"
     >
-      {/* GPU-composited sliding card background + mild top fade seam (zero backdrop-blur lag).
-          The teal surface permanently extends up over the faucet-notice zone so the pill reads
-          as part of the hero card (z-20 keeps the pill painted above this bg). */}
+      {/* GPU-composited sliding card background + mild top fade seam (zero backdrop-blur lag). */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-[-40px] xl:inset-0 overflow-hidden xl:overflow-visible z-0"
-        style={{ top: "calc(-1 * var(--notice-space, 0px))" }}
+        className="pointer-events-none absolute top-0 inset-x-0 bottom-[-40px] xl:inset-0 overflow-hidden xl:overflow-visible z-0"
       >
         {/* Mild soft fade mist beneath the rounded card edge (mirrors #mobile-bottom-fade) */}
         <div
           className="wallet-scroll-driven pointer-events-none absolute bottom-[12px] inset-x-0 h-[56px] z-0 bg-gradient-to-b from-background via-background/60 to-transparent xl:hidden"
           style={{
             transform:
-              "translate3d(0, calc(var(--p, 0) * -1 * (var(--card-collapse, 0px) + var(--notice-space, 0px))), 0)",
+              "translate3d(0, calc(var(--p, 0) * -1 * var(--card-collapse, 0px)), 0)",
             opacity: "var(--p, 0)",
           }}
         />
@@ -147,7 +144,7 @@ export function WalletHeroCard({
           className="wallet-scroll-driven pointer-events-none absolute top-0 inset-x-0 bottom-[40px] xl:bottom-0 z-10 bg-theme-hero rounded-b-[28px] xl:rounded-[32px]"
           style={{
             transform:
-              "translate3d(0, calc(var(--p, 0) * -1 * (var(--card-collapse, 0px) + var(--notice-space, 0px))), 0)",
+              "translate3d(0, calc(var(--p, 0) * -1 * var(--card-collapse, 0px)), 0)",
           }}
         >
           {/* Dotted World Map Background */}
@@ -163,13 +160,10 @@ export function WalletHeroCard({
         </div>
       </div>
 
-      {/* Mobile Top-Left Profile Avatar Button (Grok-bot styled PFP); also the collapsed-row anchor.
-          Slides up by --notice-space so it lands at the same collapsed position regardless of
-          the spacing above the card. */}
+      {/* Mobile Top-Left Profile Avatar Button (Grok-bot styled PFP); also the collapsed-row anchor. */}
       <div
         ref={topRef}
         className="wallet-scroll-driven xl:hidden pointer-events-auto absolute top-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] left-4 sm:left-6 z-20"
-        style={{ transform: "translate3d(0, calc(var(--p, 0) * -1 * var(--notice-space, 0px)), 0)" }}
       >
         <button
           type="button"
@@ -194,7 +188,6 @@ export function WalletHeroCard({
       {/* Mobile Top-Right Notifications Button (Equally spaced, glassmorphic UI) */}
       <div
         className="wallet-scroll-driven xl:hidden pointer-events-auto absolute top-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] right-4 sm:right-6 z-20"
-        style={{ transform: "translate3d(0, calc(var(--p, 0) * -1 * var(--notice-space, 0px)), 0)" }}
       >
         <div className="flex items-center gap-2">
           <NetworkModeBadge inverted />

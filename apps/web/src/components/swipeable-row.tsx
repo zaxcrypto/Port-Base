@@ -175,13 +175,13 @@ export function SwipeableRow({
   // native non-passive touchmove listener is what can still preventDefault mid-gesture.
   useEffect(() => {
     const el = rootRef.current;
-    if (!el || !enabled) return;
+    if (!el || !enabled || !dragging) return;
     const preventScroll = (event: TouchEvent) => {
       if (gesture.current.captured) event.preventDefault();
     };
     el.addEventListener("touchmove", preventScroll, { passive: false });
     return () => el.removeEventListener("touchmove", preventScroll);
-  }, [enabled]);
+  }, [enabled, dragging]);
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (!enabled) return;
