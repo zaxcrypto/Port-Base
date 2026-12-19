@@ -6,7 +6,9 @@ import { SETTINGS_SECTION_SLUG, SETTINGS_SLUG_SECTION, settingsSectionPath } fro
 const contentSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/settings/settings-content.tsx"), "utf8");
 const indexSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/settings/page.tsx"), "utf8");
 const sectionSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/settings/[section]/page.tsx"), "utf8");
-const drawerSrc = readFileSync(resolve(process.cwd(), "src/components/quick-settings-drawer.tsx"), "utf8");
+const drawerSrc =
+  readFileSync(resolve(process.cwd(), "src/components/quick-settings-drawer.tsx"), "utf8") +
+  readFileSync(resolve(process.cwd(), "src/components/quick-settings-sheet.tsx"), "utf8");
 
 describe("dedicated /settings/<section> routes", () => {
   it("maps every full-page settings section to a stable slug and back", () => {

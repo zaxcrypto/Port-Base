@@ -1,23 +1,19 @@
 "use client";
 
-import { ArrowUpRight, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { RotateCw } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Amount } from "@/components/amount";
 import { toast } from "@/components/dynamic-island-toast";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ClaimDrawer } from "@/components/claim-drawer";
-import { NotificationsDrawer } from "@/components/notifications-drawer";
-import { QrScannerOverlay } from "@/components/qr-scanner-overlay";
-import { ReceiveDrawer } from "@/components/receive-drawer";
-import { SendDrawer } from "@/components/send-drawer";
 import type { TokenRowSwipe } from "@/components/token-chain-list";
 import type { EvmChainId } from "@/app/(app)/send/send-wizard";
-import { UserProfileDrawer } from "@/components/user-profile-drawer";
 import type { ParsedPaymentQr } from "@/lib/qr-parser";
 import { useSession } from "@/components/session";
 import { meResponse } from "@/lib/api/contract";
 import { useApi } from "@/lib/api/use-api";
 import { useSelfProfileData } from "@/features/profile/use-self-profile";
+import { useLazyMount } from "@/lib/use-lazy-mount";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { useVaults } from "@/features/vaults/vault-context";
 import { assetVisibilityKeyForAsset, assetVisibilityKeyForChain, useAssetVisibility } from "@/lib/asset-visibility";
@@ -28,8 +24,30 @@ import { useNetworkMode } from "@/lib/network-mode-client";
 import { usePullToRefresh, type PullRefreshOutcome } from "@/lib/use-pull-to-refresh";
 import { WalletHeroCard } from "./wallet-hero-card";
 
-
-const FAUCET_URL = "https://faucet.circle.com";
+const SendDrawer = dynamic(
+  () => import("@/components/send-drawer").then((m) => m.SendDrawer),
+  { ssr: false },
+);
+const ClaimDrawer = dynamic(
+  () => import("@/components/claim-drawer").then((m) => m.ClaimDrawer),
+  { ssr: false },
+);
+const ReceiveDrawer = dynamic(
+  () => import("@/components/receive-drawer").then((m) => m.ReceiveDrawer),
+  { ssr: false },
+);
+const QrScannerOverlay = dynamic(
+  () => import("@/components/qr-scanner-overlay").then((m) => m.QrScannerOverlay),
+  { ssr: false },
+);
+const NotificationsDrawer = dynamic(
+  () => import("@/components/notifications-drawer").then((m) => m.NotificationsDrawer),
+  { ssr: false },
+);
+const UserProfileDrawer = dynamic(
+  () => import("@/components/user-profile-drawer").then((m) => m.UserProfileDrawer),
+  { ssr: false },
+);
 
 /**
  * The balance and address, from `GET /api/wallet` + live SSE stream on Arc Testnet.
@@ -98,6 +116,12 @@ export function WalletOverview({
   }
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const renderSend = useLazyMount(isSendOpen);
+  const renderClaim = useLazyMount(isClaimOpen);
+  const renderReceive = useLazyMount(isReceiveOpen);
+  const renderScan = useLazyMount(isScanOpen);
+  const renderProfile = useLazyMount(isProfileOpen);
+  const renderNotifications = useLazyMount(isNotificationsOpen);
   const selfProfile = useSelfProfileData(isProfileOpen);
 
   // Native-feeling pull-to-refresh on the mobile/TMA scroll container (desktop uses the
@@ -222,8 +246,6 @@ export function WalletOverview({
           defiNetWorthUsd,
           mainnet: networkMode === "mainnet",
         });
-  // Total live on-chain USDC across Arc Testnet + all supported CCTP chains
-  const totalPortfolio = liveTotal ?? 0;
   // Google Pay-grade display rule: a transient load or failure never renders $0.00. Zero only
   // appears when the server explicitly verified it. While live data is absent we show the
   // persisted last-known total with a calm syncing pill, or skeletons on first-ever load.
@@ -247,10 +269,6 @@ export function WalletOverview({
   // floating island toast owns the "Syncing balance..." signal so the hero card never
   // grows an inline banner. Only a terminal failure keeps the inline pill + Retry.
   const isSyncingBalanceToast = display.kind === "snapshot" && (!syncBannerFailed || isAutoRetrying);
-  // Empty wallet: testnet points at the free test-USDC faucet, mainnet at the Base deposit QR.
-  // Gated on a RESOLVED total: while live data is still syncing `liveTotal` is null and the
-  // zero-fallback would flash "Wallet empty" over a funded wallet on every remount.
-  const showNotice = wallet !== null && liveTotal !== null && totalPortfolio === 0;
 
   useEffect(() => {
     if (isSyncingBalanceToast) {
@@ -277,16 +295,18 @@ export function WalletOverview({
   const balRef = useRef<HTMLDivElement>(null);
   const balInnerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const wrap = wrapRef.current;
     const card = cardRef.current;
     const top = topRef.current;
     const bal = balRef.current;
     const balInner = balInnerRef.current;
     const nav = navRef.current;
-    const scrollEl = scrollRef?.current ?? null;
-    const root = rootRef?.current ?? null;
-    if (!wrap || !card || !top || !bal || !balInner || !nav || !scrollEl || !root) return;
+    if (!wrap || !card || !top || !bal || !balInner || !nav) return;
+    const root = rootRef?.current ?? wrap.closest<HTMLDivElement>('[data-wallet-root="true"]');
+    const scrollEl =
+      scrollRef?.current ?? root?.querySelector<HTMLDivElement>('[data-wallet-scroll="true"]') ?? null;
+    if (!scrollEl || !root) return;
 
     const mobileMq = window.matchMedia("(max-width: 1279.5px)");
     const COLLAPSE_DISTANCE = 200;
@@ -299,18 +319,11 @@ export function WalletOverview({
     let pendingHeroHeightMeasure = false;
 
     const measure = () => {
-      // Whatever space sits above the card. Everything inside the card is measured in
-      // section coordinates, so collapsed targets add it back: the collapsed bar bottom stays
-      // at collapsedCardH from the wrap top and every row lands inside it exactly (without
-      // this, the quick-action row overflows onto the promo card).
-      const noticeSpace = mobileMq.matches ? card.offsetTop : 0;
-      wrap.style.setProperty("--notice-space", `${noticeSpace}px`);
-
       // offsetTop/offsetHeight are pure layout: transforms never skew them, so this stays exact
       // at any --p value.
       const topMid = top.offsetTop + top.offsetHeight / 2;
       const balMid = bal.offsetTop + balInner.offsetTop + balInner.offsetHeight / 2;
-      wrap.style.setProperty("--bal-dy", `${Math.max(0, balMid - topMid + noticeSpace).toFixed(2)}px`);
+      wrap.style.setProperty("--bal-dy", `${Math.max(0, balMid - topMid).toFixed(2)}px`);
 
       const balH = balInner.offsetHeight || 54;
       const balW = balInner.offsetWidth || 220;
@@ -322,7 +335,7 @@ export function WalletOverview({
       const navCollapsedTop = top.offsetTop + top.offsetHeight + ROW_GAP;
       wrap.style.setProperty(
         "--nav-dy",
-        `${Math.max(0, nav.offsetTop + noticeSpace - navCollapsedTop).toFixed(2)}px`,
+        `${Math.max(0, nav.offsetTop - navCollapsedTop).toFixed(2)}px`,
       );
 
       const circleEl = nav.querySelector<HTMLElement>("[data-action-circle]");
@@ -388,43 +401,7 @@ export function WalletOverview({
   }, [scrollRef, rootRef]);
 
   return (
-    <div ref={wrapRef} className="pointer-events-none xl:pointer-events-auto">
-      {showNotice ? (
-        <div
-          className="wallet-scroll-driven relative z-20 px-4 sm:px-6 xl:px-0 pt-[max(env(safe-area-inset-top,0px),12px)] xl:pt-0 mb-2.5 xl:mb-3 pointer-events-auto"
-          style={{
-            opacity: "calc(1 - min(1, var(--p, 0) * 1.6))",
-            transform:
-              "translate3d(0, calc(var(--p, 0) * -1 * var(--notice-space, 0px)), 0)",
-          }}
-        >
-          <div className="flex items-center justify-between gap-3 rounded-full fazer-android-solid bg-white/75 dark:bg-white/[0.05] backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-xs px-4 py-2 text-[12.5px]">
-            <p className="min-w-0 truncate text-muted-foreground">
-              <span className="font-semibold text-foreground">Wallet empty.</span>{" "}
-              <span>{networkMode === "mainnet" ? "Deposit USDC on Base to get started." : "Claim free test USDC."}</span>
-            </p>
-            {networkMode === "mainnet" ? (
-              <button
-                type="button"
-                onClick={() => setIsReceiveOpen(true)}
-                className="shrink-0 inline-flex items-center gap-1 rounded-full fazer-android-solid bg-white/85 hover:bg-white text-foreground border border-black/[0.08] shadow-2xs dark:bg-white/[0.08] dark:hover:bg-white/[0.14] dark:text-white dark:border-white/[0.12] backdrop-blur-md px-3.5 py-1 text-[12px] font-semibold transition-all active:scale-95 cursor-pointer"
-              >
-                Deposit
-              </button>
-            ) : (
-            <a
-              href={FAUCET_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="shrink-0 inline-flex items-center gap-1 rounded-full fazer-android-solid bg-white/85 hover:bg-white text-foreground border border-black/[0.08] shadow-2xs dark:bg-white/[0.08] dark:hover:bg-white/[0.14] dark:text-white dark:border-white/[0.12] backdrop-blur-md px-3.5 py-1 text-[12px] font-semibold transition-all active:scale-95"
-            >
-              Get test USDC
-              <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            </a>
-            )}
-          </div>
-        </div>
-      ) : null}
+    <div ref={wrapRef} data-wallet-hero-wrap="true" className="pointer-events-none xl:pointer-events-auto">
       <WalletHeroCard
         cardRef={cardRef}
         topRef={topRef}
@@ -445,7 +422,7 @@ export function WalletOverview({
           <div
             ref={pullIndicatorRef}
             aria-hidden="true"
-            className="xl:hidden pointer-events-none absolute left-1/2 top-0 z-20 size-10 rounded-full bg-background/95 dark:bg-card/95 backdrop-blur-xl border fazer-hairline text-foreground shadow-lg flex items-center justify-center will-change-transform"
+            className="xl:hidden pointer-events-none absolute left-1/2 top-0 z-20 size-10 rounded-full fazer-android-solid bg-background/95 dark:bg-card/95 backdrop-blur-xl border fazer-hairline text-foreground shadow-lg flex items-center justify-center will-change-transform"
             style={{ transform: "translate3d(-50%, -64px, 0) scale(0.92)", opacity: 0 }}
           >
             <span ref={pullIconRef} className="inline-flex items-center justify-center">
@@ -533,58 +510,70 @@ export function WalletOverview({
         onScan={() => setIsScanOpen(true)}
       />
 
-      <SendDrawer
-        isOpen={isSendOpen}
-        initialQrScan={scannedQr}
-        initialAsset={sendPreset?.asset ?? null}
-        initialChain={sendPreset?.chain ?? null}
-        onClose={() => {
-          setIsSendOpen(false);
-          setScannedQr(null);
-          setSendPreset(null);
-          reload();
-        }}
-      />
+      {renderSend ? (
+        <SendDrawer
+          isOpen={isSendOpen}
+          initialQrScan={scannedQr}
+          initialAsset={sendPreset?.asset ?? null}
+          initialChain={sendPreset?.chain ?? null}
+          onClose={() => {
+            setIsSendOpen(false);
+            setScannedQr(null);
+            setSendPreset(null);
+            reload();
+          }}
+        />
+      ) : null}
 
-      <QrScannerOverlay
-        isOpen={isScanOpen}
-        onClose={() => setIsScanOpen(false)}
-        onScan={(parsed) => {
-          setScannedQr(parsed);
-          setIsSendOpen(true);
-        }}
-        onOpenMyQr={() => setIsReceiveOpen(true)}
-      />
+      {renderScan ? (
+        <QrScannerOverlay
+          isOpen={isScanOpen}
+          onClose={() => setIsScanOpen(false)}
+          onScan={(parsed) => {
+            setScannedQr(parsed);
+            setIsSendOpen(true);
+          }}
+          onOpenMyQr={() => setIsReceiveOpen(true)}
+        />
+      ) : null}
 
-      <ClaimDrawer
-        isOpen={isClaimOpen}
-        onClose={() => {
-          setIsClaimOpen(false);
-          reload();
-        }}
-      />
+      {renderClaim ? (
+        <ClaimDrawer
+          isOpen={isClaimOpen}
+          onClose={() => {
+            setIsClaimOpen(false);
+            reload();
+          }}
+        />
+      ) : null}
 
-      <ReceiveDrawer
-        isOpen={isReceiveOpen}
-        onClose={() => {
-          setIsReceiveOpen(false);
-          setReceiveEmblem(null);
-        }}
-        address={wallet?.address}
-        emblemIcon={receiveEmblem?.icon ?? null}
-        emblemAlt={receiveEmblem?.alt}
-      />
+      {renderReceive ? (
+        <ReceiveDrawer
+          isOpen={isReceiveOpen}
+          onClose={() => {
+            setIsReceiveOpen(false);
+            setReceiveEmblem(null);
+          }}
+          address={wallet?.address}
+          emblemIcon={receiveEmblem?.icon ?? null}
+          emblemAlt={receiveEmblem?.alt}
+        />
+      ) : null}
 
-      <NotificationsDrawer
-        isOpen={isNotificationsOpen}
-        onClose={() => setIsNotificationsOpen(false)}
-      />
+      {renderNotifications ? (
+        <NotificationsDrawer
+          isOpen={isNotificationsOpen}
+          onClose={() => setIsNotificationsOpen(false)}
+        />
+      ) : null}
 
-      <UserProfileDrawer
-        isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
-        user={selfProfile}
-      />
+      {renderProfile ? (
+        <UserProfileDrawer
+          isOpen={isProfileOpen}
+          onClose={() => setIsProfileOpen(false)}
+          user={selfProfile}
+        />
+      ) : null}
     </div>
   );
 }

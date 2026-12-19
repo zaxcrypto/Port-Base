@@ -20,6 +20,7 @@ export function WalletShellLayout({
   return (
     <div
       ref={rootRef}
+      data-wallet-root="true"
       className="relative flex-1 min-h-0 flex flex-col h-full xl:h-auto overflow-hidden xl:overflow-visible w-full xl:max-w-lg mx-auto"
     >
       <div className="absolute top-0 inset-x-0 z-30 w-full pointer-events-none xl:pointer-events-auto xl:static xl:z-auto xl:px-0">
@@ -28,6 +29,7 @@ export function WalletShellLayout({
 
       <div
         ref={scrollRef}
+        data-wallet-scroll="true"
         className="flex-1 min-h-0 overflow-y-auto xl:overflow-visible overscroll-contain xl:overscroll-auto [overflow-anchor:none] touch-pan-y pb-0 xl:pb-6 thin-scrollbar xl:min-h-min xl:flex-initial"
       >
         {/* Constant spacer matching the expanded hero height (set as --hero-h by the hero itself). */}

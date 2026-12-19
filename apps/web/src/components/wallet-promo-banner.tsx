@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
@@ -46,12 +46,14 @@ export function WalletPromoBanner({
   const [slide, setSlide] = useState<0 | 1>(0);
   const [chainIndex, setChainIndex] = useState(0);
   const [logoIndex, setLogoIndex] = useState(0);
+  const bannerRef = useRef<HTMLDivElement>(null);
 
-  // Live 1-second asset/chain rotation (paused while tab is hidden). Assets always rotate
+  // Live 1-second asset/chain rotation (paused while tab or banner is hidden). Assets always rotate
   // since the Morpho vault slide shows them on every network; chains only feed the testnet slide.
   useEffect(() => {
     const chainTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
+      if (bannerRef.current && bannerRef.current.offsetParent === null) return;
       setLogoIndex((prev) => (prev + 1) % SWAP_LOGOS.length);
       if (!isMainnet) {
         setChainIndex((prev) => (prev + 1) % BRIDGE_CHAINS.length);
@@ -64,6 +66,7 @@ export function WalletPromoBanner({
   useEffect(() => {
     const slideTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
+      if (bannerRef.current && bannerRef.current.offsetParent === null) return;
       setSlide((prev) => (prev === 0 ? 1 : 0));
     }, 6000);
     return () => clearInterval(slideTimer);
@@ -74,7 +77,7 @@ export function WalletPromoBanner({
   const currentVaultAsset = VAULT_LOGOS[logoIndex % VAULT_LOGOS.length];
 
   return (
-    <div className={cn("w-full", flush ? "px-0 py-0" : "px-4 sm:px-6 md:px-8 pt-2 pb-1", className)}>
+    <div ref={bannerRef} className={cn("w-full", flush ? "px-0 py-0" : "px-4 sm:px-6 md:px-8 pt-2 pb-1", className)}>
       <div className="relative w-full">
         {/* Fixed height container to guarantee ZERO layout shift across slides */}
         <div className="relative h-[88px] sm:h-[112px] w-full">

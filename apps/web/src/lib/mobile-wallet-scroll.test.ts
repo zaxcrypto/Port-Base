@@ -42,4 +42,48 @@ describe("mobile wallet first-scroll stability invariants", () => {
   it("locks AppShell to Telegram stable viewport height when inside TMA with 100dvh fallback", () => {
     expect(appShell).toContain("h-[var(--tg-viewport-stable-height,100dvh)]");
   });
+
+  it("binds hero scroll handling in useLayoutEffect and stamps scroll/hero hooks", () => {
+    expect(walletOverview).toContain("useLayoutEffect(() => {");
+    expect(walletOverview).toContain('data-wallet-hero-wrap="true"');
+    expect(walletOverview).toContain("wrap.closest<HTMLDivElement>('[data-wallet-root=\"true\"]')");
+    expect(walletOverview).toContain("root?.querySelector<HTMLDivElement>('[data-wallet-scroll=\"true\"]')");
+    expect(walletShell).toContain('data-wallet-root="true"');
+    expect(walletShell).toContain('data-wallet-scroll="true"');
+    expect(walletOverview).not.toContain("--notice-space");
+  });
+
+  it("triggers bottom nav compact mode on the very first scroll via GPU CSS transform", () => {
+    const appNav = readFileSync(join(__dirname, "..", "components", "app-nav.tsx"), "utf8");
+    const globalsCss = readFileSync(join(__dirname, "..", "app", "globals.css"), "utf8");
+    expect(appNav).toContain("useLayoutEffect(() => {");
+    expect(appNav).not.toContain("if (prev === undefined) return;");
+    expect(appNav).toContain("lastTops.get(el) ?? 0");
+    expect(appNav).toContain('document.querySelector<HTMLElement>(\'[data-wallet-scroll="true"]\')');
+    expect(appNav).toContain('data-mobile-nav-pill="true"');
+    expect(appNav).toContain("moreEverOpened");
+    expect(globalsCss).toContain('#mobile-bottom-nav[data-nav-compact="true"] [data-mobile-nav-pill="true"]');
+  });
+
+  it("gates SwipeableRow non-passive touchmove listener on active drag", () => {
+    const swipeRow = readFileSync(join(__dirname, "..", "components", "swipeable-row.tsx"), "utf8");
+    expect(swipeRow).toContain("if (!el || !enabled || !dragging) return;");
+    expect(swipeRow).toContain("}, [enabled, dragging]);");
+  });
+
+  it("code-splits heavy off-screen drawers on /wallet with next/dynamic", () => {
+    const files = [
+      "app/(app)/wallet/wallet-overview.tsx",
+      "app/(app)/wallet/wallet-shell.tsx",
+      "components/wallet-tabs-section.tsx",
+      "components/mobile-more-drawer.tsx",
+      "components/aside-quick-start.tsx",
+      "components/quick-settings-drawer.tsx",
+      "components/app-nav.tsx",
+    ];
+    for (const rel of files) {
+      const content = readFileSync(join(__dirname, "..", rel), "utf8");
+      expect(content, rel).toContain('import dynamic from "next/dynamic";');
+    }
+  });
 });

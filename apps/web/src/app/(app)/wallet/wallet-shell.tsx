@@ -1,14 +1,27 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import { WalletTabsSection } from "@/components/wallet-tabs-section";
-import { AssetDetailSheet, type AssetDetailTarget } from "@/components/asset-detail-sheet";
-import { SwapDrawer } from "@/components/swap-drawer";
-import { VaultBorrowDrawer } from "@/features/vaults/components/vault-borrow-drawer";
+import type { AssetDetailTarget } from "@/components/asset-detail-sheet";
 import { useVaults } from "@/features/vaults/vault-context";
 import type { TokenRowSwipe } from "@/components/token-chain-list";
+import { useLazyMount } from "@/lib/use-lazy-mount";
 import { WalletOverview } from "./wallet-overview";
 import { WalletShellLayout } from "./wallet-shell-layout";
+
+const AssetDetailSheet = dynamic(
+  () => import("@/components/asset-detail-sheet").then((m) => m.AssetDetailSheet),
+  { ssr: false },
+);
+const SwapDrawer = dynamic(
+  () => import("@/components/swap-drawer").then((m) => m.SwapDrawer),
+  { ssr: false },
+);
+const VaultBorrowDrawer = dynamic(
+  () => import("@/features/vaults/components/vault-borrow-drawer").then((m) => m.VaultBorrowDrawer),
+  { ssr: false },
+);
 
 /**
  * Mobile: the balance hero floats over the scroll area (absolute, pointer-events only on its own
@@ -38,6 +51,9 @@ export function WalletShell() {
         return sym === target || `${sym}C` === target || target.replace(/C$/, "") === sym;
       }) ?? null
     : null;
+  const renderAssetDetail = useLazyMount(assetDetail !== null);
+  const renderSwap = useLazyMount(swapOpen);
+  const renderBorrow = useLazyMount(borrowMarket !== null);
 
   return (
     <WalletShellLayout
@@ -55,16 +71,20 @@ export function WalletShell() {
       tabs={<WalletTabsSection onSwipeSend={setSwipeSend} onSwipeReceive={setSwipeReceive} onRowTap={setAssetDetail} />}
       sheet={
         <>
-          <AssetDetailSheet
-            target={assetDetail}
-            onClose={() => setAssetDetail(null)}
-            onSend={(t) => setSwipeSend({ symbol: t.symbol, chain: null, icon: t.icon, name: t.name })}
-            onReceive={(t) => setSwipeReceive({ symbol: t.symbol, chain: null, icon: t.icon, name: t.name })}
-            onSwap={() => setSwapOpen(true)}
-            onBorrow={(t) => setBorrowSymbol(t.symbol)}
-          />
-          <SwapDrawer isOpen={swapOpen} onClose={() => setSwapOpen(false)} />
-          <VaultBorrowDrawer market={borrowMarket} isOpen={borrowMarket !== null} onClose={() => setBorrowSymbol(null)} />
+          {renderAssetDetail ? (
+            <AssetDetailSheet
+              target={assetDetail}
+              onClose={() => setAssetDetail(null)}
+              onSend={(t) => setSwipeSend({ symbol: t.symbol, chain: null, icon: t.icon, name: t.name })}
+              onReceive={(t) => setSwipeReceive({ symbol: t.symbol, chain: null, icon: t.icon, name: t.name })}
+              onSwap={() => setSwapOpen(true)}
+              onBorrow={(t) => setBorrowSymbol(t.symbol)}
+            />
+          ) : null}
+          {renderSwap ? <SwapDrawer isOpen={swapOpen} onClose={() => setSwapOpen(false)} /> : null}
+          {renderBorrow ? (
+            <VaultBorrowDrawer market={borrowMarket} isOpen={borrowMarket !== null} onClose={() => setBorrowSymbol(null)} />
+          ) : null}
         </>
       }
     />

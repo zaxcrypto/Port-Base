@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState, useMemo, useEffect, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
@@ -11,19 +12,20 @@ import {
   QuickActionButton,
   type QuickDrawerKey,
 } from "@/components/aside-quick-start";
-import { SendDrawer } from "@/components/send-drawer";
-import { ClaimDrawer } from "@/components/claim-drawer";
-import { ReceiveDrawer } from "@/components/receive-drawer";
-import { CctpBridgeDrawer } from "@/components/cctp-bridge-drawer";
-import { VaultsDrawer } from "@/components/vaults-drawer";
-import { GatewayDrawer } from "@/components/gateway-drawer";
-import { ChatDrawer } from "@/components/chat-drawer";
-import { PortfolioDrawer } from "@/components/portfolio-drawer";
-import { QuickSettingsDrawer } from "@/components/quick-settings-drawer";
-import { RefundsDrawer } from "@/components/refunds-drawer";
-import { SwapDrawer } from "@/components/swap-drawer";
-import { QrScanDrawer } from "@/components/qr-scan-drawer";
 import type { ParsedPaymentQr } from "@/lib/qr-parser";
+
+const SendDrawer = dynamic(() => import("@/components/send-drawer").then((m) => m.SendDrawer), { ssr: false });
+const ClaimDrawer = dynamic(() => import("@/components/claim-drawer").then((m) => m.ClaimDrawer), { ssr: false });
+const ReceiveDrawer = dynamic(() => import("@/components/receive-drawer").then((m) => m.ReceiveDrawer), { ssr: false });
+const CctpBridgeDrawer = dynamic(() => import("@/components/cctp-bridge-drawer").then((m) => m.CctpBridgeDrawer), { ssr: false });
+const VaultsDrawer = dynamic(() => import("@/components/vaults-drawer").then((m) => m.VaultsDrawer), { ssr: false });
+const GatewayDrawer = dynamic(() => import("@/components/gateway-drawer").then((m) => m.GatewayDrawer), { ssr: false });
+const ChatDrawer = dynamic(() => import("@/components/chat-drawer").then((m) => m.ChatDrawer), { ssr: false });
+const PortfolioDrawer = dynamic(() => import("@/components/portfolio-drawer").then((m) => m.PortfolioDrawer), { ssr: false });
+const QuickSettingsDrawer = dynamic(() => import("@/components/quick-settings-drawer").then((m) => m.QuickSettingsDrawer), { ssr: false });
+const RefundsDrawer = dynamic(() => import("@/components/refunds-drawer").then((m) => m.RefundsDrawer), { ssr: false });
+const SwapDrawer = dynamic(() => import("@/components/swap-drawer").then((m) => m.SwapDrawer), { ssr: false });
+const QrScanDrawer = dynamic(() => import("@/components/qr-scan-drawer").then((m) => m.QrScanDrawer), { ssr: false });
 import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
 import {
   getPersistedWalletSnapshot,

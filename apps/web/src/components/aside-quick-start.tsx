@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo, useSyncExternalStore, type ComponentType } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useState, useMemo, useSyncExternalStore, type ComponentType } from "react";
 import { usePathname } from "next/navigation";
 import {
   Send,
@@ -20,19 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { SendDrawer } from "@/components/send-drawer";
-import { ClaimDrawer } from "@/components/claim-drawer";
-import { ReceiveDrawer } from "@/components/receive-drawer";
-import { CctpBridgeDrawer } from "@/components/cctp-bridge-drawer";
-import { VaultsDrawer } from "@/components/vaults-drawer";
-import { GatewayDrawer } from "@/components/gateway-drawer";
-import { ChatDrawer } from "@/components/chat-drawer";
-import { PortfolioDrawer } from "@/components/portfolio-drawer";
-import { QuickSettingsDrawer } from "@/components/quick-settings-drawer";
-import { RefundsDrawer } from "@/components/refunds-drawer";
-import { SwapDrawer } from "@/components/swap-drawer";
-import { QrScanIcon } from "@/components/qr-scanner-overlay";
-import { QrScanDrawer } from "@/components/qr-scan-drawer";
+import { QrScanIcon } from "@/components/qr-scan-icon";
 import type { ParsedPaymentQr } from "@/lib/qr-parser";
 import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
 import {
@@ -42,6 +31,19 @@ import {
 import { useAuthGate } from "@/lib/use-auth-gate";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { cn } from "@/lib/utils";
+
+const SendDrawer = dynamic(() => import("@/components/send-drawer").then((m) => m.SendDrawer), { ssr: false });
+const ClaimDrawer = dynamic(() => import("@/components/claim-drawer").then((m) => m.ClaimDrawer), { ssr: false });
+const ReceiveDrawer = dynamic(() => import("@/components/receive-drawer").then((m) => m.ReceiveDrawer), { ssr: false });
+const CctpBridgeDrawer = dynamic(() => import("@/components/cctp-bridge-drawer").then((m) => m.CctpBridgeDrawer), { ssr: false });
+const VaultsDrawer = dynamic(() => import("@/components/vaults-drawer").then((m) => m.VaultsDrawer), { ssr: false });
+const GatewayDrawer = dynamic(() => import("@/components/gateway-drawer").then((m) => m.GatewayDrawer), { ssr: false });
+const ChatDrawer = dynamic(() => import("@/components/chat-drawer").then((m) => m.ChatDrawer), { ssr: false });
+const PortfolioDrawer = dynamic(() => import("@/components/portfolio-drawer").then((m) => m.PortfolioDrawer), { ssr: false });
+const QuickSettingsDrawer = dynamic(() => import("@/components/quick-settings-drawer").then((m) => m.QuickSettingsDrawer), { ssr: false });
+const RefundsDrawer = dynamic(() => import("@/components/refunds-drawer").then((m) => m.RefundsDrawer), { ssr: false });
+const SwapDrawer = dynamic(() => import("@/components/swap-drawer").then((m) => m.SwapDrawer), { ssr: false });
+const QrScanDrawer = dynamic(() => import("@/components/qr-scan-drawer").then((m) => m.QrScanDrawer), { ssr: false });
 
 export type QuickDrawerKey =
   | "settings"
@@ -230,8 +232,29 @@ function AsideQuickStartPanel({
   const [isEditing, setIsEditing] = useState(false);
   const [selectedSwapIndex, setSelectedSwapIndex] = useState<number | null>(null);
   const [activeDrawer, setActiveDrawer] = useState<QuickDrawerKey | null>(null);
+  const [renderedDrawer, setRenderedDrawer] = useState<QuickDrawerKey | null>(null);
   const [isScanOpen, setIsScanOpen] = useState(false);
+  const [renderedScan, setRenderedScan] = useState(false);
   const [scannedQr, setScannedQr] = useState<ParsedPaymentQr | null>(null);
+
+  if (activeDrawer !== null && activeDrawer !== renderedDrawer) {
+    setRenderedDrawer(activeDrawer);
+  }
+  if (isScanOpen && !renderedScan) {
+    setRenderedScan(true);
+  }
+
+  useEffect(() => {
+    if (activeDrawer !== null || renderedDrawer === null) return;
+    const timer = setTimeout(() => setRenderedDrawer(null), 260);
+    return () => clearTimeout(timer);
+  }, [activeDrawer, renderedDrawer]);
+
+  useEffect(() => {
+    if (isScanOpen || !renderedScan) return;
+    const timer = setTimeout(() => setRenderedScan(false), 260);
+    return () => clearTimeout(timer);
+  }, [isScanOpen, renderedScan]);
 
   // Lazy initialize state from localStorage
   const [order, setOrder] = useState<QuickDrawerKey[]>(() => getSavedOrder(storageKey, networkMode));
@@ -456,76 +479,100 @@ function AsideQuickStartPanel({
         </AnimatePresence>
       </section>
 
-      {/* Connected Drawers and Modals (Open as instant bottom sheets / centered modals) */}
-      <SendDrawer
-        isOpen={activeDrawer === "send"}
-        initialQrScan={scannedQr}
-        onClose={() => {
-          setActiveDrawer(null);
-          setScannedQr(null);
-        }}
-      />
+      {/* Connected Drawers (lazy-mounted only when opened) */}
+      {renderedDrawer === "send" ? (
+        <SendDrawer
+          isOpen={activeDrawer === "send"}
+          initialQrScan={scannedQr}
+          onClose={() => {
+            setActiveDrawer(null);
+            setScannedQr(null);
+          }}
+        />
+      ) : null}
 
-      <QrScanDrawer
-        isOpen={isScanOpen}
-        onClose={() => setIsScanOpen(false)}
-        onScan={(parsed) => {
-          setScannedQr(parsed);
-          setActiveDrawer("send");
-        }}
-        onOpenMyQr={() => setActiveDrawer("receive")}
-      />
+      {renderedScan ? (
+        <QrScanDrawer
+          isOpen={isScanOpen}
+          onClose={() => setIsScanOpen(false)}
+          onScan={(parsed) => {
+            setScannedQr(parsed);
+            setActiveDrawer("send");
+          }}
+          onOpenMyQr={() => setActiveDrawer("receive")}
+        />
+      ) : null}
 
-      <ClaimDrawer
-        isOpen={activeDrawer === "claim"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "claim" ? (
+        <ClaimDrawer
+          isOpen={activeDrawer === "claim"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <RefundsDrawer
-        isOpen={activeDrawer === "refunds"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "refunds" ? (
+        <RefundsDrawer
+          isOpen={activeDrawer === "refunds"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <ReceiveDrawer
-        isOpen={activeDrawer === "receive"}
-        onClose={() => setActiveDrawer(null)}
-        address={address}
-      />
+      {renderedDrawer === "receive" ? (
+        <ReceiveDrawer
+          isOpen={activeDrawer === "receive"}
+          onClose={() => setActiveDrawer(null)}
+          address={address}
+        />
+      ) : null}
 
-      <CctpBridgeDrawer
-        isOpen={activeDrawer === "bridge"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "bridge" ? (
+        <CctpBridgeDrawer
+          isOpen={activeDrawer === "bridge"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <VaultsDrawer
-        isOpen={activeDrawer === "vault"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "vault" ? (
+        <VaultsDrawer
+          isOpen={activeDrawer === "vault"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <ChatDrawer
-        isOpen={activeDrawer === "chat"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "chat" ? (
+        <ChatDrawer
+          isOpen={activeDrawer === "chat"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <SwapDrawer
-        isOpen={activeDrawer === "swap"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "swap" ? (
+        <SwapDrawer
+          isOpen={activeDrawer === "swap"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <GatewayDrawer
-        isOpen={activeDrawer === "gateway"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "gateway" ? (
+        <GatewayDrawer
+          isOpen={activeDrawer === "gateway"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <PortfolioDrawer
-        isOpen={activeDrawer === "portfolio"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "portfolio" ? (
+        <PortfolioDrawer
+          isOpen={activeDrawer === "portfolio"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <QuickSettingsDrawer
-        isOpen={activeDrawer === "settings"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "settings" ? (
+        <QuickSettingsDrawer
+          isOpen={activeDrawer === "settings"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
     </>
   );
 }
