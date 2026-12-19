@@ -13,7 +13,6 @@ import { parseNetworkMode } from "@/lib/network-mode";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { findDotsRecipient } from "@/lib/recipients";
-import { currentUser } from "@/lib/session";
 import { resolveTelegramClaimRequest } from "@/lib/telegram-claim";
 import { telegramBotToken } from "@/lib/telegram";
 import { ensureWallet } from "@/lib/wallets";
@@ -31,7 +30,7 @@ const bodySchema = z.object({
  * the Mini App. The recipient lock (telegram-claim.ts) already ran; `requestClaim` then signs under the
  * payment's row lock, so a double tap or a racing refund can never sign or settle twice. `to` is either
  * a strict EVM address on Arc or, with no destination, the Fazer wallet the Telegram account is linked
- * to (or the signed-in session's). A claim password is verified the same way, never via chat messages.
+ * to (linked to in identities). A claim password is verified the same way, never via chat messages.
  */
 async function handlePost(request: NextRequest) {
   const byIp = await limitRequest(`tg-claim:${clientIp(request.headers)}`, 20);
@@ -80,11 +79,14 @@ async function handlePost(request: NextRequest) {
     to = candidate.toLowerCase() as Address;
   } else {
     const linked = await findDotsRecipient(db(), "telegram", resolved.telegramUserId);
-    const user = linked ? null : await currentUser();
-    if (!linked && !user) {
-      return apiError(403, "FAZER_ACCOUNT_REQUIRED", "Sign in to Fazer to claim to your wallet, or claim to an external address instead.");
+    if (!linked) {
+      return apiError(
+        403,
+        "FAZER_ACCOUNT_REQUIRED",
+        "This Telegram account isn't linked to a Fazer wallet yet. Link it in Fazer Settings, or claim to an external address instead.",
+      );
     }
-    const arcWallet = await ensureWallet(db(), linked?.userId ?? user!.id, circleWalletProvider, { networkMode: mode });
+    const arcWallet = await ensureWallet(db(), linked.userId, circleWalletProvider, { networkMode: mode });
     to = arcWallet.address;
   }
 

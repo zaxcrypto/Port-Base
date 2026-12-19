@@ -117,4 +117,19 @@ describe("telegram claim done screen", () => {
     expect(src).toContain("onClick={() => void signIn()}");
     expect(src).toContain("or sign in to Fazer to claim to a Fazer wallet");
   });
+
+  it("offers Link Telegram in Fazer to a signed-in but unlinked recipient", () => {
+    // canClaimToFazer is strictly the identities link - a bare Fazer session must never unlock
+    // the wallet claim, but signed-in users get a direct link to Settings instead of sign-in.
+    const previewRoute = readFileSync(join(__dirname, "../api/claim/telegram/preview/route.ts"), "utf8");
+    expect(previewRoute).toContain("canClaimToFazer: Boolean(linked),");
+    expect(previewRoute).not.toContain("canClaimToFazer: Boolean(linked) || Boolean(user)");
+    expect(previewRoute).toContain("signedIn: Boolean(user)");
+    const claimRoute = readFileSync(join(__dirname, "../api/claim/telegram/route.ts"), "utf8");
+    expect(claimRoute).not.toContain("currentUser");
+    expect(claimRoute).toContain("This Telegram account isn't linked to a Fazer wallet yet.");
+    expect(src).toContain('preview?.signedIn ? "Link Telegram in Fazer" : "Sign in to Fazer"');
+    expect(src).toContain("openFazerSettings");
+    expect(src).toContain("or link this Telegram account in Fazer to claim to your Fazer wallet");
+  });
 });

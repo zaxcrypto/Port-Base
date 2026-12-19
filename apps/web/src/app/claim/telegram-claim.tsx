@@ -288,6 +288,13 @@ export function TelegramClaim({ token }: { token: string }) {
     }
   };
 
+  /** Opens Fazer Settings so a signed-in user can link this Telegram account to their wallet. */
+  const openFazerSettings = () => {
+    const url = `${window.location.origin}/settings`;
+    if (webApp) webApp.openLink(url);
+    else window.open(url, "_blank", "noopener");
+  };
+
   /** Back to the destination step so a failed claim can be submitted again cleanly. */
   const retryClaim = () => {
     setPollOutcome({ kind: "pending" });
@@ -580,7 +587,9 @@ export function TelegramClaim({ token }: { token: string }) {
               <p className="text-[13px] text-muted-foreground">
                 {preview?.canClaimToFazer
                   ? `${showUsdc(payment.receive)} ${symbol} on ${payment.networkMode === "testnet" ? "Arc" : "Base"}. Pick your Fazer wallet or any external ${payment.networkMode === "testnet" ? "Arc" : "Base"} address.`
-                  : `${showUsdc(payment.receive)} ${symbol} on ${payment.networkMode === "testnet" ? "Arc" : "Base"}. Claim to any external ${payment.networkMode === "testnet" ? "Arc" : "Base"} address, or sign in to Fazer to claim to a Fazer wallet.`}
+                  : preview?.signedIn
+                    ? `${showUsdc(payment.receive)} ${symbol} on ${payment.networkMode === "testnet" ? "Arc" : "Base"}. Claim to any external ${payment.networkMode === "testnet" ? "Arc" : "Base"} address, or link this Telegram account in Fazer to claim to your Fazer wallet.`
+                    : `${showUsdc(payment.receive)} ${symbol} on ${payment.networkMode === "testnet" ? "Arc" : "Base"}. Claim to any external ${payment.networkMode === "testnet" ? "Arc" : "Base"} address, or sign in to Fazer to claim to a Fazer wallet.`}
               </p>
             </div>
             <div className="space-y-2.5">
@@ -611,9 +620,9 @@ export function TelegramClaim({ token }: { token: string }) {
                   size="lg"
                   className="w-full rounded-full"
                   disabled={busy}
-                  onClick={() => void signIn()}
+                  onClick={() => (preview?.signedIn ? openFazerSettings() : void signIn())}
                 >
-                  Sign in to Fazer
+                  {preview?.signedIn ? "Link Telegram in Fazer" : "Sign in to Fazer"}
                 </Button>
               ) : null}
             </div>

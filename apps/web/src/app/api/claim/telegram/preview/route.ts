@@ -77,7 +77,7 @@ async function handlePost(request: NextRequest) {
       expiryHours: row.expiresAt ? Math.max(1, Math.round((row.expiresAt.getTime() - row.createdAt.getTime()) / 3_600_000)) : null,
       expiresInHours: row.expiresAt ? Math.max(0, Math.round((row.expiresAt.getTime() - Date.now()) / 3_600_000)) : null,
     },
-    canClaimToFazer: Boolean(linked) || Boolean(user),
+    canClaimToFazer: Boolean(linked),
     signedIn: Boolean(user),
   });
 }
