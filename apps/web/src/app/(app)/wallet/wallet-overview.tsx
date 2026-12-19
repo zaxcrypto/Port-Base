@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpRight, RotateCw } from "lucide-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Amount } from "@/components/amount";
 import { toast } from "@/components/dynamic-island-toast";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,7 +25,7 @@ import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { portfolioHeroTotal, resolveWalletDisplay, resolveWalletLiveTotal } from "@/lib/wallet-display-state";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { useNetworkMode } from "@/lib/network-mode-client";
-import { usePullToRefresh } from "@/lib/use-pull-to-refresh";
+import { usePullToRefresh, type PullRefreshOutcome } from "@/lib/use-pull-to-refresh";
 import { WalletHeroCard } from "./wallet-hero-card";
 
 
@@ -46,6 +46,7 @@ export function WalletOverview({
   rootRef,
   swipeSend = null,
   swipeReceive = null,
+  externalSheetOpen = false,
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   rootRef?: RefObject<HTMLDivElement | null>;
@@ -53,6 +54,7 @@ export function WalletOverview({
    * tabs subtree: a fresh object identity opens the matching drawer exactly once, preselected. */
   swipeSend?: TokenRowSwipe | null;
   swipeReceive?: TokenRowSwipe | null;
+  externalSheetOpen?: boolean;
 }) {
   const { remote, reload, forceReload, isAutoRetrying, refreshBalances, isRefreshing, multiChainBalances, isMultiChainLoading, unreadNotifications, persistedSnapshot } =
     useLiveWallet({
@@ -101,8 +103,7 @@ export function WalletOverview({
   // Native-feeling pull-to-refresh on the mobile/TMA scroll container (desktop uses the
   // xl-only refresh icon + SSE/fallback auto-sync). Frozen while any sheet is open.
   const pullIndicatorRef = useRef<HTMLDivElement>(null);
-  const pullLabelRef = useRef<HTMLSpanElement>(null);
-  const pullSpinnerRef = useRef<HTMLSpanElement>(null);
+  const pullIconRef = useRef<HTMLSpanElement>(null);
   const internalScrollRef = useRef<HTMLDivElement>(null);
   const anySheetOpen =
     isSendOpen ||
@@ -110,14 +111,35 @@ export function WalletOverview({
     isReceiveOpen ||
     isScanOpen ||
     isProfileOpen ||
-    isNotificationsOpen;
+    isNotificationsOpen ||
+    externalSheetOpen;
+  const reportRefreshToast = useCallback((status: "start" | PullRefreshOutcome) => {
+    const id = "manual-wallet-refresh";
+    if (status === "start") {
+      toast.loading("Syncing balance...", { id, duration: 20_000 });
+    } else if (status === "refreshed") {
+      toast.success("Balance updated", { id, duration: 2200 });
+    } else if (status === "up-to-date") {
+      toast("Balance is up to date", { id, duration: 2000 });
+    } else if (status === "busy") {
+      toast.dismiss(id);
+    } else {
+      toast.error("Couldn't refresh balance. Try again.", { id, duration: 3000 });
+    }
+  }, []);
+  const handleManualRefresh = useCallback(async () => {
+    reportRefreshToast("start");
+    const result = await refreshBalances({ silent: true });
+    reportRefreshToast(result);
+    return result;
+  }, [refreshBalances, reportRefreshToast]);
   usePullToRefresh({
     scrollRef: scrollRef ?? internalScrollRef,
     indicatorRef: pullIndicatorRef,
-    labelRef: pullLabelRef,
-    spinnerRef: pullSpinnerRef,
+    iconRef: pullIconRef,
     disabled: anySheetOpen,
     refresh: () => refreshBalances({ silent: true }),
+    onStatus: reportRefreshToast,
   });
 
   // Signed-in user's Fazer profile (@username, display name, avatar)
@@ -238,7 +260,10 @@ export function WalletOverview({
     }
   }, [isSyncingBalanceToast]);
 
-  useEffect(() => () => toast.dismiss("wallet-balance-sync"), []);
+  useEffect(() => () => {
+    toast.dismiss("wallet-balance-sync");
+    toast.dismiss("manual-wallet-refresh");
+  }, []);
 
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
 
@@ -415,20 +440,17 @@ export function WalletOverview({
         onOpenNotifications={() => setIsNotificationsOpen(true)}
         hasUnread={unreadNotifications > 0}
         pullIndicator={
-          // Pull-to-refresh status pill (mobile/TMA only), transform & opacity are driven
-          // by refs inside usePullToRefresh, so the finger tracks it without React renders.
+          // Floating circular pull-to-refresh badge (mobile/TMA only); transform & opacity
+          // are driven by refs inside usePullToRefresh so the page stays stationary.
           <div
             ref={pullIndicatorRef}
             aria-hidden="true"
-            className="xl:hidden pointer-events-none absolute left-1/2 top-0 z-20 flex items-center gap-1.5 rounded-full bg-black/35 backdrop-blur-md border border-white/15 px-3 py-1.5 text-[11.5px] font-medium text-white shadow-md will-change-transform"
-            style={{ transform: "translate3d(-50%, -64px, 0)", opacity: 0 }}
+            className="xl:hidden pointer-events-none absolute left-1/2 top-0 z-20 size-10 rounded-full bg-background/95 dark:bg-card/95 backdrop-blur-xl border fazer-hairline text-foreground shadow-lg flex items-center justify-center will-change-transform"
+            style={{ transform: "translate3d(-50%, -64px, 0) scale(0.92)", opacity: 0 }}
           >
-            <span
-              ref={pullSpinnerRef}
-              style={{ display: "none" }}
-              className="size-3 rounded-full border-[1.5px] border-white/30 border-t-white animate-spin"
-            />
-            <span ref={pullLabelRef}>Pull to refresh</span>
+            <span ref={pullIconRef} className="inline-flex items-center justify-center">
+              <RotateCw className="size-4.5" aria-hidden="true" />
+            </span>
           </div>
         }
         statusBanner={
@@ -487,7 +509,7 @@ export function WalletOverview({
                 {/* Desktop-only manual refresh (mobile uses pull-to-refresh). */}
                 <button
                   type="button"
-                  onClick={() => void refreshBalances()}
+                  onClick={() => void handleManualRefresh()}
                   disabled={isRefreshing}
                   aria-label="Refresh balances"
                   title="Refresh balances across all chains"

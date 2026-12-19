@@ -95,6 +95,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         .update(chatParticipants)
         .set({ clearedAt: now, lastReadAt: now, updatedAt: now })
         .where(and(eq(chatParticipants.conversationId, conversationId), eq(chatParticipants.userId, user.id)));
+      await publishChatEvent(database, [user.id], {
+        type: "conversation:state",
+        conversationId,
+        userId: user.id,
+        data: { action: "clear" },
+      });
       return Response.json({ ok: true, clearedAt: now.toISOString() });
     }
 
@@ -103,6 +109,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         .update(chatParticipants)
         .set({ clearedAt: now, hiddenAt: now, isPinned: false, isArchived: false, isLocked: false, updatedAt: now })
         .where(and(eq(chatParticipants.conversationId, conversationId), eq(chatParticipants.userId, user.id)));
+      await publishChatEvent(database, [user.id], {
+        type: "conversation:state",
+        conversationId,
+        userId: user.id,
+        data: { action: "delete" },
+      });
       return Response.json({ ok: true });
     }
 

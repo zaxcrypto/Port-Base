@@ -26,6 +26,7 @@ export interface ChatRealtimeEvent {
     | "presence:typing"
     | "presence:status"
     | "conversation:update"
+    | "conversation:state"
     | "settings:updated"
     | "profile:updated"
     | "block:updated"

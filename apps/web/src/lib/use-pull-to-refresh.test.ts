@@ -44,10 +44,12 @@ describe("shouldEngagePull (gesture gating)", () => {
     expect(shouldEngagePull({ scrollTop: 1, deltaY: 60 })).toBe(false);
   });
 
-  it("ignores upward or tiny drags", () => {
+  it("ignores upward, tiny, or diagonal drags", () => {
     expect(shouldEngagePull({ scrollTop: 0, deltaY: 0 })).toBe(false);
     expect(shouldEngagePull({ scrollTop: 0, deltaY: -30 })).toBe(false);
     expect(shouldEngagePull({ scrollTop: 0, deltaY: 5 })).toBe(false);
+    expect(shouldEngagePull({ scrollTop: 0, deltaY: 12 })).toBe(false);
+    expect(shouldEngagePull({ scrollTop: 0, deltaY: 20, deltaX: 16 })).toBe(false);
   });
 
   it("ignores horizontal-dominant drags (carousels still work)", () => {
@@ -104,6 +106,19 @@ describe("wallet overview wiring", () => {
   it("pull gesture is disabled while any sheet is open", () => {
     expect(overview).toContain("isSendOpen ||");
     expect(overview).toContain("isNotificationsOpen");
+    expect(overview).toContain("externalSheetOpen");
     expect(overview).toContain("disabled: anySheetOpen");
+  });
+
+  it("keeps probeMove attached after finishGesture and resets on visibilitychange", () => {
+    const hook = readFileSync(join(SRC, "lib/use-pull-to-refresh.ts"), "utf8");
+    const finishStart = hook.indexOf("const finishGesture = () => {");
+    const finishEnd = hook.indexOf("const onVisibilityChange = () => {");
+    expect(finishStart).toBeGreaterThan(-1);
+    expect(finishEnd).toBeGreaterThan(finishStart);
+    expect(hook.slice(finishStart, finishEnd)).not.toContain('removeEventListener("touchmove", probeMove)');
+    expect(hook.slice(finishEnd)).toContain('removeEventListener("touchmove", probeMove)');
+    expect(hook).toContain('document.addEventListener("visibilitychange", onVisibilityChange)');
+    expect(hook).toContain('window.addEventListener("blur", resetGesture)');
   });
 });

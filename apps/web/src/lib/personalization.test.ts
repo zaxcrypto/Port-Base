@@ -180,4 +180,16 @@ describe("resolveModeScopedForce (panel hero regression)", () => {
     expect(src).toContain("mode: readNetworkMode()");
     expect(src).toContain("resolveModeScopedForce(forcedPaletteState, networkMode)");
   });
+
+  it("preserves chosen palettes across client-state resets and guards mirror adoption to iframes", () => {
+    const resetSrc = read("lib/client-state-reset.ts");
+    expect(resetSrc).toContain('"fazer-palette-mainnet-v1"');
+    expect(resetSrc).toContain('"fazer-palette-testnet-v1"');
+    expect(resetSrc).toContain('"fazer-palette-v3"');
+    expect(resetSrc).toContain('"fazer-toast-position"');
+
+    const providerSrc = read("lib/personalization.tsx");
+    expect(providerSrc).toContain("window.top !== window.self");
+    expect(providerSrc).toContain("resolveStoredPaletteForMode(readNetworkMode())");
+  });
 });

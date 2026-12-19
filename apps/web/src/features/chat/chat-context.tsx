@@ -1513,20 +1513,40 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (payload.type === "message:delete" && payload.conversationId && payload.messageId) {
+          const isForMe = payload.data?.scope === "me";
           setConversations((prev) =>
             prev.map((c) =>
               c.id === payload.conversationId
                 ? {
                     ...c,
-                    messages: c.messages.map((m) =>
-                      m.id === payload.messageId
-                        ? { ...m, text: "This message was deleted", payment: undefined, isDeleted: true, isPinned: false }
-                        : m,
-                    ),
+                    messages: isForMe
+                      ? c.messages.filter((m) => m.id !== payload.messageId)
+                      : c.messages.map((m) =>
+                          m.id === payload.messageId
+                            ? { ...m, text: "This message was deleted", payment: undefined, isDeleted: true, isPinned: false }
+                            : m,
+                        ),
                   }
                 : c,
             ),
           );
+          return;
+        }
+
+        if (payload.type === "conversation:state" && payload.conversationId) {
+          const action = payload.data?.action;
+          if (action === "clear") {
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === payload.conversationId
+                  ? { ...c, messages: [], lastMessage: "Chat cleared", unreadCount: 0 }
+                  : c,
+              ),
+            );
+          } else if (action === "delete") {
+            setConversations((prev) => prev.filter((c) => c.id !== payload.conversationId));
+            if (activeConvIdRef.current === payload.conversationId) setActiveConversationIdRaw(null);
+          }
           return;
         }
 

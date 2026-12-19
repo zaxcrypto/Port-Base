@@ -48,6 +48,13 @@ export function describePayment(p: Payment): PaymentLabel {
 const sameYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const otherYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 
+/** Builds a single-line Activity row subtitle without repeating "Sent · Sent" or "Received · Received". */
+export function formatActivitySubtitle(kind: "Swap" | "Sent" | "Received", status: string, day?: string): string {
+  const same = status.trim().toLowerCase() === kind.toLowerCase();
+  const head = same ? status : `${kind} · ${status}`;
+  return day ? `${head} · ${day}` : head;
+}
+
 /** "Oct 9", or "Oct 9, 2025" outside this year. */
 export function formatDay(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);

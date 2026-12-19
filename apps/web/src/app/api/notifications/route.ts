@@ -114,6 +114,9 @@ export async function DELETE(request: Request) {
     const limited = await limitRequest(`notifications-delete:${user.id}`, 30);
     if (limited) return limited;
 
+    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+    if (lockBlock) return lockBlock;
+
     const result = await deleteAllNotifications(db(), user.id, networkModeFromRequest(request));
     return Response.json(result);
   });

@@ -29,7 +29,7 @@ import { chainInfo, explorerName, txUrl } from "@/lib/explorer";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { CompactPagination } from "@/components/ui/compact-pagination";
-import { comesBack, describePayment, refundReady } from "@/lib/payment-labels";
+import { comesBack, describePayment, formatActivitySubtitle, formatDay, refundReady } from "@/lib/payment-labels";
 import { atHandle, handleLabel } from "@/lib/platforms";
 import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
 import { cn } from "@/lib/utils";
@@ -238,7 +238,13 @@ function PaymentRow({
               {(payment as { isBlocked?: boolean }).isBlocked && <BlockedUserBadge />}
             </div>
             <p className="mt-0.5 truncate fazer-meta leading-tight">
-              {isSwap ? "Swap" : isSent ? "Sent" : "Received"} · {label.status}
+              {formatActivitySubtitle(
+                isSwap ? "Swap" : isSent ? "Sent" : "Received",
+                label.status,
+                label.status.toLowerCase() === (isSwap ? "swap" : isSent ? "sent" : "received")
+                  ? formatDay(payment.createdAt)
+                  : undefined,
+              )}
             </p>
           </div>
         </div>

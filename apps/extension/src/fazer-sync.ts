@@ -593,12 +593,12 @@ function connectFazerSync(): void {
           ? "dark"
           : "light";
     const networkMode = safeLocalStorage("fazer:network_mode") === "testnet" ? "testnet" : "mainnet";
-    const storedPalette =
+    const rawStoredPalette =
       networkMode === "mainnet"
-        ? safeLocalStorage("fazer-palette-mainnet-v1") ?? "base-blue"
-        : safeLocalStorage("fazer-palette-testnet-v1") ?? safeLocalStorage("fazer-palette-v3") ?? "cyan";
+        ? safeLocalStorage("fazer-palette-mainnet-v1")
+        : safeLocalStorage("fazer-palette-testnet-v1") ?? safeLocalStorage("fazer-palette-v3");
     const palette: ExtensionPalette = asExtensionPalette(
-      document.documentElement.getAttribute("data-palette") ?? storedPalette,
+      rawStoredPalette ?? document.documentElement.getAttribute("data-palette"),
       networkMode === "testnet" ? "cyan" : "base-blue",
     );
     const signedIn = Boolean(safeLocalStorage("fazer:active_user_id"));

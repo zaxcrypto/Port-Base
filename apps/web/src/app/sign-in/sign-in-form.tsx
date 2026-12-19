@@ -240,7 +240,7 @@ export function SignInForm() {
       </button>
 
       {/* ------------- or ----------------- */}
-      <div className="my-5 flex w-full items-center gap-3.5 px-2">
+      <div className="my-4 sm:my-5 flex w-full items-center gap-3.5 px-2">
         <div className="h-px flex-1 bg-border/80 dark:bg-white/[0.1]" />
         <span className="text-xs text-muted-foreground select-none">
           or
@@ -290,7 +290,7 @@ export function SignInForm() {
               void verifyCode();
             }}
           >
-            <p className="text-center text-[13px] leading-5 text-muted-foreground">
+            <p className="text-center text-[12px] sm:text-[13px] leading-4 text-muted-foreground">
               We sent a 6-digit code to <span className="font-medium text-foreground">{email}</span>
             </p>
             <Input
@@ -317,7 +317,7 @@ export function SignInForm() {
               {emailBusy ? <LoaderCircle className="size-4.5 animate-spin text-white" aria-hidden="true" /> : null}
               <span>{verified ? "Signing in…" : emailBusy ? "Verifying…" : "Verify"}</span>
             </button>
-            <div className="mt-1 flex items-center gap-4 text-[12.5px]">
+            <div className="mt-1 flex items-center justify-center gap-3 text-[11.5px] sm:text-[12.5px] whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => {
@@ -325,17 +325,18 @@ export function SignInForm() {
                   setCode("");
                   setError(null);
                 }}
-                className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline cursor-pointer"
               >
                 Use a different email
               </button>
+              <span className="text-muted-foreground/40" aria-hidden="true">·</span>
               <button
                 type="button"
                 disabled={resendIn > 0 || emailBusy}
                 onClick={() => void sendCode()}
                 className={cn(
-                  "underline underline-offset-4",
-                  resendIn > 0 || emailBusy ? "cursor-not-allowed text-muted-foreground/60 no-underline" : "text-[#2563eb] hover:text-[#3b82f6]",
+                  "underline-offset-4",
+                  resendIn > 0 || emailBusy ? "cursor-not-allowed text-muted-foreground/60" : "text-[#2563eb] dark:text-[#3b82f6] hover:underline cursor-pointer",
                 )}
               >
                 {resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}

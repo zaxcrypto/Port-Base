@@ -46,7 +46,9 @@ describe("network mode isolation", () => {
   });
 
   it("late SSE balance events tagged for another mode are dropped", () => {
-    expect(liveWalletSrc).toContain("if (data.networkMode && data.networkMode !== readNetworkMode()) return;");
+    expect(liveWalletSrc).toContain("export function isWalletPayloadForMode(");
+    expect(liveWalletSrc).toContain("if (!isWalletPayloadForMode(data, readNetworkMode())) return;");
+    expect(liveWalletSrc).toContain("if (!isWalletPayloadForMode(parsed.data, readNetworkMode())) return;");
   });
 
   it("a balance refresh that started before the toggle cannot apply after it", () => {
@@ -55,7 +57,7 @@ describe("network mode isolation", () => {
   });
 
   it("forceReload validates the response mode before applying it", () => {
-    expect(liveWalletSrc).toContain("parsed.data.networkMode === readNetworkMode()");
+    expect(liveWalletSrc).toContain("isWalletPayloadForMode(parsed.data, readNetworkMode())");
   });
 
   it("the shared fetch layer partitions cache and in-flight keys by network mode", () => {
@@ -125,7 +127,7 @@ describe("notification read paths never cross modes", () => {
   it("notification events are stamped with the mode that wrote them", () => {
     const src = readFileSync(join(__dirname, "notifications.ts"), "utf8");
     expect(src).toMatch(/category: metadata\?\.category,\s*networkMode: mode,/);
-    expect(src).toContain('emitWalletNotificationEvent(userId, { unreadCount: 0, networkMode: mode })');
+    expect(src).toContain("emitWalletNotificationEvent(userId, { unreadCount: 0, networkMode: mode, cleared: true })");
     expect(src).toContain("emitWalletNotificationEvent(p.userId, { unreadCount, networkMode: mode })");
   });
 

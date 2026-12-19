@@ -49,6 +49,7 @@ export function WalletShell() {
           rootRef={rootRef}
           swipeSend={swipeSend}
           swipeReceive={swipeReceive}
+          externalSheetOpen={assetDetail !== null || swapOpen || borrowMarket !== null}
         />
       }
       tabs={<WalletTabsSection onSwipeSend={setSwipeSend} onSwipeReceive={setSwipeReceive} onRowTap={setAssetDetail} />}

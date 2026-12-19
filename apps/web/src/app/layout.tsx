@@ -40,7 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             visitor's own stored pick. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var fq=new URLSearchParams(location.search).get("theme");if((fq==="light"||fq==="dark")&&window.top!==window.self){try{localStorage.setItem("theme",fq)}catch(se){}var fr=document.documentElement;fr.classList.remove("light","dark");fr.classList.add(fq);fr.style.colorScheme=fq}}catch(e){}`,
+            __html: `try{var fsp=new URLSearchParams(location.search);var fq=fsp.get("theme");var fpal=fsp.get("palette");var inIf=window.top!==window.self;if((fq==="light"||fq==="dark")&&inIf){try{localStorage.setItem("theme",fq)}catch(se){}var fr=document.documentElement;fr.classList.remove("light","dark");fr.classList.add(fq);fr.style.colorScheme=fq}var validAll=["base-blue","cyan","purple","blue","red","green","brown","mono"];if(inIf&&validAll.indexOf(fpal)>=0){document.documentElement.setAttribute("data-palette",fpal)}else{var pm=null;try{pm=localStorage.getItem("fazer:network_mode")}catch(e){}var pk=pm==="testnet"?"fazer-palette-testnet-v1":"fazer-palette-mainnet-v1";var pd=pm==="testnet"?"cyan":"base-blue";var pv=null;try{pv=localStorage.getItem(pk)}catch(e){}if(pm==="testnet"&&(!pv||validAll.indexOf(pv)<0)){try{var plg=localStorage.getItem("fazer-palette-v3");if(plg&&validAll.indexOf(plg)>=0)pv=plg}catch(e){}}document.documentElement.setAttribute("data-palette",pv&&validAll.indexOf(pv)>=0?pv:pd)}}catch(e){}`,
           }}
         />
         {/* Telegram Mini App SDK: loaded only when actually inside Telegram WebView and never on
