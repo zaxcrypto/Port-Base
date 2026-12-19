@@ -347,7 +347,7 @@ function DemoVaultDepositDrawer({
                   type="button"
                   disabled={parsedAmount <= 0 || parsedAmount > walletUsdcBalance}
                   onClick={handleProceedToReview}
-                  className="h-11 w-full sm:w-auto sm:min-w-[160px] px-8 rounded-full bg-theme-btn text-white text-[14px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="h-11 w-full sm:w-auto sm:min-w-[160px] px-6 sm:px-8 rounded-full bg-theme-btn text-white text-[13.5px] sm:text-[14px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {parsedAmount <= 0
                     ? "Enter an amount"
@@ -360,14 +360,14 @@ function DemoVaultDepositDrawer({
                   <button
                     type="button"
                     onClick={() => setStep("input")}
-                    className="h-11 px-6 rounded-full bg-muted/80 text-foreground text-[14px] font-semibold hover:bg-muted transition-all cursor-pointer"
+                    className="h-11 px-5 sm:px-6 rounded-full bg-muted/80 text-foreground text-[13.5px] sm:text-[14px] font-semibold hover:bg-muted transition-all cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Back
                   </button>
                   <button
                     type="button"
                     onClick={handleConfirmDeposit}
-                    className="h-11 flex-1 sm:flex-initial sm:min-w-[160px] px-8 rounded-full bg-theme-btn text-white text-[14px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center"
+                    className="h-11 flex-1 sm:flex-initial sm:min-w-[160px] px-5 sm:px-8 rounded-full bg-theme-btn text-white text-[13.5px] sm:text-[14px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap"
                   >
                     Confirm Deposit
                   </button>

@@ -20,6 +20,7 @@ import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { mockMode } from "@/lib/api/mocks";
 import { notifySafe } from "@/lib/notifications";
+import { syncBaseUsdcWatermarkSilent } from "@/lib/incoming-deposit";
 import { emitWalletBalanceEvent } from "@/lib/wallet-events";
 import { catalogSeedShape, liveTransferPausedEntry } from "@/lib/tokenized-stock-catalog-server";
 import { invalidateVaultStateCache } from "@/lib/vault-state-cache";
@@ -594,9 +595,11 @@ async function emitVaultActionNotification(
       actionLabel: "View Vaults",
       chain: "Base",
       status: "Completed",
+      assetSymbol: "USDC",
       ...(vaultMeta?.vaultId ? { vaultId: vaultMeta.vaultId } : {}),
       ...(vaultMeta?.vaultName ? { vaultName: vaultMeta.vaultName } : {}),
       ...(typeof vaultMeta?.amount === "number" ? { amount: vaultMeta.amount } : {}),
+      ...(typeof vaultMeta?.amount === "number" && vaultMeta.amount > 0 ? { amountUsdc: decimalString(vaultMeta.amount, 6) } : {}),
     },
   });
 }
@@ -834,10 +837,19 @@ async function liveVaultAction(
     if (Number.isFinite(vaultDriftEstimate) && vaultDriftEstimate > 0) {
       reportGasEstimateDrift({ actionType: "vault", estimatedGasEth: vaultDriftEstimate, txHash: executed.txHash });
     }
-    const withdrawnLabel = data.amount !== undefined ? `${decimalString(data.amount, 6)} USDC` : "Vault balance";
+    const withdrawnAmount = data.amount !== undefined ? data.amount : Number(plan.expectedAssetsUnits) / 1e6;
+    const withdrawnLabel = withdrawnAmount > 0 ? `${decimalString(withdrawnAmount, 6)} USDC` : "Vault balance";
     invalidateVaultStateCache(userId);
+    const database = db();
+    if (database) {
+      await syncBaseUsdcWatermarkSilent(database, {
+        userId,
+        walletAddress: smartAccountAddress,
+        expectedDeltaUnits: plan.expectedAssetsUnits,
+      });
+    }
     emitWalletBalanceEvent(userId);
-    await emitVaultActionNotification(userId, "withdraw", executed.txHash, `${withdrawnLabel} withdrawn on Base`, { vaultId: vaultAddress, amount: data.amount ?? 0 });
+    await emitVaultActionNotification(userId, "withdraw", executed.txHash, `${withdrawnLabel} withdrawn on Base`, { vaultId: vaultAddress, amount: withdrawnAmount });
     return Response.json({ ok: true, txHash: executed.txHash, explorerUrl: `https://basescan.org/tx/${executed.txHash}` });
   } catch (err) {
     return releaseSpend(vaultActionError(err, "withdrawal"));
@@ -990,6 +1002,14 @@ async function executeSequentialVaultDeposit(
       }, 0n),
     });
     invalidateVaultStateCache(userId);
+    const database = db();
+    if (database) {
+      await syncBaseUsdcWatermarkSilent(database, {
+        userId,
+        walletAddress: smartAccountAddress,
+        expectedDeltaUnits: -amountUnits,
+      });
+    }
     emitWalletBalanceEvent(userId);
     await emitVaultActionNotification(userId, "deposit", executed.txHash, `${amountLabel} USDC deposited on Base`, { vaultId: vaultAddress, amount: Number(amountUnits) / 1e6 });
     return Response.json({ ok: true, txHash: executed.txHash, explorerUrl: `https://basescan.org/tx/${executed.txHash}` });
@@ -1106,8 +1126,17 @@ async function executeLiveMorphoBorrow(
       ],
     });
     invalidateVaultStateCache(userId);
+    const database = db();
+    if (database) {
+      await syncBaseUsdcWatermarkSilent(database, {
+        userId,
+        walletAddress: smartAccountAddress,
+        expectedDeltaUnits: borrowUnits,
+      });
+    }
     emitWalletBalanceEvent(userId);
-    await emitVaultActionNotification(userId, "borrow", executed.txHash, `${data.borrowUsdc} USDC borrowed on Base`, { vaultName: `${seed.symbol} Collateral`, amount: data.borrowUsdc });
+    const borrowedLabel = decimalString(data.borrowUsdc, 6);
+    await emitVaultActionNotification(userId, "borrow", executed.txHash, `${borrowedLabel} USDC borrowed on Base`, { vaultName: `${seed.symbol} Collateral`, amount: data.borrowUsdc });
     return Response.json({ ok: true, txHash: executed.txHash, explorerUrl: `https://basescan.org/tx/${executed.txHash}` });
   } catch (err) {
     return vaultActionError(err, "borrow");
@@ -1268,10 +1297,19 @@ async function executeLiveMorphoRepay(
     }
     calls.push(...gasFeeTransferCalls(preflight, collateralToken));
     const executed = await sendCdpSponsoredCalls({ userId, calls, gasRoute: preflight.route });
-    const repaidLabel = data.repayUsdc !== undefined ? `${data.repayUsdc} USDC repaid on Base` : "Full borrow position repaid on Base";
+    const repaidAmount = data.repayUsdc !== undefined ? data.repayUsdc : Number(exactDebtUnits) / 1e6;
+    const repaidLabel = data.repayUsdc !== undefined ? `${decimalString(data.repayUsdc, 6)} USDC repaid on Base` : "Full borrow position repaid on Base";
     invalidateVaultStateCache(userId);
+    const database = db();
+    if (database) {
+      await syncBaseUsdcWatermarkSilent(database, {
+        userId,
+        walletAddress: smartAccountAddress,
+        expectedDeltaUnits: -exactDebtUnits,
+      });
+    }
     emitWalletBalanceEvent(userId);
-    await emitVaultActionNotification(userId, "repay", executed.txHash, repaidLabel, { vaultName: `${seed.symbol} Collateral`, amount: data.repayUsdc ?? 0 });
+    await emitVaultActionNotification(userId, "repay", executed.txHash, repaidLabel, { vaultName: `${seed.symbol} Collateral`, amount: repaidAmount });
     return Response.json({ ok: true, txHash: executed.txHash, explorerUrl: `https://basescan.org/tx/${executed.txHash}` });
   } catch (err) {
     return vaultActionError(err, "repay");

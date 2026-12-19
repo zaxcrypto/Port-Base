@@ -100,35 +100,35 @@ export function EarnOverviewHero({
         </div>
 
         {/* 3 Metrics Row */}
-        <div className="relative z-10 grid grid-cols-3 gap-2.5 pt-3 border-t border-white/15">
+        <div className="relative z-10 grid grid-cols-3 gap-2 sm:gap-2.5 pt-3 border-t border-white/15">
           {stateReady ? (
             <>
-              <div>
-                <p className="text-[11px] text-white/70">Earn Deposits</p>
-                <p className="text-[14px] sm:text-[16px] font-bold text-white mt-0.5 truncate">
+              <div className="min-w-0">
+                <p className="text-[10.5px] sm:text-[11px] text-white/70 whitespace-nowrap">Earn Deposits</p>
+                <p className="text-[13.5px] sm:text-[16px] font-bold text-white mt-0.5 fazer-num whitespace-nowrap">
                   ${totalPositionValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
 
-              <div>
-                <p className="text-[11px] text-white/70">{hasBorrows ? "Borrowed Debt" : "Total Earnings"}</p>
-                <p className="text-[14px] sm:text-[16px] font-bold text-white mt-0.5 truncate">
+              <div className="min-w-0 text-center">
+                <p className="text-[10.5px] sm:text-[11px] text-white/70 whitespace-nowrap">{hasBorrows ? "Borrowed Debt" : "Total Earnings"}</p>
+                <p className="text-[13.5px] sm:text-[16px] font-bold text-white mt-0.5 fazer-num whitespace-nowrap">
                   ${(hasBorrows ? totalBorrowedUsd : totalEarnings).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
 
-              <div>
-                <p className="text-[11px] text-white/70">Net APY</p>
-                <p className="text-[14px] sm:text-[16px] font-bold text-white mt-0.5 truncate">
+              <div className="min-w-0 text-right">
+                <p className="text-[10.5px] sm:text-[11px] text-white/70 whitespace-nowrap">Net APY</p>
+                <p className="text-[13.5px] sm:text-[16px] font-bold text-white mt-0.5 fazer-num whitespace-nowrap">
                   {averageApy.toFixed(2)}%
                 </p>
               </div>
             </>
           ) : (
             [0, 1, 2].map((i) => (
-              <div key={i}>
-                <p className="text-[11px] text-white/70">{["Earn Deposits", "Borrowed Debt", "Net APY"][i]}</p>
-                <Skeleton className="h-4 w-16 mt-1.5 bg-white/15" />
+              <div key={i} className={i === 1 ? "min-w-0 text-center" : i === 2 ? "min-w-0 text-right" : "min-w-0"}>
+                <p className="text-[10.5px] sm:text-[11px] text-white/70 whitespace-nowrap">{["Earn Deposits", "Borrowed Debt", "Net APY"][i]}</p>
+                <Skeleton className={i === 1 ? "h-4 w-16 mt-1.5 mx-auto bg-white/15" : i === 2 ? "h-4 w-16 mt-1.5 ml-auto bg-white/15" : "h-4 w-16 mt-1.5 bg-white/15"} />
               </div>
             ))
           )}

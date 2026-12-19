@@ -14,6 +14,8 @@ import { fetchLifiBaseExecutableSwap, LifiQuoteError } from "@/lib/lifi";
 import { verifyTwoFactorStepUp } from "@/lib/mfa";
 import { networkModeFromRequest, parseNetworkMode } from "@/lib/network-mode";
 import { notifySafe } from "@/lib/notifications";
+import { syncBaseUsdcWatermarkSilent } from "@/lib/incoming-deposit";
+import { parseUsdc } from "@/lib/chain";
 import { fetchOdosBaseSwap } from "@/lib/odos";
 import { authorizeAndReserveSpend, releaseReservedSpend, spendFailureResponse } from "@/lib/outbound-spend";
 import { limitRequest } from "@/lib/rate-limit";
@@ -1034,6 +1036,23 @@ export async function POST(request: Request) {
             // The money already moved on-chain; the receipt row is best-effort bookkeeping.
             console.error("swap receipt insert failed", err);
           });
+      }
+      if (fundsMoved && (quote.buyToken === "USDC" || quote.sellToken === "USDC")) {
+        let expectedDeltaUnits = 0n;
+        if (quote.buyToken === "USDC") {
+          try {
+            expectedDeltaUnits = parseUsdc(settledBuyAmount);
+          } catch {
+            expectedDeltaUnits = 0n;
+          }
+        } else {
+          expectedDeltaUnits = -sellUnits;
+        }
+        await syncBaseUsdcWatermarkSilent(database, {
+          userId: user.id,
+          walletAddress: smartAccountAddress,
+          expectedDeltaUnits,
+        });
       }
       emitWalletBalanceEvent(user.id);
       await notifySafe(database, {

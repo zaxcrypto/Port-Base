@@ -236,3 +236,60 @@ describe("vault context network mode hydration", () => {
     expect(context).toContain("networkModeHeaders(undefined, networkMode)");
   });
 });
+
+describe("vault mobile single-line alignment and marquee guards", () => {
+  it("uses shared MarqueeText instead of ellipsis truncation on positions, borrow, and vault cards", () => {
+    const marquee = read("src/components/marquee-text.tsx");
+    const positionsTab = read("src/features/vaults/components/my-positions-tab.tsx");
+    const borrowTab = read("src/features/vaults/components/borrow-tab.tsx");
+    const vaultCard = read("src/features/vaults/components/vault-card.tsx");
+    const activity = read("src/components/activity.tsx");
+    const css = read("src/app/globals.css");
+
+    expect(marquee).toContain("export function MarqueeText");
+    expect(marquee).toContain("fazer-marquee");
+    expect(activity).toContain('from "@/components/marquee-text"');
+    expect(css).toContain("@media (prefers-reduced-motion: no-preference)");
+
+    for (const file of [positionsTab, borrowTab, vaultCard]) {
+      expect(file).toContain("<MarqueeText");
+      expect(file).toContain("whitespace-nowrap");
+    }
+    // Collateral and balance amounts glide instead of showing ellipsis truncation ("G...").
+    expect(positionsTab).not.toContain('font-semibold text-foreground mt-0.5 truncate');
+    expect(borrowTab).not.toContain('font-semibold text-foreground mt-0.5 fazer-num truncate');
+    // Middle column in 3-column grids stays centered per Fazer Design System section 13.2.
+    expect(positionsTab).toContain("min-w-0 text-center");
+    expect(borrowTab).toContain("min-w-0 text-center");
+  });
+
+  it("formatCompactShares formats large ERC-4626 share counts cleanly without multi-line wrap", async () => {
+    const { formatCompactShares } = await import("./components/my-positions-tab");
+    expect(formatCompactShares(5320929211172.44)).toBe("5.32T");
+    expect(formatCompactShares(2500000000)).toBe("2.50B");
+    expect(formatCompactShares(1250000)).toBe("1.25M");
+    expect(formatCompactShares(12500)).toBe("12.50K");
+    expect(formatCompactShares(42.5)).toBe("42.50");
+    expect(formatCompactShares(Number.NaN)).toBe("0.00");
+  });
+
+  it("keeps vault and receipt action buttons single-line with whitespace-nowrap", () => {
+    const files = [
+      "src/features/vaults/components/vault-details-drawer.tsx",
+      "src/features/vaults/components/vault-deposit-drawer-live.tsx",
+      "src/features/vaults/components/vault-deposit-drawer.tsx",
+      "src/features/vaults/components/vault-withdraw-drawer-live.tsx",
+      "src/features/vaults/components/vault-withdraw-drawer.tsx",
+      "src/features/vaults/components/vault-borrow-drawer.tsx",
+      "src/features/vaults/components/vault-card.tsx",
+      "src/components/fazer-receipt.tsx",
+    ];
+    for (const rel of files) {
+      expect(read(rel), `${rel} must guard buttons with whitespace-nowrap`).toContain("whitespace-nowrap");
+    }
+    const details = read("src/features/vaults/components/vault-details-drawer.tsx");
+    expect(details).toContain("More Info");
+    expect(details).toContain("Deposit USDC");
+    expect(details).toMatch(/Deposit USDC[\s\S]{0,120}|whitespace-nowrap[\s\S]{0,120}Deposit USDC/);
+  });
+});

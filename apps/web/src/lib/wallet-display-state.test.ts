@@ -218,4 +218,36 @@ describe("portfolioHeroTotal", () => {
       portfolioHeroTotal({ stablecoinTotal: 8.66, tokenizedStockTotal: 0, ethUsdValue: 0, mainnet: true }),
     ).toBe(8.66);
   });
+
+  it("includes DeFi net worth (Earn + Collateral - Debt) on mainnet without double counting", () => {
+    // User screenshot scenario: liquid META ($0.51) + ETH ($0.10) + Earn ($5.99) + GOOGL collateral ($7.89) - Debt ($3.00)
+    expect(
+      portfolioHeroTotal({
+        stablecoinTotal: 0,
+        tokenizedStockTotal: 0.51,
+        ethUsdValue: 0.1,
+        defiNetWorthUsd: 5.99 + (7.89 - 3.0),
+        mainnet: true,
+      }),
+    ).toBeCloseTo(11.49, 2);
+
+    // Moving $5.99 from liquid USDC into an Earn vault leaves total portfolio unchanged.
+    const beforeDeposit = portfolioHeroTotal({ stablecoinTotal: 10, tokenizedStockTotal: 0, ethUsdValue: 0, defiNetWorthUsd: 0, mainnet: true });
+    const afterDeposit = portfolioHeroTotal({ stablecoinTotal: 4.01, tokenizedStockTotal: 0, ethUsdValue: 0, defiNetWorthUsd: 5.99, mainnet: true });
+    expect(afterDeposit).toBeCloseTo(beforeDeposit, 2);
+
+    // Pledging $7.89 stock and borrowing $3.00 USDC leaves total portfolio unchanged.
+    const beforeBorrow = portfolioHeroTotal({ stablecoinTotal: 0, tokenizedStockTotal: 7.89, ethUsdValue: 0, defiNetWorthUsd: 0, mainnet: true });
+    const afterBorrow = portfolioHeroTotal({ stablecoinTotal: 3.0, tokenizedStockTotal: 0, ethUsdValue: 0, defiNetWorthUsd: 7.89 - 3.0, mainnet: true });
+    expect(afterBorrow).toBeCloseTo(beforeBorrow, 2);
+  });
+
+  it("ignores defiNetWorthUsd on testnet and clamps negative totals to zero", () => {
+    expect(
+      portfolioHeroTotal({ stablecoinTotal: 42, tokenizedStockTotal: 0, ethUsdValue: 0, defiNetWorthUsd: 100, mainnet: false }),
+    ).toBe(42);
+    expect(
+      portfolioHeroTotal({ stablecoinTotal: 1, tokenizedStockTotal: 0, ethUsdValue: 0, defiNetWorthUsd: -5, mainnet: true }),
+    ).toBe(0);
+  });
 });

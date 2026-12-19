@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { ArrowDownToLine, ArrowUpFromLine, Inbox } from "lucide-react";
+import { MarqueeText } from "@/components/marquee-text";
 import { useVaults } from "../vault-context";
 import { formatStockAmount } from "@/lib/tokenized-stocks";
 import { VaultPositionCardSkeleton } from "./vault-card-skeleton";
@@ -26,6 +27,16 @@ function hfClass(hf: number): string {
   if (hf >= 1.5) return "text-success";
   if (hf >= 1.2) return "text-amber-800 dark:text-amber-400";
   return "text-destructive";
+}
+
+export function formatCompactShares(shares: number): string {
+  if (!Number.isFinite(shares)) return "0.00";
+  const abs = Math.abs(shares);
+  if (abs >= 1e12) return `${(shares / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `${(shares / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${(shares / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${(shares / 1e3).toFixed(2)}K`;
+  return shares.toFixed(2);
 }
 
 function hfLabel(hf: number): string {
@@ -75,7 +86,7 @@ export function MyPositionsTab({
           <button
             type="button"
             onClick={onExploreVaults}
-            className="px-5 h-10 rounded-full bg-theme-btn text-white text-xs font-semibold shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+            className="px-5 h-10 rounded-full bg-theme-btn text-white text-xs font-semibold shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             Explore Vaults
           </button>
@@ -83,7 +94,7 @@ export function MyPositionsTab({
             <button
               type="button"
               onClick={onBorrow}
-              className="px-5 h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-xs font-semibold transition-all cursor-pointer"
+              className="px-5 h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-xs font-semibold transition-all cursor-pointer whitespace-nowrap"
             >
               Borrow USDC
             </button>
@@ -109,8 +120,8 @@ export function MyPositionsTab({
             className="rounded-[22px] bg-card border border-border/80 p-4 sm:p-5 shadow-xs hover:border-border transition-all"
           >
             {/* Header: Vault Name & Current Position */}
-            <div className="flex items-start justify-between pb-3 border-b border-border/40">
-              <div className="flex items-center gap-3">
+            <div className="flex items-start justify-between gap-2.5 pb-3 border-b border-border/40">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                 <div className="size-10 shrink-0">
                   <Image
                     src="/brand/usdc-token.svg"
@@ -121,58 +132,64 @@ export function MyPositionsTab({
                   />
                 </div>
 
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-bold text-[15px] text-foreground">{pos.vaultName}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <MarqueeText text={pos.vaultName} className="font-bold text-[14px] sm:text-[15px] text-foreground" />
                   </div>
-                  <div className="flex items-center gap-1.5 fazer-meta mt-0.5">
-                    <span>Deposited {new Date(pos.depositDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
-                    <span>·</span>
+                  <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] text-muted-foreground mt-0.5 whitespace-nowrap min-w-0">
+                    <span>
+                      <span className="hidden sm:inline">Deposited </span>
+                      {new Date(pos.depositDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                    </span>
+                    <span className="shrink-0">·</span>
                     <Image
                       src={pos.network === "Base" ? "/brand/base.svg" : "/brand/arc-network.svg"}
                       alt={pos.network}
                       width={12}
                       height={12}
-                      className="size-3 rounded-full"
+                      className="size-3 rounded-full shrink-0"
                     />
-                    <span>{pos.network}</span>
+                    <span className="shrink-0">{pos.network}</span>
                   </div>
                 </div>
               </div>
 
-              <div className="text-right">
-                <span className="fazer-meta">Current Value</span>
-                <p className="text-[17px] font-bold text-foreground">
+              <div className="text-right shrink-0">
+                <span className="block text-[10.5px] sm:text-[12px] text-muted-foreground whitespace-nowrap">Current Value</span>
+                <p className="text-[15px] sm:text-[17px] font-bold text-foreground fazer-num whitespace-nowrap leading-tight mt-0.5">
                   ${pos.currentValueUsdc.toFixed(2)}{" "}
-                  <span className="text-xs font-semibold text-muted-foreground">USDC</span>
+                  <span className="text-[11px] sm:text-xs font-semibold text-muted-foreground">USDC</span>
                 </p>
               </div>
             </div>
 
             {/* Position Details Grid */}
-            <div className="grid grid-cols-3 gap-2.5 py-3 text-xs">
-              <div>
-                <span className="text-muted-foreground text-[11px]">Cost Basis</span>
-                <p className="font-semibold text-foreground mt-0.5">${pos.depositedUsdc.toFixed(2)}</p>
+            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 py-3 text-xs">
+              <div className="min-w-0">
+                <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">Cost Basis</span>
+                <p className="text-[12.5px] sm:text-[13px] font-semibold text-foreground mt-0.5 fazer-num whitespace-nowrap">${pos.depositedUsdc.toFixed(2)}</p>
               </div>
 
-              <div>
-                <span className="text-muted-foreground text-[11px]">Accrued Yield</span>
-                <p className="font-bold text-success mt-0.5">
+              <div className="min-w-0 text-center">
+                <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">Accrued Yield</span>
+                <p className="text-[12.5px] sm:text-[13px] font-bold text-success mt-0.5 fazer-num whitespace-nowrap">
                   +${pos.unrealizedProfitUsdc.toFixed(2)}
                 </p>
               </div>
 
-              <div>
-                <span className="text-muted-foreground text-[11px]">Vault APY</span>
-                <p className="font-bold text-foreground mt-0.5">{pos.apy.toFixed(2)}%</p>
+              <div className="min-w-0 text-right">
+                <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">Vault APY</span>
+                <p className="text-[12.5px] sm:text-[13px] font-bold text-foreground mt-0.5 fazer-num whitespace-nowrap">{pos.apy.toFixed(2)}%</p>
               </div>
             </div>
 
             {/* Shares & Liquidity status */}
-            <div className="flex items-center justify-between text-[11.5px] pt-1 pb-3.5 border-t fazer-hairline text-muted-foreground">
-              <span>Vault Shares: {pos.shares.toFixed(2)}</span>
-              <span className="text-success font-medium">Instant Withdrawal Ready</span>
+            <div className="flex items-center justify-between gap-2 text-[11px] sm:text-[11.5px] pt-2 pb-3.5 border-t fazer-hairline text-muted-foreground">
+              <MarqueeText text={`Shares: ${formatCompactShares(pos.shares)}`} className="flex-1 fazer-num" />
+              <span className="shrink-0 text-success font-medium whitespace-nowrap">
+                <span className="sm:hidden">Instant Withdraw</span>
+                <span className="hidden sm:inline">Instant Withdrawal Ready</span>
+              </span>
             </div>
 
             {/* Actions */}
@@ -180,18 +197,18 @@ export function MyPositionsTab({
               <button
                 type="button"
                 onClick={() => onWithdraw(vault, pos)}
-                className="h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                className="h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap px-3"
               >
-                <ArrowUpFromLine className="size-3.5" />
+                <ArrowUpFromLine className="size-3.5 shrink-0" />
                 <span>Withdraw</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onDepositMore(vault)}
-                className="h-10 rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                className="h-10 rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap px-3"
               >
-                <ArrowDownToLine className="size-3.5" />
+                <ArrowDownToLine className="size-3.5 shrink-0" />
                 <span>Deposit More</span>
               </button>
             </div>
@@ -217,8 +234,8 @@ export function MyPositionsTab({
             key={pos.id}
             className="rounded-[22px] bg-card border border-border/80 p-4 sm:p-5 shadow-xs hover:border-border transition-all"
           >
-            <div className="flex items-start justify-between pb-3 border-b border-border/40">
-              <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-start justify-between gap-2.5 pb-3 border-b border-border/40">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                 <Image
                   src={pos.collateralIcon}
                   alt={pos.collateralSymbol}
@@ -227,53 +244,60 @@ export function MyPositionsTab({
                   unoptimized
                   className="size-10 rounded-full object-cover shrink-0"
                 />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-[15px] text-foreground">{pos.collateralSymbol}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap">
+                    <span className="font-bold text-[14px] sm:text-[15px] text-foreground">{pos.collateralSymbol}</span>
                     {hf !== null ? (
-                      <span className={cn("inline-flex items-center text-[11px] font-semibold fazer-num", hfClass(hf))}>
+                      <span className={cn("inline-flex items-center text-[10.5px] sm:text-[11px] font-semibold fazer-num", hfClass(hf))}>
                         {hfLabel(hf)} {hf === Infinity ? "" : hf.toFixed(2)}
                       </span>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-1.5 fazer-meta mt-0.5">
-                    <span className="truncate">{pos.collateralName}</span>
-                    <span>·</span>
+                  <div className="flex items-center gap-1.5 text-[11px] sm:text-[12px] text-muted-foreground mt-0.5 min-w-0">
+                    <MarqueeText text={pos.collateralName} className="min-w-0" />
+                    <span className="shrink-0">·</span>
                     <Image
                       src="/brand/base.svg"
                       alt="Base"
                       width={12}
                       height={12}
-                      className="size-3 rounded-full"
+                      className="size-3 rounded-full shrink-0"
                     />
-                    <span>Base</span>
+                    <span className="shrink-0">Base</span>
                   </div>
                 </div>
               </div>
 
               <div className="text-right shrink-0">
-                <span className="fazer-meta">Borrowed Debt</span>
-                <p className="text-[17px] font-bold text-foreground">
+                <span className="block text-[10.5px] sm:text-[12px] text-muted-foreground whitespace-nowrap">Borrowed Debt</span>
+                <p className="text-[15px] sm:text-[17px] font-bold text-foreground fazer-num whitespace-nowrap leading-tight mt-0.5">
                   ${pos.borrowedUsdc.toFixed(2)}{" "}
-                  <span className="text-xs font-semibold text-muted-foreground">USDC</span>
+                  <span className="text-[11px] sm:text-xs font-semibold text-muted-foreground">USDC</span>
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 py-3 text-xs">
-              <div>
-                <span className="text-muted-foreground text-[11px]">Pledged Collateral</span>
-                <p className="font-semibold text-foreground mt-0.5 truncate">
-                  {formatStockAmount(pos.collateralShares)} {pos.collateralSymbol}
-                </p>
+            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 py-3 text-xs">
+              <div className="min-w-0">
+                <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">
+                  <span className="sm:hidden">Collateral</span>
+                  <span className="hidden sm:inline">Pledged Collateral</span>
+                </span>
+                <MarqueeText
+                  text={`${formatStockAmount(pos.collateralShares)} ${pos.collateralSymbol}`}
+                  className="font-semibold text-[12px] sm:text-[13px] text-foreground mt-0.5 fazer-num"
+                />
               </div>
-              <div>
-                <span className="text-muted-foreground text-[11px]">Collateral Value</span>
-                <p className="font-semibold text-foreground mt-0.5 fazer-num">{collateralUsd !== null ? `$${collateralUsd.toFixed(2)}` : "-"}</p>
+              <div className="min-w-0 text-center">
+                <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">
+                  <span className="sm:hidden">Value</span>
+                  <span className="hidden sm:inline">Collateral Value</span>
+                </span>
+                <p className="font-semibold text-[12px] sm:text-[13px] text-foreground mt-0.5 fazer-num whitespace-nowrap">{collateralUsd !== null ? `$${collateralUsd.toFixed(2)}` : "-"}</p>
               </div>
-              <div>
-                <span className="text-muted-foreground text-[11px]">Borrow APY</span>
-                <p className="font-bold text-foreground mt-0.5 fazer-num">{pos.borrowApy.toFixed(2)}%</p>
+              <div className="min-w-0 text-right">
+                <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">Borrow APY</span>
+                <p className="font-bold text-[12px] sm:text-[13px] text-foreground mt-0.5 fazer-num whitespace-nowrap">{pos.borrowApy.toFixed(2)}%</p>
               </div>
             </div>
 
@@ -281,7 +305,7 @@ export function MyPositionsTab({
               <button
                 type="button"
                 onClick={() => onRepay(pos)}
-                className="h-10 w-full rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                className="h-10 w-full rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
                 <span>Repay</span>
               </button>

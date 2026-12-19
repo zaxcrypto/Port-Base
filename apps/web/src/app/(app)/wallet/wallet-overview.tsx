@@ -19,6 +19,7 @@ import { meResponse } from "@/lib/api/contract";
 import { useApi } from "@/lib/api/use-api";
 import { useSelfProfileData } from "@/features/profile/use-self-profile";
 import { useLiveWallet } from "@/lib/use-live-wallet";
+import { useVaults } from "@/features/vaults/vault-context";
 import { assetVisibilityKeyForAsset, assetVisibilityKeyForChain, useAssetVisibility } from "@/lib/asset-visibility";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { portfolioHeroTotal, resolveWalletDisplay, resolveWalletLiveTotal } from "@/lib/wallet-display-state";
@@ -148,7 +149,13 @@ export function WalletOverview({
   const [networkMode] = useNetworkMode();
   const primaryChain = primaryChainIdForMode(networkMode);
   const { totalUsdValue: tokenizedStockTotalRaw } = useTokenizedStocks(networkMode === "mainnet", true);
+  const { netWorthUsd: defiNetWorthUsd, requestVaultData } = useVaults();
   const { isHidden: isAssetHidden } = useAssetVisibility();
+  useEffect(() => {
+    if (networkMode === "mainnet" && session.status === "signed-in") {
+      requestVaultData();
+    }
+  }, [networkMode, session.status, requestVaultData]);
   const tokenizedStockTotal = tokenizedStockTotalRaw;
   const ethUsdValue =
     networkMode === "mainnet" && !isAssetHidden(assetVisibilityKeyForAsset("ETH"))
@@ -190,6 +197,7 @@ export function WalletOverview({
           stablecoinTotal: usdcTotal,
           tokenizedStockTotal,
           ethUsdValue,
+          defiNetWorthUsd,
           mainnet: networkMode === "mainnet",
         });
   // Total live on-chain USDC across Arc Testnet + all supported CCTP chains

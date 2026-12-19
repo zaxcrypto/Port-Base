@@ -164,7 +164,7 @@ export function VaultDetailsDrawer({
                       onClose();
                       onWithdrawClick(vault);
                     }}
-                    className="px-4 py-2 rounded-full bg-muted/80 hover:bg-muted text-foreground text-xs font-semibold cursor-pointer"
+                    className="px-4 py-2 rounded-full bg-muted/80 hover:bg-muted text-foreground text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Withdraw
                   </button>
@@ -263,21 +263,21 @@ export function VaultDetailsDrawer({
             </div>
 
             {/* Bottom Actions */}
-            <div className="px-5 pt-3.5 pb-8 sm:pb-4 border-t fazer-hairline flex items-center justify-between gap-2.5 shrink-0 bg-card">
+            <div className="px-4 sm:px-5 pt-3.5 pb-[max(20px,env(safe-area-inset-bottom))] sm:pb-4 border-t fazer-hairline flex items-center justify-between gap-2 sm:gap-2.5 shrink-0 bg-card">
               {vault.morphoUrl ? (
                 <a
                   href={vault.morphoUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-11 px-4 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13.5px] font-semibold tracking-tight transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 group"
+                  className="h-11 px-3 sm:px-4 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[12.5px] sm:text-[13.5px] font-semibold tracking-tight transition-all cursor-pointer inline-flex items-center justify-center gap-1 sm:gap-1.5 shrink-0 whitespace-nowrap group"
                   title="View on Morpho Blue"
                 >
                   <span>More Info</span>
-                  <ArrowUpRight className="size-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+                  <ArrowUpRight className="size-3.5 sm:size-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
                 </a>
               ) : null}
 
-              <div className="flex items-center gap-2.5 flex-1 justify-end">
+              <div className="flex items-center gap-2 sm:gap-2.5 flex-1 justify-end min-w-0">
                 {currentPosValue > 0 ? (
                   <button
                     type="button"
@@ -285,7 +285,7 @@ export function VaultDetailsDrawer({
                       onClose();
                       onWithdrawClick(vault);
                     }}
-                    className="h-11 px-5 rounded-full bg-muted/80 hover:bg-muted text-foreground text-[13.5px] font-semibold transition-all cursor-pointer"
+                    className="h-11 px-3.5 sm:px-5 rounded-full bg-muted/80 hover:bg-muted text-foreground text-[12.5px] sm:text-[13.5px] font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     Withdraw
                   </button>
@@ -293,7 +293,7 @@ export function VaultDetailsDrawer({
 
                 {vault.maxDepositUsdc === 0 ? (
                   <div
-                    className="h-11 flex-1 sm:flex-initial sm:min-w-[170px] px-7 rounded-full bg-muted/60 text-muted-foreground text-[13.5px] font-semibold tracking-tight flex items-center justify-center cursor-not-allowed opacity-80"
+                    className="h-11 flex-1 sm:flex-initial sm:min-w-[170px] px-3.5 sm:px-7 rounded-full bg-muted/60 text-muted-foreground text-[12.5px] sm:text-[13.5px] font-semibold tracking-tight flex items-center justify-center cursor-not-allowed opacity-80 whitespace-nowrap"
                     title="This vault's on-chain deposit cap is full right now"
                   >
                     At Capacity
@@ -305,7 +305,7 @@ export function VaultDetailsDrawer({
                     onClose();
                     onDepositClick(vault);
                   }}
-                  className="h-11 flex-1 sm:flex-initial sm:min-w-[170px] px-7 rounded-full bg-theme-btn text-white text-[13.5px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center"
+                  className="h-11 flex-1 sm:flex-initial sm:min-w-[170px] px-3.5 sm:px-7 rounded-full bg-theme-btn text-white text-[12.5px] sm:text-[13.5px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap"
                 >
                   Deposit USDC
                 </button>
