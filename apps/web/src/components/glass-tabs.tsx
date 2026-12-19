@@ -50,7 +50,7 @@ export function GlassTabs<T extends string>({
     >
       <div
         className={cn(
-          "flex items-center justify-between gap-0.5 p-1 rounded-full border border-border/60 bg-muted/80 backdrop-blur-md",
+          "flex items-center justify-between gap-0.5 p-1 rounded-full border border-border/60 bg-muted/80 backdrop-blur-md max-w-full overflow-x-auto no-scrollbar",
           "shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
           fluid ? "w-full" : fullWidth ? "w-full sm:w-auto sm:inline-flex" : "inline-flex",
         )}
@@ -65,7 +65,7 @@ export function GlassTabs<T extends string>({
               aria-selected={isSelected}
               onClick={() => onChange?.(tab.key)}
               className={cn(
-                "relative justify-center px-2 sm:px-3.5 py-1.5 rounded-full text-[11.5px] sm:text-xs font-semibold transition-colors cursor-pointer select-none whitespace-nowrap flex items-center gap-1 sm:gap-1.5",
+                "relative justify-center shrink-0 px-2 sm:px-3.5 py-1.5 rounded-full text-[11.5px] sm:text-xs font-semibold transition-colors cursor-pointer select-none whitespace-nowrap flex items-center gap-1 sm:gap-1.5",
                 fluid ? "flex-1" : "flex-1 sm:flex-initial",
                 "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 isSelected ? "text-foreground font-bold" : "text-muted-foreground hover:text-foreground",

@@ -222,3 +222,17 @@ describe("vault list chrome", () => {
     expect(read("src/features/vaults/components/vaults-tabs-nav.tsx")).toContain('className="justify-center"');
   });
 });
+
+describe("vault context network mode hydration", () => {
+  it("reads networkMode through useNetworkMode so hydration never sticks on the server default", () => {
+    const context = read("src/features/vaults/vault-context.tsx");
+    expect(context).toContain("const [networkMode] = useNetworkMode();");
+    expect(context).not.toContain("useState(() => readNetworkMode())");
+    // A mid-session switch lifts the refusal cooldown and re-reads the new mode's data.
+    expect(context).toContain("prevNetworkModeRef.current = networkMode");
+    expect(context).toContain("vaultReadGate.reset()");
+    expect(context).toContain("setReadEpoch((n) => n + 1)");
+    // Actions always send the mode explicitly, never a stale ambient read.
+    expect(context).toContain("networkModeHeaders(undefined, networkMode)");
+  });
+});

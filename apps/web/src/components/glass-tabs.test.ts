@@ -67,3 +67,16 @@ describe("GlassTabs shared liquid-glass pill tabs", () => {
     expect(src).toContain("onChange?.(tab.key)");
   });
 });
+
+describe("mobile overflow containment", () => {
+  it("keeps 5+ tabs inside the rounded pill on narrow viewports", () => {
+    const src = read("components", "glass-tabs.tsx");
+    // The track scrolls horizontally inside its own rounded border instead of spilling.
+    expect(src).toContain("max-w-full");
+    expect(src).toContain("overflow-x-auto");
+    expect(src).toContain("no-scrollbar");
+    // Tab buttons never compress past their label, so text/badges stay inside the pill.
+    expect(src).toContain("shrink-0 px-2 sm:px-3.5");
+    expect(src).toContain("whitespace-nowrap");
+  });
+});
