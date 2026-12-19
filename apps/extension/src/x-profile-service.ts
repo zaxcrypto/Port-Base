@@ -1,6 +1,8 @@
 import {
   asXProfilePayload,
+  X_PROFILE_CACHE_MAX_ENTRIES,
   X_PROFILE_CACHE_TTL_MS,
+  X_PROFILE_EMPTY_CACHE_TTL_MS,
   X_USER_ID,
   type XProfileFetchResult,
   type XProfileNetworkMode,
@@ -27,6 +29,8 @@ export interface XProfileServiceDeps {
   /** Optional session pruning for invalidate(): keys removed wholesale, no per-key value reads. */
   removeSession?: (keys: string[]) => Promise<void>;
   listSessionKeys?: () => Promise<string[]>;
+  /** Bound on cached profile entries in memory and session storage; defaults to X_PROFILE_CACHE_MAX_ENTRIES. */
+  maxEntries?: number;
   now: () => number;
 }
 
@@ -53,11 +57,44 @@ export function createXProfileService(deps: XProfileServiceDeps): {
   const inFlight = new Map<string, Promise<XProfileFetchResult>>();
   // Memory only: a failed answer is held back for ERROR_COOLDOWN_MS, never persisted to session.
   const lastErrorAt = new Map<string, { at: number; status: number }>();
+  // Insertion-ordered session keys written by this worker, so the LRU bound can prune oldest first.
+  const sessionOrder: string[] = [];
+  const maxEntries = deps.maxEntries ?? X_PROFILE_CACHE_MAX_ENTRIES;
   // Bumped on invalidate(): a fetch started before the bump must never repopulate the dropped entry.
   let cacheEpoch = 0;
 
+  /** Active payloads (connected or pending money) stay fresh 2m; empty unlinked answers 15m. */
+  const ttlForPayload = (payload: XProfilePayload): number =>
+    payload.connected || payload.pendingCount > 0 ? X_PROFILE_CACHE_TTL_MS : X_PROFILE_EMPTY_CACHE_TTL_MS;
+
   const fresh = (entry: CacheEntry | null): CacheEntry | null =>
-    entry && deps.now() - entry.at < X_PROFILE_CACHE_TTL_MS ? entry : null;
+    entry && deps.now() - entry.at < ttlForPayload(entry.result.payload) ? entry : null;
+
+  /** Sets a memory entry at MRU position and evicts least-recently-used keys beyond the bound. */
+  const remember = (key: string, entry: CacheEntry): void => {
+    memory.delete(key);
+    memory.set(key, entry);
+    while (memory.size > maxEntries) {
+      const oldest = memory.keys().next().value;
+      if (oldest === undefined) break;
+      memory.delete(oldest);
+    }
+  };
+
+  /** Records one session write and prunes the oldest `xprofile:*` keys past the bound. */
+  const writeSession = async (key: string, entry: CacheEntry): Promise<void> => {
+    const sKey = sessionKey(key);
+    await deps.writeSession(sKey, entry);
+    const at = sessionOrder.indexOf(sKey);
+    if (at !== -1) sessionOrder.splice(at, 1);
+    sessionOrder.push(sKey);
+    if (sessionOrder.length > maxEntries && deps.removeSession) {
+      const doomed = sessionOrder.splice(0, sessionOrder.length - maxEntries);
+      if (doomed.length > 0) await deps.removeSession(doomed).catch(() => {});
+    } else {
+      sessionOrder.splice(0, Math.max(0, sessionOrder.length - maxEntries));
+    }
+  };
 
   const asEntry = (value: unknown): CacheEntry | null => {
     if (typeof value !== "object" || value === null) return null;
@@ -85,9 +122,9 @@ export function createXProfileService(deps: XProfileServiceDeps): {
     // An invalidate() that landed mid-flight wins: this pre-settlement answer is already stale.
     if (status === 200 && payload && epoch === cacheEpoch) {
       const entry: CacheEntry = { at: deps.now(), result: { status, payload } };
-      memory.set(key, entry);
+      remember(key, entry);
       lastErrorAt.delete(key);
-      await deps.writeSession(sessionKey(key), entry).catch(() => {});
+      await writeSession(key, entry).catch(() => {});
       return { ok: true, status, payload, cached: false };
     }
     lastErrorAt.set(key, { at: deps.now(), status });
@@ -106,7 +143,10 @@ export function createXProfileService(deps: XProfileServiceDeps): {
       // pending list in memory and session storage, never stacking behind a cached miss.
       if (opts?.force === true) return fetchAndCache(key, handle, xUserId, networkMode, true);
       const hit = fresh(memory.get(key) ?? null);
-      if (hit) return Promise.resolve({ ok: true, status: hit.result.status, payload: hit.result.payload, cached: true });
+      if (hit) {
+        remember(key, hit);
+        return Promise.resolve({ ok: true, status: hit.result.status, payload: hit.result.payload, cached: true });
+      }
 
       // Inside the error cooldown the last failure is replayed without touching the network;
       // it expires on its own, so nothing is ever stuck in error.
@@ -122,7 +162,7 @@ export function createXProfileService(deps: XProfileServiceDeps): {
         const stored = asEntry(await deps.readSession(sessionKey(key)).catch(() => null));
         const sessionHit = stored && fresh(stored);
         if (sessionHit) {
-          memory.set(key, sessionHit);
+          remember(key, sessionHit);
           return { ok: true, status: sessionHit.result.status, payload: sessionHit.result.payload, cached: true };
         }
         return fetchAndCache(key, handle, xUserId, networkMode);
@@ -154,6 +194,10 @@ export function createXProfileService(deps: XProfileServiceDeps): {
         for (const key of [...map.keys()]) if (matches(key)) map.delete(key);
       }
       for (const key of [...inFlight.keys()]) if (matches(key)) inFlight.delete(key);
+      for (let i = sessionOrder.length - 1; i >= 0; i -= 1) {
+        const key = sessionOrder[i]!;
+        if (key.startsWith("xprofile:") && matches(key.slice("xprofile:".length))) sessionOrder.splice(i, 1);
+      }
       if (deps.listSessionKeys && deps.removeSession) {
         const keys = await deps.listSessionKeys().catch(() => [] as string[]);
         const doomed = keys.filter((key) => key.startsWith("xprofile:") && matches(key.slice("xprofile:".length)));

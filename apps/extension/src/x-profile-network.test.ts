@@ -278,3 +278,74 @@ test("Zone B expands 5 to 10 in place, links 10+ to the handle claim page, keeps
   // Reset on navigation and mode switch.
   assert.equal(widgetSrc.split("showAllPending = false;").length - 1 >= 3, true, "state + both reset sites");
 });
+
+test("worker service caches active payloads 2m and empty unlinked payloads 15m", async () => {
+  let now = 1_000_000;
+  const calls: string[] = [];
+  const empty = { connected: false, addresses: {}, isPrivate: false, pendingCount: 0, pendingItems: [] };
+  const service = createXProfileService({
+    fetcher: async (handle) => {
+      calls.push(handle);
+      return { status: 200, body: handle === "ghost" ? { ...empty, networkMode: "mainnet" } : { ...PAYLOAD, networkMode: "mainnet" } };
+    },
+    readSession: async () => undefined,
+    writeSession: async () => undefined,
+    now: () => now,
+  });
+  await service.get("alice", null, "mainnet");
+  await service.get("ghost", null, "mainnet");
+  assert.equal(calls.length, 2);
+
+  // 3 minutes in: the active payload expired but the empty negative cache still answers.
+  now += 180_000;
+  const active = await service.get("alice", null, "mainnet");
+  assert.equal(active.cached, false, "active payloads expire after the 2m TTL");
+  const ghost = await service.get("ghost", null, "mainnet");
+  assert.equal(ghost.cached, true, "empty unlinked payloads keep answering for 15m");
+  assert.equal(calls.length, 3);
+
+  // 16 minutes in: the negative cache expired too.
+  now += 16 * 60_000;
+  const ghostLate = await service.get("ghost", null, "mainnet");
+  assert.equal(ghostLate.cached, false, "the 15m negative TTL eventually refreshes");
+});
+
+test("worker service evicts least-recently-used entries past the cache bound", async () => {
+  let now = 1_000_000;
+  let calls = 0;
+  const session = new Map<string, unknown>();
+  const service = createXProfileService({
+    fetcher: async () => {
+      calls += 1;
+      return { status: 200, body: { ...PAYLOAD, networkMode: "mainnet" } };
+    },
+    readSession: async () => undefined,
+    writeSession: async (key, value) => {
+      session.set(key, value);
+    },
+    listSessionKeys: async () => [...session.keys()],
+    removeSession: async (keys) => {
+      for (const key of keys) session.delete(key);
+    },
+    maxEntries: 3,
+    now: () => now,
+  });
+  await service.get("a", null, "mainnet");
+  await service.get("b", null, "mainnet");
+  await service.get("c", null, "mainnet");
+  // Touch "a" so it is no longer the oldest entry.
+  await service.get("a", null, "mainnet");
+  await service.get("d", null, "mainnet");
+  assert.equal(calls, 4);
+
+  // "b" was the oldest untouched entry: it must re-fetch. "a" and "c" still hit.
+  const b = await service.get("b", null, "mainnet");
+  assert.equal(b.cached, false, "the LRU victim re-fetches");
+  const a = await service.get("a", null, "mainnet");
+  assert.equal(a.cached, true, "a recently touched entry survives eviction");
+  assert.equal(calls, 5);
+
+  // Session storage is pruned under the same bound.
+  const sessionKeys = [...session.keys()].filter((key) => key.startsWith("xprofile:"));
+  assert.ok(sessionKeys.length <= 3, `session holds at most 3 entries, got ${sessionKeys.length}`);
+});

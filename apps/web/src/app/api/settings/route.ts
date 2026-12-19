@@ -11,8 +11,10 @@ import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { authEnv } from "@/lib/auth";
 import { formatUsdc, parseUsdc } from "@/lib/chain";
 import { apiError, badRequest, mockResponse, guarded } from "@/lib/http";
+import { linkedIdentity } from "@/lib/identities";
 import { getTwoFactorPolicy, requireTwoFactorStepUp } from "@/lib/mfa";
 import { defaultNetworkMode, networkModeFromRequest } from "@/lib/network-mode";
+import { invalidateXProfilePublicCacheSafe } from "@/lib/x-profile-cache";
 import { getTodaySpentUnits } from "@/lib/outbound-spend";
 import { requireUser } from "@/lib/session";
 import { getSettings, updateSettings, type UserSettings } from "@/lib/settings";
@@ -176,6 +178,11 @@ async function handlePut(request: Request) {
     mfaVerified: twoFactor.enabled,
   });
   if (result.ok) {
+    // The public-pending switch changes what the X profile widget may show: refresh its cache.
+    if (rest.showPublicPendingOnX !== undefined) {
+      const xIdent = await linkedIdentity(db(), user.id, "x").catch(() => null);
+      if (xIdent) invalidateXProfilePublicCacheSafe({ handle: xIdent.username, xUserId: xIdent.accountId });
+    }
     const [spentUnits, links] = await Promise.all([getTodaySpentUnits(db(), user.id, new Date(), networkModeFromRequest(request)),
       linkedPlatforms(user.id),
     ]);

@@ -27,6 +27,7 @@ import { isUuid } from "./uuid";
 import { PLATFORM_INFO, type Platform } from "./platforms";
 import { isTelegramUsernameAccountId } from "./telegram";
 import { telegramShareUrl } from "./telegram-claim";
+import { invalidateXProfilePublicCacheSafe } from "./x-profile-cache";
 import { defaultPetAvatarFor } from "./profiles";
 import { findDotsRecipient } from "./recipients";
 import { getEffectiveSocialLimit, getSettings } from "./settings";
@@ -360,7 +361,7 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
     return { ok: false, reason: "chain_unavailable" };
   }
 
-  return db.transaction(async (tx): Promise<SendResult> => {
+  const sendResult = await db.transaction(async (tx): Promise<SendResult> => {
     // One send at a time per sender, so concurrent requests cannot together pass the limit or balance.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${sendLockKey(input.senderId)}))`);
 
@@ -517,6 +518,16 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
     }
     return { ok: true, payment: row, created: true };
   });
+
+  // A new X escrow changes the recipient's public pending list: drop the cached profile answer.
+  if (sendResult.ok && sendResult.created && input.platform === "x" && sendResult.payment.route === "escrow") {
+    invalidateXProfilePublicCacheSafe({
+      networkMode: mode,
+      handle: resolved.user.handle,
+      xUserId: recipientAccountId,
+    });
+  }
+  return sendResult;
 }
 
 /** How long one worker may hold a payment while submitting it before another may retry. */

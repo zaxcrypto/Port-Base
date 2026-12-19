@@ -12,6 +12,7 @@ import { CIRCLE_DONE, CIRCLE_FAILED, escrowEvents, same, type TrackingDeps } fro
 import { authEnv } from "./auth";
 import { telegramBotToken } from "./telegram";
 import { clearTelegramDmClaimButtons, notifySenderRefunded, notifyTelegramClaimParties } from "./telegram-claim";
+import { invalidateXProfilePublicCacheSafe } from "./x-profile-cache";
 import { log } from "./log";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
 
@@ -209,6 +210,13 @@ async function syncClaim(db: Database, row: PaymentRow, deps: TrackingDeps) {
         status: "Completed",
       },
     });
+    if (row.recipientPlatform === "x") {
+      invalidateXProfilePublicCacheSafe({
+        networkMode: row.networkMode,
+        handle: row.recipientHandle,
+        xUserId: row.recipientAccountId,
+      });
+    }
     // Receipt DMs to both Telegram parties; each is skipped silently when that party never started the bot.
     if (row.recipientPlatform === "telegram") {
       try {

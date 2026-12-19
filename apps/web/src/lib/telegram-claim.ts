@@ -8,6 +8,7 @@ import { primaryChainIdForMode } from "./chain";
 import { claimToken } from "./escrow";
 import { txUrl } from "./explorer";
 import { log } from "./log";
+import { invalidateXProfilePublicCacheSafe } from "./x-profile-cache";
 import { notifySafe } from "./notifications";
 import { PLATFORM_INFO } from "./platforms";
 import {
@@ -267,10 +268,18 @@ export async function notifyTelegramClaimParties(
  */
 export type RefundNotificationRow = Pick<
   typeof payments.$inferSelect,
-  "id" | "senderUserId" | "networkMode" | "amountUnits" | "feeUnits" | "recipientHandle" | "recipientPlatform"
+  "id" | "senderUserId" | "networkMode" | "amountUnits" | "feeUnits" | "recipientHandle" | "recipientPlatform" | "recipientAccountId"
 > & { tokenSymbol?: string | null; tokenDecimals?: number | null };
 
 export async function notifySenderRefunded(db: Database, row: RefundNotificationRow): Promise<void> {
+  // A refunded X escrow leaves the public profile's pending list: drop its cached answer.
+  if (row.recipientPlatform === "x") {
+    invalidateXProfilePublicCacheSafe({
+      networkMode: row.networkMode,
+      handle: row.recipientHandle,
+      xUserId: row.recipientAccountId,
+    });
+  }
   const amount = assetCommas(row.amountUnits - row.feeUnits, row.tokenDecimals);
   const recipient = `@${row.recipientHandle.replace(/^@/, "")} on ${PLATFORM_INFO[row.recipientPlatform].name}`;
   const text = `Your ${amount} ${rowSymbol(row)} transfer to ${recipient} expired unclaimed and has been refunded to your wallet.`;

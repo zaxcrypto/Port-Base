@@ -133,6 +133,7 @@ function initFloatingOrb(): void {
         },
         webOrigin: WEB_ORIGIN,
         getNetworkMode: () => sync.networkMode,
+        isSignedIn: () => sync.signedIn,
       })
     : null;
 
@@ -357,6 +358,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     extensionMode = asExtensionMode(stored[EXT_MODE_KEY]);
     applySyncedBrand();
     if (sync.networkMode !== previousMode) xProfileWidget?.setNetworkMode(sync.networkMode);
+    xProfileWidget?.setSignedIn(sync.signedIn);
     syncOrbActiveState();
   });
 
@@ -370,6 +372,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
       // The widget's cached payload is strictly mode-scoped: a flip re-fetches both zones so a
       // testnet payment can never render under the mainnet chrome (or the reverse).
       if (sync.networkMode !== previousMode) xProfileWidget?.setNetworkMode(sync.networkMode);
+      xProfileWidget?.setSignedIn(sync.signedIn);
     }
     if (EXT_MODE_KEY in changes) {
       extensionMode = asExtensionMode(changes[EXT_MODE_KEY].newValue);

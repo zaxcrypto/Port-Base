@@ -6,6 +6,7 @@ import { apiError, guarded } from "@/lib/http";
 import { log } from "@/lib/log";
 import { cachedLookupAccount } from "@/lib/lookup-cache";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
+import { getCachedXProfilePublic } from "@/lib/x-profile-cache";
 import { getXProfilePublic, normalizeXHandle, normalizeXUserId } from "@/lib/x-profile-public";
 
 export const maxDuration = 10;
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
     await connection();
 
     const ip = clientIp(request.headers);
-    const limited = await limitRequest(`public-x-profile:${ip}`, 30, 60 * 1000);
+    const limited = await limitRequest(`public-x-profile:${ip}`, 60, 60 * 1000);
     if (limited) {
       const nowMs = Date.now();
       if (nowMs - lastRateLimitWarnMs > 60_000) {
@@ -62,7 +63,7 @@ export async function GET(request: Request) {
       }
       return limited;
     }
-    const globalLimited = await limitRequest("public-x-profile-global", 600, 60 * 1000);
+    const globalLimited = await limitRequest("public-x-profile-global", 12_000, 60 * 1000);
     if (globalLimited) return globalLimited;
 
     // Strict param allowlist: unknown or repeated keys are rejected so `?handle=x&rand=123`
@@ -86,22 +87,25 @@ export async function GET(request: Request) {
     const networkMode = rawNetworkMode === "testnet" ? "testnet" : rawNetworkMode === "mainnet" || rawNetworkMode === null ? "mainnet" : null;
     if (networkMode === null) return apiError(400, "BAD_REQUEST", "Invalid networkMode");
 
-    let payload = await getXProfilePublic(db(), handle, { xUserId, networkMode });
-    // Unlinked handle with nothing pending by handle alone: one indexed existence check, then a
-    // cached paid lookup only when escrow candidates exist, so @handle -> userId lets the widget
-    // surface the waiting payments the first pass could not join.
-    if (!xUserId && !payload.connected && payload.pendingCount === 0) {
-      const hasCandidate = await hasPublicWaitingEscrowForXHandle(db(), handle, networkMode);
-      if (hasCandidate) {
-        const lookup = await cachedLookupAccount("x", handle);
-        if (lookup.ok) {
-          payload = await getXProfilePublic(db(), handle, { xUserId: lookup.user.userId, networkMode });
+    const payload = await getCachedXProfilePublic({ networkMode, handle, xUserId }, async () => {
+      let loaded = await getXProfilePublic(db(), handle, { xUserId, networkMode });
+      // Unlinked handle with nothing pending by handle alone: one indexed existence check, then a
+      // cached paid lookup only when escrow candidates exist, so @handle -> userId lets the widget
+      // surface the waiting payments the first pass could not join.
+      if (!xUserId && !loaded.connected && loaded.pendingCount === 0) {
+        const hasCandidate = await hasPublicWaitingEscrowForXHandle(db(), handle, networkMode);
+        if (hasCandidate) {
+          const lookup = await cachedLookupAccount("x", handle);
+          if (lookup.ok) {
+            loaded = await getXProfilePublic(db(), handle, { xUserId: lookup.user.userId, networkMode });
+          }
         }
       }
-    }
+      return loaded;
+    });
     return Response.json(payload, {
       headers: {
-        "cache-control": "public, max-age=0, s-maxage=3, stale-while-revalidate=5",
+        "cache-control": "public, max-age=15, s-maxage=60, stale-while-revalidate=300",
       },
     });
   });

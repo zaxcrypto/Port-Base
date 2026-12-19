@@ -115,43 +115,37 @@ export async function getXProfilePublic(
   // it - immune to handle renames and recycled handles - and only fall back to the handle string
   // when no ID is known at all.
   const xUserId = opts?.xUserId ?? null;
-  const [identity] = await db
-    .select({ userId: identities.userId, accountId: identities.accountId })
+  // One joined read answers everything a connected profile needs: the identity row itself plus the
+  // owner's settings, profile privacy, and both wallets (mainnet + testnet - each wallet row fans
+  // out into its own result row, so the limit headroom covers the two modes, never `.limit(1)`).
+  const joined = await db
+    .select({
+      userId: identities.userId,
+      accountId: identities.accountId,
+      showPublicPendingOnX: settings.showPublicPendingOnX,
+      profileIsPrivate: profiles.isPrivate,
+      walletMode: wallets.networkMode,
+      walletChain: wallets.blockchain,
+      walletAddress: wallets.address,
+    })
     .from(identities)
+    .leftJoin(settings, eq(settings.userId, identities.userId))
+    .leftJoin(profiles, eq(profiles.userId, identities.userId))
+    .leftJoin(wallets, eq(wallets.userId, identities.userId))
     .where(
       xUserId
         ? and(eq(identities.platform, "x"), isNull(identities.unlinkedAt), eq(identities.accountId, xUserId))
         : and(eq(identities.platform, "x"), isNull(identities.unlinkedAt), sql`lower(${identities.username}) = ${handle}`),
     )
-    .limit(1);
+    .limit(4);
 
-  const connected = Boolean(identity);
-  const targetAccountId = identity?.accountId ?? xUserId;
+  const connected = joined.length > 0;
+  const targetAccountId = joined[0]?.accountId ?? xUserId;
+  const walletRows = joined.filter((row) => row.walletAddress !== null);
 
-  const [walletRows, settingRows, profileRows, pendingRows] = await Promise.all([
-    connected
-      ? db
-          .select({ networkMode: wallets.networkMode, blockchain: wallets.blockchain, address: wallets.address })
-          .from(wallets)
-          .where(eq(wallets.userId, identity!.userId))
-      : Promise.resolve([]),
-    connected
-      ? db
-          .select({ showPublicPendingOnX: settings.showPublicPendingOnX })
-          .from(settings)
-          .where(eq(settings.userId, identity!.userId))
-          .limit(1)
-      : Promise.resolve([]),
-    connected
-      ? db
-          .select({ isPrivate: profiles.isPrivate })
-          .from(profiles)
-          .where(eq(profiles.userId, identity!.userId))
-          .limit(1)
-      : Promise.resolve([]),
-    // Pending escrows match on the numeric recipient account ID only - a recycled handle string
-    // can never expose the previous owner's payments.
-    targetAccountId
+  // Pending escrows match on the numeric recipient account ID only - a recycled handle string
+  // can never expose the previous owner's payments.
+  const pendingRows = await (targetAccountId
       ? db
           .select({
             tokenSymbol: payments.tokenSymbol,
@@ -181,21 +175,20 @@ export async function getXProfilePublic(
           )
           .orderBy(desc(payments.createdAt), desc(payments.id))
           .limit(MAX_PUBLIC_PENDING_PAYMENTS + 1)
-      : Promise.resolve([]),
-  ]);
+      : Promise.resolve([]));
 
-  const userHidesPending = connected ? settingRows[0]?.showPublicPendingOnX === false : false;
+  const userHidesPending = connected ? joined[0]?.showPublicPendingOnX === false : false;
 
   const baseMainnet =
-    walletRows.find((row) => row.networkMode === "mainnet" && row.blockchain === "BASE")?.address ??
-    walletRows.find((row) => row.networkMode === "mainnet")?.address ??
+    walletRows.find((row) => row.walletMode === "mainnet" && row.walletChain === "BASE")?.walletAddress ??
+    walletRows.find((row) => row.walletMode === "mainnet")?.walletAddress ??
     null;
-  const arcTestnet = walletRows.find((row) => row.networkMode === "testnet")?.address ?? null;
+  const arcTestnet = walletRows.find((row) => row.walletMode === "testnet")?.walletAddress ?? null;
 
   // Linked addresses show on X unless the profile is private: the public verification is the
   // product. `walletPublic` deliberately does not gate here - it governs receipts and Fazer-side
   // wallet views, surfaces where publishing the linkage is not inherent to using it.
-  const addressesPublic = connected && profileRows[0]?.isPrivate !== true;
+  const addressesPublic = connected && joined[0]?.profileIsPrivate !== true;
 
   const hasMore = !userHidesPending && pendingRows.length > MAX_PUBLIC_PENDING_PAYMENTS;
   const cappedRows = userHidesPending ? [] : pendingRows.slice(0, MAX_PUBLIC_PENDING_PAYMENTS);

@@ -12,6 +12,7 @@ import { scheduleRefundTimer } from "./qstash";
 import { findDotsRecipient } from "./recipients";
 import { notifySenderRefunded } from "./telegram-claim";
 import { same, type ChainLog } from "./tracking";
+import { invalidateXProfilePublicCacheSafe } from "./x-profile-cache";
 
 /**
  * The escrow indexer is the safety net under every other path. It stores each DotsPayEscrow event, then
@@ -181,6 +182,13 @@ async function repair(db: Database, e: Decoded, escrows: IndexOptions) {
         body: `@${claimed.recipientHandle} claimed ${formatUnits(claimed.amountUnits - claimed.feeUnits, claimed.tokenDecimals ?? 6)} ${(claimed.tokenSymbol ?? "USDC").toUpperCase()} on ${PLATFORM_INFO[claimed.recipientPlatform].name}.`,
         dedupeKey: `payment:claimed:${claimed.id}`,
       });
+      if (claimed.recipientPlatform === "x") {
+        invalidateXProfilePublicCacheSafe({
+          networkMode: claimed.networkMode,
+          handle: claimed.recipientHandle,
+          xUserId: claimed.recipientAccountId,
+        });
+      }
     }
   } else if (e.eventName === "Refunded") {
     const [refunded] = await db
