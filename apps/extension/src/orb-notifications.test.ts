@@ -1986,7 +1986,16 @@ test("orb voice bars track remote audio level rather than the local mute flag", 
     (node) => node.className === "notify-live-dots",
   );
   assert.ok(dots, "live dots container missing");
-  assert.deepEqual((dots.children as Array<{ style: { height?: string } }>).map((bar) => bar.style.height), ["9px", "10px", "9px"]);
+  assert.deepEqual(
+    (dots.children as Array<{ style: { transform?: string } }>).map((bar) => bar.style.transform),
+    ["scaleY(0.90)", "scaleY(1.00)", "scaleY(0.90)"],
+  );
+
+  dom.clearCall();
+  assert.deepEqual(
+    (dots.children as Array<{ style: { transform?: string } }>).map((bar) => bar.style.transform),
+    ["", "", ""],
+  );
 });
 
 test("orb pill morphs into live-call mode with handle, live timer, mute and solid red end controls", () => {
@@ -2086,6 +2095,11 @@ test("orb pill morphs into live-call mode with handle, live timer, mute and soli
   assert.ok(NOTIFY_PILL_STYLE.includes("box-shadow: none"));
   assert.ok(NOTIFY_PILL_STYLE.includes("border-radius: 999px"));
   assert.ok(NOTIFY_PILL_STYLE.includes("font-variant-numeric: tabular-nums"));
+  assert.ok(NOTIFY_PILL_STYLE.includes("min-width: 38px"));
+  assert.ok(NOTIFY_PILL_STYLE.includes("width: 256px; min-width: 256px;"));
+  assert.ok(NOTIFY_PILL_STYLE.includes("transform-origin: bottom center"));
+  assert.ok(NOTIFY_PILL_STYLE.includes("transition: transform 100ms linear, opacity 100ms linear"));
+  assert.ok(!NOTIFY_PILL_STYLE.includes("transition: height 100ms linear"));
   assert.ok(NOTIFY_PILL_STYLE.includes(".notify-action-mute"));
   assert.ok(NOTIFY_PILL_STYLE.includes("notify-live-dots"));
   assert.ok(NOTIFY_PILL_STYLE.includes('.notify-pill[data-mode="live-call"][data-connected] .notify-action-mute { display: grid; }'));
@@ -2489,6 +2503,14 @@ test("idle polling is fully open-only: no alarm, no idle timer, push wakeups sta
   assert.ok(bg.includes('self.addEventListener("notificationclick"'), "the MV3 worker registers a top-level notification click listener");
   assert.ok(bg.includes("handleExtensionPushPayload"), "push payloads route through the pure push handler");
   assert.ok(bg.includes("handleIncomingCallPush"), "incoming calls wake the active-call poller immediately");
+  const incomingPushSection = bg.slice(bg.indexOf("async function handleIncomingCallPush"), bg.indexOf("async function hasFocusedFazerTab"));
+  assert.ok(incomingPushSection.includes("applyPublishedCallState"), "incoming call push seeds activeCallState immediately");
+  assert.ok(incomingPushSection.includes("hasRealOrbPeerIdentity"), "incoming call push guards peer identity before seeding");
+
+  const acceptSection = bg.slice(bg.indexOf("type === ORB_ACCEPT_CALL_MESSAGE"), bg.indexOf("type === ORB_DECLINE_CALL_MESSAGE"));
+  assert.ok(acceptSection.includes("await initialCallStateReady;"), "orb accept waits for hydrated call state");
+  const declineSection = bg.slice(bg.indexOf("type === ORB_DECLINE_CALL_MESSAGE"), bg.indexOf("type === ORB_DECLINE_CALL_MESSAGE") + 1200);
+  assert.ok(declineSection.includes("await initialCallStateReady;"), "orb decline waits for hydrated call state");
   assert.ok(bg.includes("CALL_PUSH_DISCOVERY_MS"), "an incoming call push kicks the bounded 2-4 second discovery loop");
   assert.ok(bg.includes("Date.now() < callPushDiscoveryUntil"), "the discovery loop overrides idle state even before the first server snapshot lands");
   assert.ok(bg.includes("showPushFallbackNotification"), "userVisibleOnly pushes always have an OS notification fallback");

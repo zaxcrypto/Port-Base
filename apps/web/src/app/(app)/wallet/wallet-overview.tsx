@@ -219,10 +219,14 @@ export function WalletOverview({
     networkMode === "mainnet" && !isAssetHidden(assetVisibilityKeyForAsset("ETH"))
       ? (wallet?.ethUsdValue ?? 0)
       : 0;
+  const effectiveMultiChain =
+    persistedSnapshot?.multichain && Object.keys(persistedSnapshot.multichain).length > 0
+      ? { ...persistedSnapshot.multichain, ...multiChainBalances }
+      : multiChainBalances;
   const usdcTotalRaw = resolveWalletLiveTotal({
     remoteStatus: remote.status,
     walletBalance,
-    multiChainBalances,
+    multiChainBalances: effectiveMultiChain,
     multiChainLoading: isMultiChainLoading,
     primaryChainId: primaryChain,
   });
@@ -232,14 +236,14 @@ export function WalletOverview({
   const hiddenChainsDeduction = (() => {
     if (networkMode !== "testnet" || usdcTotalRaw === null) return 0;
     const walletBalanceKnown = typeof walletBalance === "number" && Number.isFinite(walletBalance);
-    const chainIds = new Set([...Object.keys(multiChainBalances), primaryChain]);
+    const chainIds = new Set([...Object.keys(effectiveMultiChain), primaryChain]);
     let sum = 0;
     for (const chainId of chainIds) {
       if (!isAssetHidden(assetVisibilityKeyForChain(chainId))) continue;
       if (chainId === primaryChain && walletBalanceKnown) {
         sum += walletBalance;
       } else {
-        const usdc = multiChainBalances[chainId]?.usdc;
+        const usdc = effectiveMultiChain[chainId]?.usdc;
         if (typeof usdc === "number" && Number.isFinite(usdc)) sum += usdc;
       }
     }

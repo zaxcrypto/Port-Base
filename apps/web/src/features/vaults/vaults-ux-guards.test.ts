@@ -238,6 +238,57 @@ describe("vault context network mode hydration", () => {
   });
 });
 
+describe("vault receipt post-tx position snapshots", () => {
+  it("snapshots post-tx position totals before calling deposit, withdraw, or repay", () => {
+    const depLive = read("src/features/vaults/components/vault-deposit-drawer-live.tsx");
+    const wdLive = read("src/features/vaults/components/vault-withdraw-drawer-live.tsx");
+    const repay = read("src/features/vaults/components/vault-repay-drawer.tsx");
+    expect(depLive).toContain("const projectedTotal = currentPosValue + parsedAmount;");
+    expect(depLive).toContain("txResult.newTotalPosition ?? currentPosValue");
+    expect(wdLive).toContain("const projectedRemaining = Math.max(0, currentPosValue - parsedAmount);");
+    expect(wdLive).toContain("txResult.remainingPosition ?? currentPosValue");
+    expect(repay).toContain("const projectedRemainingDebt = isFull ? 0 : Math.max(0, borrowedUsdc - actualRepay);");
+    expect(repay).toContain("repaidTx.remainingDebt.toFixed(2)");
+  });
+});
+
+describe("live vault liquidity and accrued yield", () => {
+  it("computes real withdrawable liquidity from Morpho allocations and falls back only when empty", async () => {
+    const { computeVaultAvailableLiquidityUsd } = await import("@/lib/morpho-base");
+    expect(
+      computeVaultAvailableLiquidityUsd(
+        [
+          { supplyAssetsUsd: 100_000, market: { collateralAsset: { symbol: "cbBTC" }, state: { liquidityAssetsUsd: 40_000 } } },
+          { supplyAssetsUsd: 25_000, market: { collateralAsset: { symbol: "wstETH" }, state: { liquidityAssetsUsd: 80_000 } } },
+          { supplyAssetsUsd: 10_000, market: null },
+        ],
+        200_000,
+      ),
+    ).toBe(75_000);
+    // Clamps to TVL and uses 35% estimate only when allocation breakdown is absent.
+    expect(computeVaultAvailableLiquidityUsd([], 100_000)).toBe(35_000);
+    expect(
+      computeVaultAvailableLiquidityUsd(
+        [{ supplyAssetsUsd: 150_000, market: null }],
+        100_000,
+      ),
+    ).toBe(100_000);
+  });
+
+  it("derives cost basis and unrealizedProfitUsdc from recorded deposit/withdraw history", () => {
+    const stateRoute = read("src/app/api/vaults/state/route.ts");
+    expect(stateRoute).toContain("const netCostBasis = Math.max(0, totalDeposited - totalWithdrawn);");
+    expect(stateRoute).toContain("position.unrealizedProfitUsdc = Number(Math.max(0, position.currentValueUsdc - netCostBasis).toFixed(6));");
+  });
+
+  it("reads on-chain ERC-4626 share decimals instead of hardcoding USDC's 6 decimals", () => {
+    const stateRoute = read("src/app/api/vaults/state/route.ts");
+    expect(stateRoute).toContain('functionName: "decimals"');
+    expect(stateRoute).toContain("formatUnits(shareBalances[vaultIndex], shareDecimals)");
+    expect(stateRoute).not.toContain("formatUnits(shareBalances[vaultIndex], 6)");
+  });
+});
+
 describe("vault mobile single-line alignment and marquee guards", () => {
   it("uses shared MarqueeText instead of ellipsis truncation on positions, borrow, and vault cards", () => {
     const marquee = read("src/components/marquee-text.tsx");

@@ -33,7 +33,7 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
   const [step, setStep] = useState<RepayStep>("input");
   const [amountStr, setAmountStr] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
-  const [repaidTx, setRepaidTx] = useState<{ amount: number; unlocked: number; txHash: string; explorerUrl: string | null } | null>(null);
+  const [repaidTx, setRepaidTx] = useState<{ amount: number; unlocked: number; remainingDebt: number; txHash: string; explorerUrl: string | null } | null>(null);
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [preflightNonce, setPreflightNonce] = useState(0);
 
@@ -102,8 +102,9 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
     }
     setStep("executing");
     try {
+      const projectedRemainingDebt = isFull ? 0 : Math.max(0, borrowedUsdc - actualRepay);
       const res = await repay(position.id, actualRepay, isFull, gasPreflight?.route);
-      setRepaidTx({ amount: actualRepay, unlocked: unlockedShares, txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
+      setRepaidTx({ amount: actualRepay, unlocked: unlockedShares, remainingDebt: projectedRemainingDebt, txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
       notifyAssetActivityChanged();
       setStep("success");
     } catch (err: unknown) {
@@ -262,7 +263,7 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
               expandedRows={[
                 { label: "Repaid", value: `${repaidTx.amount.toFixed(2)} USDC` },
                 { label: "Collateral Unlocked", value: `${formatStockAmount(repaidTx.unlocked)} ${position.collateralSymbol}` },
-                { label: "Remaining Debt", value: `$${Math.max(0, position.borrowedUsdc - repaidTx.amount).toFixed(2)}` },
+                { label: "Remaining Debt", value: `$${repaidTx.remainingDebt.toFixed(2)}` },
               ]}
               onDone={onClose}
               doneLabel="Done"

@@ -39,7 +39,7 @@ export function LiveVaultWithdrawDrawer({
   const [step, setStep] = useState<WithdrawStep>("input");
   const [amountStr, setAmountStr] = useState<string>("");
   const [isFullWithdraw, setIsFullWithdraw] = useState(false);
-  const [txResult, setTxResult] = useState<{ txHash: string; explorerUrl: string | null }>({ txHash: "", explorerUrl: null });
+  const [txResult, setTxResult] = useState<{ txHash: string; explorerUrl: string | null; remainingPosition?: number }>({ txHash: "", explorerUrl: null });
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [receiveOpen, setReceiveOpen] = useState(false);
   const onAnotherSite = useOnAnotherSite();
@@ -111,8 +111,9 @@ export function LiveVaultWithdrawDrawer({
     });
 
     try {
+      const projectedRemaining = Math.max(0, currentPosValue - parsedAmount);
       const res = await withdraw(vault.id, parsedAmount, isFullWithdraw, gasPreflight && gasPreflight.route !== "INSUFFICIENT_GAS" ? gasPreflight.route : undefined);
-      setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
+      setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null, remainingPosition: projectedRemaining });
       clearFlowState(scopedFlowKey(FLOW_KEYS.vault));
       notifyAssetActivityChanged();
       setStep("success");
@@ -329,7 +330,7 @@ export function LiveVaultWithdrawDrawer({
                   expandedRows={[
                     { label: "Vault", value: vault.name },
                     { label: "Redeemed Amount", value: `${parsedAmount.toFixed(2)} USDC` },
-                    { label: "Remaining Position", value: `${remainingPosition.toFixed(2)} USDC` },
+                    { label: "Remaining Position", value: `${(txResult.remainingPosition ?? currentPosValue).toFixed(2)} USDC` },
                     { label: "Timestamp", value: new Date().toLocaleString() },
                   ]}
                   onDone={onClose}

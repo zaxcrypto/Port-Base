@@ -95,4 +95,18 @@ describe("Gateway Deposit two-step wizard structure", () => {
     expect(enterEffect).toContain("isPreviewDisabled");
     expect(enterEffect).toContain("handlePreview");
   });
+
+  it("wraps completion FazerReceiptCard in a canonical card container for deposit, mint, and bridge", () => {
+    const claimSrc = readFileSync(resolve(__dirname, "gateway-claim-form.tsx"), "utf8");
+    const bridgeSrc = readFileSync(
+      resolve(__dirname, "../../../components/cctp-bridge-view.tsx"),
+      "utf8",
+    );
+    const wrapper = '<div className="rounded-[28px] bg-card border border-border/80 shadow-sm p-5 sm:p-6">';
+    for (const file of [src, claimSrc, bridgeSrc]) {
+      const idx = file.indexOf("<FazerReceiptCard");
+      expect(idx).toBeGreaterThan(-1);
+      expect(file.slice(Math.max(0, idx - 140), idx)).toContain(wrapper);
+    }
+  });
 });

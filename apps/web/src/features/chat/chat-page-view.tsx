@@ -64,6 +64,7 @@ import { TwitterVerifiedBadge } from "@/components/twitter-verified-badge";
 import { AppleEmojiText } from "@/components/apple-emoji";
 import { AppleEmojiPicker } from "@/components/apple-emoji-picker";
 import { DrawerPortal } from "@/components/drawer-shell";
+import { WizardFooter } from "@/components/wizard-footer";
 import { AssetTokenIcon } from "@/components/asset-token-icon";
 import { UserProfileDrawer } from "@/components/user-profile-drawer";
 import { useSelfProfileData } from "@/features/profile/use-self-profile";
@@ -206,6 +207,7 @@ export function ChatPageView({
   const [isSettingsWizardOpen, setIsSettingsWizardOpen] = useState(false);
   const [chatSettingsInitialView, setChatSettingsInitialView] = useState<"root" | "chat-lock">("root");
   const [isContactProfileOpen, setIsContactProfileOpen] = useState(false);
+  const [isCallConfirmOpen, setIsCallConfirmOpen] = useState(false);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
 
   // In-chat message search state
@@ -910,7 +912,7 @@ export function ChatPageView({
                   <button
                     type="button"
                     onClick={() => {
-                      void startCall(activeConversation.id);
+                      setIsCallConfirmOpen(true);
                     }}
                     className="size-9 rounded-full flex items-center justify-center text-foreground hover:bg-muted active:scale-95 transition-all cursor-pointer"
                     title={`Call ${activeConversation.friend.name}`}
@@ -3427,7 +3429,7 @@ export function ChatPageView({
           }}
           onStartCall={() => {
             setIsContactProfileOpen(false);
-            if (activeConversation) void startCall(activeConversation.id);
+            if (activeConversation) setIsCallConfirmOpen(true);
           }}
           onSearchInChat={() => {
             textareaRef.current?.focus();
@@ -3545,6 +3547,85 @@ export function ChatPageView({
                 {verifyingLock ? "Verifying…" : "Unlock Folder"}
               </button>
             </form>
+          </motion.div>
+        ) : null}
+      </DrawerPortal>
+
+      {/* Voice Call Confirmation Wizard (prevents accidental one-tap dialing) */}
+      <DrawerPortal
+        isOpen={isCallConfirmOpen && Boolean(activeConversation)}
+        onClose={() => setIsCallConfirmOpen(false)}
+        zIndex="z-[110]"
+      >
+        {activeConversation ? (
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Voice Call"
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] transform-gpu"
+          >
+            <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 shrink-0" />
+
+            <div className="relative flex items-center justify-between px-5 sm:px-6 pt-3.5 pb-3 border-b border-border/40 shrink-0">
+              <span className="size-8 shrink-0" aria-hidden="true" />
+              <h2 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-foreground text-center px-2">
+                Voice Call
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsCallConfirmOpen(false)}
+                aria-label="Close"
+                className="size-8 rounded-full bg-muted/60 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center text-center px-5 sm:px-6 py-6 gap-2.5">
+              <Image
+                src={activeConversation.friend.avatar || "/ai-avatars/grok-bot.svg"}
+                alt=""
+                width={56}
+                height={56}
+                unoptimized
+                referrerPolicy="no-referrer"
+                className="size-14 rounded-full object-cover ring-1 ring-border/70"
+              />
+              <p className="text-[16px] font-bold tracking-tight text-foreground">
+                {activeConversation.friend.name}
+              </p>
+              <p className="text-[13.5px] font-medium text-muted-foreground">
+                Call {activeConversation.friend.handle ? `@${activeConversation.friend.handle.replace(/^@+/, "")}` : activeConversation.friend.name}?
+              </p>
+            </div>
+
+            <WizardFooter hairline className="px-5 sm:px-6 bg-card">
+              <div className="grid grid-cols-2 gap-2.5 w-full">
+                <button
+                  type="button"
+                  onClick={() => setIsCallConfirmOpen(false)}
+                  className="h-11 rounded-full bg-white text-neutral-900 border border-black/10 shadow-[0_2px_8px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] hover:bg-neutral-50 dark:bg-[#12151c] dark:text-white dark:border-white/15 dark:shadow-[0_2px_8px_rgba(0,0,0,0.4)] dark:hover:bg-[#1a1e27] text-[14px] font-semibold active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = activeConversation.id;
+                    setIsCallConfirmOpen(false);
+                    void startCall(targetId);
+                  }}
+                  className="h-11 rounded-full bg-theme-btn text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 shadow-none active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Phone className="size-4 stroke-[2.2]" aria-hidden="true" />
+                  <span>Call</span>
+                </button>
+              </div>
+            </WizardFooter>
           </motion.div>
         ) : null}
       </DrawerPortal>

@@ -26,6 +26,7 @@ Every new flow, modal, sheet, verification step, lock gate, card, or loading sta
 | UI Need | Component | File Path | Usage Rule |
 | --- | --- | --- | --- |
 | Wizard / Modal / Sheet | `DrawerPortal` (FAZER_WIZARD) | `apps/web/src/components/drawer-shell.tsx` | Always wrap multi-step, inspection, and verification flows in this bottom-connected sheet (`rounded-t-[36px]`, drag handle, centers over `<main>` on xl+). |
+| Stacked Card Deck Lists | `STACKED_CARD_CLASS`, `STACKED_CARD_OVERLAP` | `apps/web/src/lib/stacked-card.ts` | Mandatory overlapping card-deck styling (`rounded-[24px]`, `-mt-3` overlap, subtle top shadow) inside `<ul className="flex flex-col">` for all token, activity, notification, refund, and history lists. Tapping any row opens full details in a `DrawerPortal` (`FAZER_WIZARD`) bottom sheet - never an inline slide-down accordion. |
 | 2FA / PIN / Passkey / TOTP Verification | `MfaLockGate`, `PinPad`, `ApprovalPrompt`, `FloatingApprovalSheet`, `AppLockGate` | `apps/web/src/components/mfa-lock-gate.tsx`, `apps/web/src/components/pin-pad.tsx`, `apps/web/src/components/approval-prompt.tsx`, `apps/web/src/components/floating-approval-sheet.tsx`, `apps/web/src/components/app-lock-gate.tsx` | Reuse for every unlock, step-up approval, and method-chooser flow - never hand-roll a new verification UI. |
 | Boot / Splash Screen | `FazerBootScreen` | `apps/web/src/components/fazer-boot.tsx` | The ONLY allowed initial loading view: original rounded-edge `/brand/fazer-icon-3d.svg` logo + live shimmer `Fazer` wordmark, light/dark aware. Never a blank white screen. |
 | Loading / Locked Background | `BlurredHomeSkeleton` | `apps/web/src/components/mfa-lock-gate.tsx` | Required background behind every locked/gated/loading state - never blank or white screens. |
@@ -211,32 +212,31 @@ Used for primary confirmation actions (`[ Start Bridge ]`, `[ Review > ]`, `[ De
 
 ---
 
-## 6. Transaction History - Collapsed & Expandable Design
+## 6. Transaction History & List Rows - Overlapping Stacked Card Deck + `Fazer_Wizard`
 
 ### 6.1 Architectural Principle
-Transaction history items must NEVER display every piece of metadata immediately. Showing full hashes, timestamps, transfer IDs, and network details inside collapsed rows creates unacceptable visual clutter.
+Transaction history, token, notification, refund, and DeFi activity items must NEVER display every piece of metadata inline and must NEVER use old flat `space-y-2` inline-accordion rows. Every list uses Fazer's signature overlapping stacked card deck, and tapping any row opens a clean bottom-anchored `Fazer_Wizard` (`DrawerPortal`) detail sheet.
 
-### 6.2 Default Collapsed State
-Each transaction row must be an ultra-clean, 1-line compact row:
+### 6.2 Signature Overlapping Stacked Card Deck (Default Collapsed State)
+Always import `STACKED_CARD_CLASS` and `STACKED_CARD_OVERLAP` from `apps/web/src/lib/stacked-card.ts` inside `<ul className="flex flex-col">` (never `space-y-2`):
+```tsx
+<li className={cn(STACKED_CARD_CLASS, index > 0 && STACKED_CARD_OVERLAP)}>
+  <button type="button" onClick={() => setSelected(item)} className="flex w-full items-center justify-between gap-2.5 px-[18px] py-4 sm:px-5 sm:py-[18px] text-left cursor-pointer">
+    ...
+  </button>
+</li>
 ```
-[Chain Logo]  Deposit from Arc Network         +100.00 USDC  ∨
-[Chain Logo]  Claim to Base                    -200.00 USDC  ∨
-```
-- **Left**: Authentic circular chain logo (22px), followed by clear transaction summary (`Deposit from [Chain]` / `Claim to [Chain]`).
-- **Right**: Clean signed amount (`+100.00 USDC` in emerald green for deposits, `-200.00 USDC` in neutral ink for claims) and a smooth animated `ChevronDown` indicator.
-- ❌ **No clutter**: No visible hash, no timestamp, no mode label, and no transfer ID in the collapsed view.
+- **Left**: Official circular/squircle avatar or token icon, bold primary title (`@handle`, asset name, or event title), and 1 concise muted subtitle line (`Sent · Dec 19`, `Swap · Completed`, `USDC · $1.00`).
+- **Right**: Crisp bold amount (`fazer-num`, `whitespace-nowrap`) with optional muted token unit (or relative timestamp for Notifications).
+- **No inline chevrons or dumps**: No `ChevronDown` accordion toggle, no visible hash, no transfer ID, and no inline details drawer inside the list.
+- **Canonical reference surfaces**: Home Tokens (`token-chain-list.tsx`), Activity (`activity.tsx`), Notifications (`notifications-drawer.tsx`), Vault Activity (`vault-activity-list.tsx`), Asset Detail History (`asset-detail-sheet.tsx`), and Refunds (`refunds-view.tsx`).
 
-### 6.3 Expanded Accordion Drawer (On Click)
-Clicking an individual transaction smoothly expands a dedicated details drawer via Framer Motion accordion physics (`duration: 0.22, ease: "easeOut"`).
-
-**Revealed Details Order (Strictly Single Occurrence Each)**:
-1. **Status**: `Available` (with green check) or `Indexing Deposit...` (with spinner)
-2. **Network**: `[Chain Logo] [Network Name]`
-3. **Execution Mode**: `Direct Mint` or `Forwarding Service`
-4. **Date and Time**: Full formatted date and time (`Nov 5, 2026, 5:46 AM`)
-5. **Recipient**: (if external wallet claim) formatted mono address with 1-click copy icon
-6. **Gateway Transfer ID**: with 1-click copy icon
-7. **Transaction Hash**: formatted `0x...` with 1-click copy icon
+### 6.3 Detail Inspection via `Fazer_Wizard` (`DrawerPortal`) Bottom Sheet
+Clicking any stacked card opens a canonical bottom-anchored `DrawerPortal` sheet (`rounded-t-[36px]`, drag handle, centered title, circular `X` close button):
+1. **Hero**: Avatar/logo, primary title, large signed amount (`text-[26px] font-bold fazer-num`), and concise status line.
+2. **Grouped Metadata Card** (`rounded-[22px] bg-muted/40 dark:bg-muted/20 border border-border/60 px-4 py-3 space-y-2.5 text-[12.5px] sm:text-[13px]`): single occurrence of each property (Status, To/From with copy, Network icon + name, Date/Time, Transaction Hash with copy + explorer link, optional Code/Payment ID).
+3. **Pinned Bottom Action**: Render the primary action (`Claim`, `Copy Claim Link`, `View Transaction`, etc.) inside `WizardFooter` so it stays anchored at the bottom of the sheet.
+4. **Hard Ban on Inline History Accordions**: Never build new inline slide-down accordions for transaction, notification, refund, or activity lists. (Only non-obvious Settings rows like Internal limits / Daily limit keep a 1-line inline expansion.)
 
 ### 6.4 Pagination Rules (10 Transactions per Page)
 - **Strict Limit**: History must be paginated at strictly **10 transactions per page** (`PAGE_SIZE = 10`).
@@ -405,8 +405,8 @@ The main navigation rail (`@/components/app-nav.tsx`) must strictly follow the c
 | **Left RailNav random item order** | Canonical order: Home, Send, Claim, Bridge, Vault, Gateway, Chat, Settings | Strictly maintain the canonical 8-item navigation rail order. |
 | **Yellow / orange lightning icon next to Direct Mint & Forwarding** | Removed yellow icons; clean text labels with neutral indicators | Never introduce yellow, orange, or arbitrary bright icon colors without an explicit design token requirement. |
 | **Arbitrary colored text & background highlights** | Clean typography on porcelain/midnight canvas | Never highlight ordinary text using colored background containers or decorative badges. |
-| **All transaction details shown immediately in history** | Compact 1-line collapsed row (`[Logo] Deposit +100 USDC ∨`) | Keep default history view clean and compact; reveal metadata only on user click. |
-| **Static unexpandable transaction history** | Interactive slide-down accordion drawer with smooth Framer Motion | Every history item must be independently expandable and collapsible on click. |
+| **All transaction details shown immediately in history** | Compact 2-line overlapping stacked card (`STACKED_CARD_CLASS` + `STACKED_CARD_OVERLAP`) | Keep every list row clean and compact; reveal full metadata only inside a `DrawerPortal` (`FAZER_WIZARD`) detail sheet on click. |
+| **Static or old inline-accordion transaction/refund rows (`space-y-2` + `ChevronDown`)** | Overlapping stacked card deck opening a `DrawerPortal` (`FAZER_WIZARD`) detail sheet with pinned `WizardFooter` | Never use flat `space-y-2` inline accordions for Tokens, Activity, Notifications, Refunds, or History - always use `STACKED_CARD_CLASS` / `STACKED_CARD_OVERLAP` + `DrawerPortal`. |
 | **Duplicate "Date and Time" & "Execution Mode" lines in drawer** | Single occurrence of each metadata property in logical order | Audit drawer items to ensure zero duplicated property rows. |
 | **Infinite transaction loading causing clutter and lag** | Paginated list with 10 transactions per page (`PAGE_SIZE = 10`) | Never render unbounded transaction lists; provide clean centered `(< Previous) [1] [2] (Next >)` controls. |
 | **Bright blue lightning icon in Quick Actions header** | Clean text-only `Quick Action` header | Do not add bright colored icons or badges to clean section headers. |
