@@ -140,7 +140,9 @@ export function TelegramClaim({ token }: { token: string }) {
   // authenticates the poll (the Mini App has no session cookie), a failureReason or HTTP error stops
   // the spinner, and forty quiet polls means the settlement timed out.
   useEffect(() => {
-    if (step !== "done" || !payment?.id) return;
+    // Nothing to poll once settlement already landed or the payment is claimed: the receipt is
+    // final, and another status call could only resurrect a spinner under it.
+    if (step !== "done" || !payment?.id || settlement.settled || payment.status === "claimed") return;
     let cancelled = false;
     let attempts = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -208,7 +210,7 @@ export function TelegramClaim({ token }: { token: string }) {
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [step, payment?.id, initData, pollNonce]);
+  }, [step, payment?.id, payment?.status, settlement.settled, initData, pollNonce]);
 
   const verifyPassword = async () => {
     if (!payment || !password || busy) return;
@@ -256,6 +258,10 @@ export function TelegramClaim({ token }: { token: string }) {
         return;
       }
       setClaimedTo(json.to ?? null);
+      // A fresh claim starts a clean poll: stale settled/failed state from an earlier attempt
+      // can never leak into the new round.
+      setPollOutcome({ kind: "pending" });
+      setSettlement({ settled: false, txHash: null, explorerUrl: null });
       setStep("done");
     } catch {
       setSubmitError("Couldn't reach Fazer. Check your connection and try again.");
@@ -306,6 +312,13 @@ export function TelegramClaim({ token }: { token: string }) {
     setAddress(checked.address);
     setStep("confirm");
   };
+
+  // The failure banner and the receipt can never share the screen: a settled or claiming poll
+  // paints the receipt, and only its absence lets a failed or timed-out outcome show instead.
+  const showReceipt = Boolean(
+    payment && (payment.status === "claimed" || settlement.settled || (step === "done" && pollOutcome.kind !== "failed" && pollOutcome.kind !== "timed_out")),
+  );
+  const showPollFailure = !showReceipt && step === "done" && (pollOutcome.kind === "failed" || pollOutcome.kind === "timed_out");
 
   /* ---------- screens ---------- */
 
@@ -470,7 +483,7 @@ export function TelegramClaim({ token }: { token: string }) {
           </div>
         )}
 
-        {step === "done" && (pollOutcome.kind === "failed" || pollOutcome.kind === "timed_out") && (
+        {showPollFailure && (
           <div className="text-center space-y-3 py-1">
             <h3 className="text-[18px] font-bold text-foreground tracking-tight">
               {pollOutcome.kind === "failed" ? "Claim didn't complete" : "Still confirming"}
@@ -492,7 +505,7 @@ export function TelegramClaim({ token }: { token: string }) {
           </div>
         )}
 
-        {(payment.status === "claimed" || (step === "done" && pollOutcome.kind !== "failed" && pollOutcome.kind !== "timed_out")) && (
+        {showReceipt && payment && (
           <FazerReceiptCard
             title={step === "done" && !settlement.settled ? "Claiming Payment" : "Claimed"}
             subtitle={step === "done"
@@ -565,21 +578,25 @@ export function TelegramClaim({ token }: { token: string }) {
             <div className="space-y-1.5 text-center">
               <h3 className="text-[17px] font-bold text-foreground tracking-tight">Choose where to claim</h3>
               <p className="text-[13px] text-muted-foreground">
-                {showUsdc(payment.receive)} {symbol} on {payment.networkMode === "testnet" ? "Arc" : "Base"}. Pick your Fazer wallet or any external {payment.networkMode === "testnet" ? "Arc" : "Base"} address.
+                {preview?.canClaimToFazer
+                  ? `${showUsdc(payment.receive)} ${symbol} on ${payment.networkMode === "testnet" ? "Arc" : "Base"}. Pick your Fazer wallet or any external ${payment.networkMode === "testnet" ? "Arc" : "Base"} address.`
+                  : `${showUsdc(payment.receive)} ${symbol} on ${payment.networkMode === "testnet" ? "Arc" : "Base"}. Claim to any external ${payment.networkMode === "testnet" ? "Arc" : "Base"} address, or sign in to Fazer to claim to a Fazer wallet.`}
               </p>
             </div>
             <div className="space-y-2.5">
+              {preview?.canClaimToFazer ? (
+                <Button
+                  size="lg"
+                  className="w-full rounded-full"
+                  disabled={busy}
+                  onClick={() => void claim()}
+                >
+                  <Wallet aria-hidden="true" />
+                  Claim to Fazer Wallet
+                </Button>
+              ) : null}
               <Button
-                size="lg"
-                className="w-full rounded-full"
-                disabled={busy}
-                onClick={() => void claim()}
-              >
-                <Wallet aria-hidden="true" />
-                Claim to Fazer Wallet
-              </Button>
-              <Button
-                variant="secondary"
+                variant={preview?.canClaimToFazer ? "secondary" : undefined}
                 size="lg"
                 className="w-full rounded-full"
                 disabled={busy}
@@ -588,6 +605,17 @@ export function TelegramClaim({ token }: { token: string }) {
                 <ExternalLink aria-hidden="true" />
                 Claim to External Wallet
               </Button>
+              {!preview?.canClaimToFazer ? (
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  className="w-full rounded-full"
+                  disabled={busy}
+                  onClick={() => void signIn()}
+                >
+                  Sign in to Fazer
+                </Button>
+              ) : null}
             </div>
             {needsFazerAccount && (
               <div className="rounded-2xl border border-border bg-muted/40 p-4 space-y-3">

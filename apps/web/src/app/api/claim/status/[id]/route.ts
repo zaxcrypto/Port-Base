@@ -19,7 +19,8 @@ import { apiError, guarded } from "@/lib/http";
 import { linkedIdentities } from "@/lib/identities";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { requireUserAllowingSetup } from "@/lib/session";
-import { miniAppTelegramUserId } from "@/lib/telegram";
+import { telegramBotToken, verifyTelegramInitData } from "@/lib/telegram";
+import { telegramRecipientMatch } from "@/lib/telegram-claim";
 import { isUuid } from "@/lib/uuid";
 
 /**
@@ -48,27 +49,38 @@ async function handleGet(request: NextRequest, ctx: RouteContext<"/api/claim/sta
     request.cookies.get(claimCookieName(authEnv().BETTER_AUTH_URL))?.value,
   );
   let authorized = Boolean(
-    oauth && oauth.platform === initial.recipientPlatform && oauth.accountId === initial.recipientAccountId,
+    oauth &&
+      oauth.platform === initial.recipientPlatform &&
+      (oauth.accountId === initial.recipientAccountId ||
+        (oauth.platform === "telegram" &&
+          Boolean(telegramRecipientMatch(initial, { id: oauth.accountId, username: oauth.username })))),
   );
   if (!authorized) {
     const user = await requireUserAllowingSetup();
     if (!(user instanceof Response)) {
       const linked = await linkedIdentities(database, user.id);
       authorized = linked.some(
-        (a) => a.platform === initial.recipientPlatform && a.accountId === initial.recipientAccountId,
+        (a) =>
+          a.platform === initial.recipientPlatform &&
+          (a.accountId === initial.recipientAccountId ||
+            (a.platform === "telegram" &&
+              Boolean(telegramRecipientMatch(initial, { id: a.accountId, username: a.username })))),
       );
     }
   }
   if (!authorized && initial.recipientPlatform === "telegram") {
     // The Mini App poll has no session cookies: signed initData in the header proves the same
     // Telegram account the payment is locked to. A missing bot token throws, so wrap it and
-    // fail closed instead of 500ing.
+    // fail closed instead of 500ing. Username-addressed payments match via telegramRecipientMatch
+    // (pseudo-ID or boundTelegramUserId), not the raw account id.
     const initData = request.headers.get("x-telegram-init-data");
-    try {
-      const telegramUserId = initData ? miniAppTelegramUserId(initData) : null;
-      authorized = telegramUserId !== null && telegramUserId === initial.recipientAccountId;
-    } catch {
-      authorized = false;
+    if (initData && initData.length <= 8192) {
+      try {
+        const verified = verifyTelegramInitData(initData, { botToken: telegramBotToken() });
+        authorized = Boolean(telegramRecipientMatch(initial, verified));
+      } catch {
+        authorized = false;
+      }
     }
   }
   if (!authorized) {
