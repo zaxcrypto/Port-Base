@@ -38,6 +38,8 @@ import { formatUnits } from "viem";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { AssetTokenIcon } from "@/components/asset-token-icon";
 import { AssetLogoStack } from "@/components/claim-assets";
+import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
+import { registryEntryBySymbol } from "@/lib/tokenized-stock-registry";
 import { TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
 import { PLATFORMS, PLATFORM_NAMES, type Platform } from "@/lib/platforms";
 import { cn } from "@/lib/utils";
@@ -100,7 +102,10 @@ const fmtUnits = (units: bigint) => usdc.format(Number(units) / 1_000_000);
 const fmtTokenUnits = (units: bigint, decimals: number) =>
   decimals === 6 ? fmtUnits(units) : commaDecimal(formatUnits(units, decimals));
 const fmtItemAmount = (item: RefundItem) => fmtTokenUnits(BigInt(item.units), item.decimals ?? 6);
-const itemSymbol = (item: RefundItem) => (item.token ?? "USDC").toUpperCase();
+const itemSymbol = (item: RefundItem) => {
+  const raw = item.token ?? "USDC";
+  return registryEntryBySymbol(raw)?.bareTicker ?? raw.toUpperCase();
+};
 /** Per-token totals - a mixed batch of refunds is never summed into one "USDC" figure. */
 const tokenTotals = (items: RefundItem[]) => {
   const byToken = new Map<string, { decimals: number; units: bigint }>();
@@ -478,7 +483,6 @@ function DrawerClaimWizard({
   return (
     <DrawerPortal isOpen onClose={onClose} zIndex="z-[110]">
       <motion.div
-        layout
         role="dialog"
         aria-modal="true"
         initial={{ y: "100%" }}
@@ -486,7 +490,6 @@ function DrawerClaimWizard({
         exit={{ y: "100%" }}
         transition={{
           y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-          layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
         }}
         className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[90dvh] transform-gpu"
       >
@@ -513,28 +516,25 @@ function DrawerClaimWizard({
   );
 }
 
-/* ---------------- Expandable row (matches /activity PaymentRow 1:1) ---------------- */
+/* ---------------- Stacked card row & FAZER_WIZARD details sheet ---------------- */
 
 function RefundRow({
   item,
   bucket,
   now,
-  expanded,
-  onToggle,
+  index,
+  onSelect,
   onClaim,
 }: {
   item: RefundItem;
   bucket: "ready" | "waiting" | "refunded";
   now: number;
-  expanded: boolean;
-  onToggle: () => void;
+  index: number;
+  onSelect: () => void;
   onClaim: () => void;
 }) {
-  const [refundMode] = useNetworkMode();
-  const homeChain = primaryChainIdForMode(refundMode);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const net = chainInfo(homeChain, refundMode);
   const formattedAmount = fmtItemAmount(item);
+  const symbol = itemSymbol(item);
   const countdown = item.expiresAt ? timeLeft(item.expiresAt, now) : null;
 
   const subtitle =
@@ -548,38 +548,13 @@ function RefundRow({
           ? `Refunded · ${formatShortDate(item.refundedAt)}`
           : "Refunded";
 
-  const statusText =
-    bucket === "ready" ? "Ready to claim" : bucket === "waiting" ? "Waiting" : "Refunded";
-
-  const primaryTxHash = bucket === "refunded" ? item.refundTxHash ?? item.depositTxHash : item.depositTxHash;
-  const codeDisplay = item.claimCode ? `#${item.claimCode}` : item.depositId ? `Payment #${item.depositId}` : null;
-  const codeCopyValue = item.claimCode ? `#${item.claimCode}` : item.depositId ?? null;
-  const codeLabel = item.claimCode ? "Code" : "Payment";
-
-  const handleCopy = (key: string, value: string, label: string) => {
-    void navigator.clipboard?.writeText(value);
-    setCopiedKey(key);
-    toast.success(`${label} copied`);
-    setTimeout(() => {
-      setCopiedKey((prev) => (prev === key ? null : prev));
-    }, 2000);
-  };
-
   return (
-    <li
-      className={cn(
-        "rounded-[20px] transition-all duration-200 overflow-hidden border",
-        expanded
-          ? "bg-slate-50/80 dark:bg-secondary/60 border-border/90 shadow-xs"
-          : "bg-muted/30 hover:bg-muted/50 border-border/60 hover:border-border/80",
-      )}
-    >
-      {/* Collapsed 2-line row matching /activity */}
-      <div className="flex w-full items-center gap-2 px-3 py-2.5 select-none">
+    <li className={cn(STACKED_CARD_CLASS, index > 0 && STACKED_CARD_OVERLAP)}>
+      {/* Clean 2-line collapsed row matching /activity: tapping opens the Refund details sheet. */}
+      <div className="flex w-full items-center gap-2 px-[18px] py-4 sm:px-5 sm:py-[18px] select-none">
         <button
           type="button"
-          onClick={onToggle}
-          aria-expanded={expanded}
+          onClick={onSelect}
           className="flex flex-1 min-w-0 items-center justify-between gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring cursor-pointer"
         >
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -598,18 +573,18 @@ function RefundRow({
             {bucket === "refunded" ? (
               <span className="text-[13.5px] sm:text-[14px] font-bold tracking-tight whitespace-nowrap fazer-num text-success">
                 +{formattedAmount}{" "}
-                <span className="text-[11.5px] font-semibold text-muted-foreground">{(item?.token ?? "USDC").toUpperCase()}</span>
+                <span className="text-[11.5px] font-semibold text-muted-foreground">{symbol}</span>
               </span>
             ) : bucket === "waiting" ? (
               <span className="inline-flex items-center gap-1 text-[13.5px] sm:text-[14px] font-bold tracking-tight whitespace-nowrap fazer-num text-foreground">
                 <Clock3 className="size-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
                 <span>{formattedAmount}</span>
-                <span className="text-[11.5px] font-semibold text-muted-foreground">{(item?.token ?? "USDC").toUpperCase()}</span>
+                <span className="text-[11.5px] font-semibold text-muted-foreground">{symbol}</span>
               </span>
             ) : (
               <span className="text-[13.5px] sm:text-[14px] font-bold tracking-tight whitespace-nowrap fazer-num text-foreground">
                 {formattedAmount}{" "}
-                <span className="text-[11.5px] font-semibold text-muted-foreground">{(item?.token ?? "USDC").toUpperCase()}</span>
+                <span className="text-[11.5px] font-semibold text-muted-foreground">{symbol}</span>
               </span>
             )}
           </div>
@@ -622,204 +597,270 @@ function RefundRow({
               e.stopPropagation();
               onClaim();
             }}
-            className="shrink-0 h-7 px-3 rounded-full bg-theme-btn text-white text-[11.5px] font-bold shadow-none! active:scale-[0.97] transition-all cursor-pointer"
+            className="shrink-0 h-7 px-3 rounded-full bg-theme-btn text-white text-[11.5px] font-bold shadow-none! active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
           >
             Claim
           </button>
         ) : null}
-
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-label={expanded ? "Collapse details" : "Expand details"}
-          className="p-0.5 text-muted-foreground/60 hover:text-foreground transition-colors cursor-pointer shrink-0"
-        >
-          <ChevronDown
-            className={cn(
-              "size-4 transition-transform duration-200",
-              expanded && "rotate-180 text-foreground",
-            )}
-            aria-hidden="true"
-          />
-        </button>
       </div>
+    </li>
+  );
+}
 
-      {/* Smooth downside expand accordion */}
-      <AnimatePresence initial={false}>
-        {expanded ? (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
-            className="overflow-hidden"
+function RefundDetailsSheet({
+  item,
+  now,
+  onClose,
+  onClaim,
+}: {
+  item: RefundPageItem | null;
+  now: number;
+  onClose: () => void;
+  onClaim: (item: RefundPageItem) => void;
+}) {
+  const [refundMode] = useNetworkMode();
+  const homeChain = primaryChainIdForMode(refundMode);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  // Keep the last selected item mounted while the sheet animates out.
+  const [lastItem, setLastItem] = useState<RefundPageItem | null>(item);
+  if (item && item !== lastItem) setLastItem(item);
+  const shown = item ?? lastItem;
+  if (!shown) return null;
+
+  const bucket = shown.bucket;
+  const net = chainInfo(homeChain, refundMode);
+  const formattedAmount = fmtItemAmount(shown);
+  const symbol = itemSymbol(shown);
+  const countdown = shown.expiresAt ? timeLeft(shown.expiresAt, now) : null;
+  const statusText =
+    bucket === "ready"
+      ? "Ready to claim"
+      : bucket === "waiting"
+        ? countdown
+          ? `Waiting · ${countdown} left`
+          : "Waiting"
+        : "Refunded";
+  const primaryTxHash = bucket === "refunded" ? shown.refundTxHash ?? shown.depositTxHash : shown.depositTxHash;
+  const codeDisplay = shown.claimCode ? `#${shown.claimCode}` : shown.depositId ? `Payment #${shown.depositId}` : null;
+  const codeCopyValue = shown.claimCode ? `#${shown.claimCode}` : shown.depositId ?? null;
+  const codeLabel = shown.claimCode ? "Code" : "Payment";
+
+  const handleCopy = (key: string, value: string, label: string) => {
+    void navigator.clipboard?.writeText(value);
+    setCopiedKey(key);
+    toast.success(`${label} copied`);
+    setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? null : prev));
+    }, 2000);
+  };
+
+  const hasFooterAction =
+    bucket === "ready" ||
+    (bucket === "waiting" && Boolean(shown.claimUrl)) ||
+    (bucket === "refunded" && Boolean(primaryTxHash));
+
+  return (
+    <DrawerPortal isOpen={item !== null} onClose={onClose} zIndex="z-[110]">
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Refund details"
+        initial={{ y: "100%" }}
+        animate={{ y: 0 }}
+        exit={{ y: "100%" }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[90dvh] transform-gpu"
+      >
+        <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 shrink-0" />
+
+        <div className="relative flex items-center justify-between px-5 sm:px-6 pt-3.5 pb-3 border-b border-border/40 shrink-0">
+          <span className="size-8 shrink-0" aria-hidden="true" />
+          <h2 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-foreground text-center px-2">
+            Refund details
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="size-8 rounded-full bg-muted/60 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+            aria-label="Close"
           >
-            <div className="border-t fazer-hairline px-4 pt-3 pb-3.5 space-y-2.5 text-[12.5px] sm:text-[13px] bg-slate-50/50 dark:bg-white/[0.02]">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">Status</span>
-                <span className="font-semibold text-foreground flex items-center gap-1">
-                  {bucket === "refunded" ? (
-                    <span className="text-success inline-flex items-center gap-1">
-                      <Check className="size-3.5 stroke-[2.5]" /> {statusText}
-                    </span>
-                  ) : (
-                    <span>{statusText}</span>
-                  )}
-                </span>
-              </div>
+            <X className="size-4" />
+          </button>
+        </div>
 
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground shrink-0">To</span>
-                <div className="flex items-center gap-2 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(`who-${item.id}`, item.recipientHandle, "Recipient")}
-                    className="inline-flex items-center gap-1.5 min-w-0 font-semibold text-foreground hover:opacity-80 cursor-pointer"
-                  >
-                    <span className="min-w-0 truncate">@{item.recipientHandle}</span>
-                    {copiedKey === `who-${item.id}` ? (
-                      <Check className="size-3.5 shrink-0 text-success" />
-                    ) : (
-                      <Copy className="size-3.5 shrink-0 text-muted-foreground" />
-                    )}
-                  </button>
-                  {item.fazerUsername ? (
-                    <Link
-                      href={`/send?fazer=${encodeURIComponent(item.fazerUsername)}`}
-                      className="shrink-0 text-[11.5px] font-semibold text-[#0066ff] dark:text-[#4d94ff] hover:underline"
-                    >
-                      Fazer Profile
-                    </Link>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">Network</span>
-                <div className="flex items-center gap-1.5 font-medium text-foreground">
-                  <Image src={net.icon} alt="" width={16} height={16} className="size-4 shrink-0 object-contain" />
-                  <span>{net.name}</span>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">Sent</span>
-                <span className="font-medium text-foreground fazer-num">{formatDateTime(item.sentAt)}</span>
-              </div>
-
-              {bucket === "refunded" && item.refundedAt ? (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">Refunded At</span>
-                  <span className="font-medium text-foreground fazer-num">{formatDateTime(item.refundedAt)}</span>
-                </div>
-              ) : item.expiresAt ? (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">Refundable At</span>
-                  <span className="font-medium text-foreground fazer-num">{formatDateTime(item.expiresAt)}</span>
-                </div>
-              ) : null}
-
-              {primaryTxHash ? (
-                <DetailLinkHashRow
-                  label="Transaction Hash"
-                  hash={primaryTxHash}
-                  copyKey={`tx-${item.id}`}
-                  copiedKey={copiedKey}
-                  onCopy={handleCopy}
-                />
-              ) : (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">Transaction Hash</span>
-                  <span className="text-muted-foreground">Pending on-chain</span>
-                </div>
+        <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-5 sm:px-6 pt-5 pb-6 space-y-5">
+          {/* Hero: recipient, signed amount, and current status */}
+          <div className="flex flex-col items-center text-center">
+            <PlatformAvatar platform={shown.recipientPlatform} size={52} />
+            <span className="mt-2.5 text-[15px] font-bold tracking-tight text-foreground">
+              @{shown.recipientHandle}
+            </span>
+            <span
+              className={cn(
+                "mt-1 text-[26px] font-bold tracking-tight fazer-num",
+                bucket === "refunded" ? "text-success" : "text-foreground",
               )}
+            >
+              {bucket === "refunded" ? "+" : ""}
+              {formattedAmount}{" "}
+              <span className="text-[15px] font-semibold text-muted-foreground">{symbol}</span>
+            </span>
+            <span className="mt-1.5 text-[12.5px] font-medium text-muted-foreground">{statusText}</span>
+          </div>
 
-              {bucket === "refunded" && item.refundTxHash && item.depositTxHash && item.refundTxHash !== item.depositTxHash ? (
-                <DetailLinkHashRow
-                  label="Payment Tx Hash"
-                  hash={item.depositTxHash}
-                  copyKey={`dep-tx-${item.id}`}
-                  copiedKey={copiedKey}
-                  onCopy={handleCopy}
-                />
-              ) : null}
+          <div className="rounded-[22px] bg-muted/40 dark:bg-muted/20 border border-border/60 px-4 py-3 space-y-2.5 text-[12.5px] sm:text-[13px]">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">Status</span>
+              <span className="font-semibold text-foreground flex items-center gap-1">
+                {bucket === "refunded" ? (
+                  <span className="text-success inline-flex items-center gap-1">
+                    <Check className="size-3.5 stroke-[2.5]" /> Refunded
+                  </span>
+                ) : (
+                  <span>{statusText}</span>
+                )}
+              </span>
+            </div>
 
-              {codeDisplay && codeCopyValue ? (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{codeLabel}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(`code-${item.id}`, codeCopyValue, codeLabel)}
-                    className="inline-flex items-center gap-1.5 fazer-mono font-semibold text-foreground hover:opacity-80 cursor-pointer"
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground shrink-0">To</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => handleCopy(`who-${shown.id}`, shown.recipientHandle, "Recipient")}
+                  className="inline-flex items-center gap-1.5 min-w-0 font-semibold text-foreground hover:opacity-80 cursor-pointer"
+                >
+                  <span className="min-w-0 truncate">@{shown.recipientHandle}</span>
+                  {copiedKey === `who-${shown.id}` ? (
+                    <Check className="size-3.5 shrink-0 text-success" />
+                  ) : (
+                    <Copy className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                </button>
+                {shown.fazerUsername ? (
+                  <Link
+                    href={`/send?fazer=${encodeURIComponent(shown.fazerUsername)}`}
+                    className="shrink-0 text-[11.5px] font-semibold text-[#0066ff] dark:text-[#4d94ff] hover:underline"
                   >
-                    <span>{codeDisplay}</span>
-                    {copiedKey === `code-${item.id}` ? (
-                      <Check className="size-3.5 text-success" />
-                    ) : (
-                      <Copy className="size-3.5 text-muted-foreground" />
-                    )}
-                  </button>
-                </div>
-              ) : null}
+                    Fazer Profile
+                  </Link>
+                ) : null}
+              </div>
+            </div>
 
-              {/* Bottom inner callout box matching /activity */}
-              <div className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl bg-muted/80 dark:bg-white/10 px-3.5 py-2.5 text-[12px] font-medium text-foreground dark:text-white">
-                {bucket === "waiting" ? (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">Network</span>
+              <div className="flex items-center gap-1.5 font-medium text-foreground">
+                <Image src={net.icon} alt="" width={16} height={16} className="size-4 shrink-0 object-contain" />
+                <span>{net.name}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">Sent</span>
+              <span className="font-medium text-foreground fazer-num">{formatDateTime(shown.sentAt)}</span>
+            </div>
+
+            {bucket === "refunded" && shown.refundedAt ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Refunded At</span>
+                <span className="font-medium text-foreground fazer-num">{formatDateTime(shown.refundedAt)}</span>
+              </div>
+            ) : shown.expiresAt ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Refundable At</span>
+                <span className="font-medium text-foreground fazer-num">{formatDateTime(shown.expiresAt)}</span>
+              </div>
+            ) : null}
+
+            {primaryTxHash ? (
+              <DetailLinkHashRow
+                label="Transaction Hash"
+                hash={primaryTxHash}
+                copyKey={`tx-${shown.id}`}
+                copiedKey={copiedKey}
+                onCopy={handleCopy}
+              />
+            ) : (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Transaction Hash</span>
+                <span className="text-muted-foreground">Pending on-chain</span>
+              </div>
+            )}
+
+            {bucket === "refunded" && shown.refundTxHash && shown.depositTxHash && shown.refundTxHash !== shown.depositTxHash ? (
+              <DetailLinkHashRow
+                label="Payment Tx Hash"
+                hash={shown.depositTxHash}
+                copyKey={`dep-tx-${shown.id}`}
+                copiedKey={copiedKey}
+                onCopy={handleCopy}
+              />
+            ) : null}
+
+            {codeDisplay && codeCopyValue ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">{codeLabel}</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(`code-${shown.id}`, codeCopyValue, codeLabel)}
+                  className="inline-flex items-center gap-1.5 fazer-mono font-semibold text-foreground hover:opacity-80 cursor-pointer"
+                >
+                  <span>{codeDisplay}</span>
+                  {copiedKey === `code-${shown.id}` ? (
+                    <Check className="size-3.5 text-success" />
+                  ) : (
+                    <Copy className="size-3.5 text-muted-foreground" />
+                  )}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {hasFooterAction ? (
+          <WizardFooter className="px-5 sm:px-6">
+            {bucket === "ready" ? (
+              <button
+                type="button"
+                onClick={() => onClaim(shown)}
+                className="w-full h-11 rounded-full bg-theme-btn text-white text-[14px] font-semibold shadow-none! active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              >
+                Claim {formattedAmount} {symbol}
+              </button>
+            ) : bucket === "waiting" && shown.claimUrl ? (
+              <button
+                type="button"
+                onClick={() => handleCopy(`cta-${shown.id}`, shown.claimUrl!, "Claim link")}
+                className="w-full h-11 rounded-full bg-theme-btn text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              >
+                {copiedKey === `cta-${shown.id}` ? (
                   <>
-                    <span className="min-w-0 truncate">Funds are waiting to be claimed</span>
-                    {item.claimUrl ? (
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(`cta-${item.id}`, item.claimUrl!, "Claim link")}
-                        className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[11.5px] font-semibold bg-theme-btn text-white hover:opacity-95 active:scale-95 transition-all cursor-pointer shrink-0"
-                      >
-                        {copiedKey === `cta-${item.id}` ? (
-                          <>
-                            <Check className="size-3 text-success" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="size-3" />
-                            <span>Copy Claim Link</span>
-                          </>
-                        )}
-                      </button>
-                    ) : null}
-                  </>
-                ) : bucket === "ready" ? (
-                  <>
-                    <span>Claim window expired · Ready to return to your wallet</span>
-                    <button
-                      type="button"
-                      onClick={onClaim}
-                      className="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-[11.5px] font-semibold bg-theme-btn text-white shadow-none! active:scale-95 transition-all cursor-pointer shrink-0"
-                    >
-                      Claim {formattedAmount} {itemSymbol(item)}
-                    </button>
+                    <Check className="size-4" />
+                    <span>Copied</span>
                   </>
                 ) : (
                   <>
-                    <span>Refunded to your wallet</span>
-                    {primaryTxHash ? (
-                      <a
-                        href={txUrl(primaryTxHash, homeChain, refundMode)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 h-7 px-3 rounded-full text-[11.5px] font-semibold bg-white text-neutral-900 border border-black/10 shadow-[0_2px_8px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] hover:bg-neutral-50 dark:bg-[#12151c] dark:text-white dark:border-white/15 dark:shadow-[0_2px_8px_rgba(0,0,0,0.4)] dark:hover:bg-[#1a1e27] transition-all shrink-0"
-                      >
-                        <span>View Transaction</span>
-                        <ArrowUpRight className="size-3" aria-hidden="true" />
-                      </a>
-                    ) : null}
+                    <Copy className="size-4" />
+                    <span>Copy Claim Link</span>
                   </>
                 )}
-              </div>
-            </div>
-          </motion.div>
+              </button>
+            ) : primaryTxHash ? (
+              <a
+                href={txUrl(primaryTxHash, homeChain, refundMode)}
+                target="_blank"
+                rel="noreferrer"
+                className="w-full h-11 rounded-full bg-white text-neutral-900 border border-black/10 shadow-[0_2px_8px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] hover:bg-neutral-50 dark:bg-[#12151c] dark:text-white dark:border-white/15 dark:shadow-[0_2px_8px_rgba(0,0,0,0.4)] dark:hover:bg-[#1a1e27] text-[14px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap"
+              >
+                <span>View Transaction</span>
+                <ArrowUpRight className="size-4" aria-hidden="true" />
+              </a>
+            ) : null}
+          </WizardFooter>
         ) : null}
-      </AnimatePresence>
-    </li>
+      </motion.div>
+    </DrawerPortal>
   );
 }
 
@@ -849,21 +890,9 @@ export function RefundsSkeleton() {
           <Skeleton key={i} className="h-7 w-20 rounded-full bg-muted" />
         ))}
       </div>
-      <ul className="space-y-2">
+      <ul className="flex flex-col">
         {Array.from({ length: 5 }, (_, i) => (
-          <li
-            key={i}
-            className="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[20px] bg-muted/20 border border-border/40"
-          >
-            <div className="flex items-center gap-2.5">
-              <Skeleton className="size-[34px] rounded-full bg-muted" />
-              <div className="space-y-1.5">
-                <Skeleton className="h-3.5 w-28 rounded-full bg-muted" />
-                <Skeleton className="h-2.5 w-24 rounded-full bg-muted" />
-              </div>
-            </div>
-            <Skeleton className="h-4 w-20 rounded-full bg-muted" />
-          </li>
+          <RowSkeleton key={i} index={i} />
         ))}
       </ul>
     </div>
@@ -887,7 +916,7 @@ export function RefundsContent({ variant = "page" }: { variant?: "page" | "wizar
   const [pagination, setPagination] = useState({ hasMore: false, nextOffset: 0 });
   const [phase, setPhase] = useState<LoadPhase>("initial");
   const [loadError, setLoadError] = useState<unknown>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedItem, setSelectedItem] = useState<RefundPageItem | null>(null);
   const [flow, setFlow] = useState<ClaimFlow | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [searchOpen, setSearchOpen] = useState(false);
@@ -914,7 +943,7 @@ export function RefundsContent({ variant = "page" }: { variant?: "page" | "wizar
     async (offset: number, mode: "initial" | "replace" | "append") => {
       const seq = ++requestSeq.current;
       setPhase(mode);
-      if (mode !== "append") setExpandedId(null);
+      if (mode !== "append") setSelectedItem(null);
       try {
         const params = new URLSearchParams();
         params.set("status", requestedStatus ?? "auto");
@@ -1081,7 +1110,7 @@ export function RefundsContent({ variant = "page" }: { variant?: "page" | "wizar
             type="button"
             onClick={() => {
               setRequestedStatus(activeFilter === "waiting" ? "all" : "waiting");
-              setExpandedId(null);
+              setSelectedItem(null);
             }}
             aria-pressed={activeFilter === "waiting"}
             className="w-full p-3 sm:p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none hover:bg-muted/20 transition-colors text-left"
@@ -1156,7 +1185,7 @@ export function RefundsContent({ variant = "page" }: { variant?: "page" | "wizar
                 aria-selected={active}
                 onClick={() => {
                   setRequestedStatus(tab.key);
-                  setExpandedId(null);
+                  setSelectedItem(null);
                 }}
                 className={cn(
                   "inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11.5px] font-semibold transition-all cursor-pointer shrink-0 border",
@@ -1305,11 +1334,11 @@ export function RefundsContent({ variant = "page" }: { variant?: "page" | "wizar
         ) : null}
       </AnimatePresence>
 
-      {/* Unified expandable accordion list with 10-by-10 infinite scroll */}
+      {/* Overlapping stacked card deck with 10-by-10 infinite scroll */}
       {phase === "replace" ? (
-        <ul className="space-y-2" aria-busy="true">
+        <ul className="flex flex-col" aria-busy="true">
           {Array.from({ length: 4 }, (_, i) => (
-            <RowSkeleton key={i} />
+            <RowSkeleton key={i} index={i} />
           ))}
         </ul>
       ) : items.length === 0 ? (
@@ -1336,24 +1365,24 @@ export function RefundsContent({ variant = "page" }: { variant?: "page" | "wizar
         </div>
       ) : (
         <>
-          <ul className="space-y-2">
-            {items.map((item) => (
+          <ul className="flex flex-col">
+            {items.map((item, idx) => (
               <RefundRow
                 key={item.id}
                 item={item}
                 bucket={item.bucket}
                 now={now}
-                expanded={expandedId === item.id}
-                onToggle={() => setExpandedId((prev) => (prev === item.id ? null : item.id))}
+                index={idx}
+                onSelect={() => setSelectedItem(item)}
                 onClaim={() => setFlow({ items: [item] })}
               />
             ))}
           </ul>
           {pagination.hasMore ? <div ref={sentinelRef} className="h-1" aria-hidden="true" /> : null}
           {phase === "append" ? (
-            <ul className="space-y-2 pt-2" aria-busy="true">
+            <ul className="flex flex-col pt-2" aria-busy="true">
               {Array.from({ length: 3 }, (_, i) => (
-                <RowSkeleton key={i} />
+                <RowSkeleton key={i} index={i} />
               ))}
             </ul>
           ) : null}
@@ -1361,6 +1390,16 @@ export function RefundsContent({ variant = "page" }: { variant?: "page" | "wizar
       )}
       </>
       )}
+
+      <RefundDetailsSheet
+        item={selectedItem}
+        now={now}
+        onClose={() => setSelectedItem(null)}
+        onClaim={(item) => {
+          setSelectedItem(null);
+          setFlow({ items: [item] });
+        }}
+      />
 
       {/* Fazer_Wizard claim confirmation (page variant only) */}
       {!inDrawer ? (
@@ -1383,10 +1422,16 @@ export function RefundsContent({ variant = "page" }: { variant?: "page" | "wizar
   );
 }
 
-/** One accordion-row skeleton matching the live row's exact metrics. */
-function RowSkeleton() {
+/** One stacked-card skeleton matching the live row's exact metrics. */
+function RowSkeleton({ index = 0 }: { index?: number }) {
   return (
-    <li className="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[20px] bg-muted/20 border border-border/40">
+    <li
+      className={cn(
+        "flex items-center justify-between gap-2.5 px-[18px] py-4 sm:px-5 sm:py-[18px]",
+        STACKED_CARD_CLASS,
+        index > 0 && STACKED_CARD_OVERLAP,
+      )}
+    >
       <div className="flex items-center gap-2.5">
         <Skeleton className="size-[34px] rounded-full bg-muted" />
         <div className="space-y-1.5">

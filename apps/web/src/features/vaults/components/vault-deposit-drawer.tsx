@@ -32,6 +32,7 @@ function DemoVaultDepositDrawer({
   const [amountStr, setAmountStr] = useState<string>("");
   const [executingStep, setExecutingStep] = useState<1 | 2>(1);
   const [demoTxRef, setDemoTxRef] = useState<string>("");
+  const [settledTotalPosition, setSettledTotalPosition] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
 
   const [prevOpenKey, setPrevOpenKey] = useState<string>("");
@@ -42,6 +43,7 @@ function DemoVaultDepositDrawer({
     setAmountStr("");
     setExecutingStep(1);
     setDemoTxRef("");
+    setSettledTotalPosition(null);
     setErrorMsg("");
   }
 
@@ -86,8 +88,10 @@ function DemoVaultDepositDrawer({
     setExecutingStep(2);
 
     try {
+      const projectedTotal = currentPosValue + parsedAmount;
       const res = await deposit(vault.id, parsedAmount);
       setDemoTxRef(res.demoRef);
+      setSettledTotalPosition(projectedTotal);
       setStep("success");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Deposit failed";
@@ -320,7 +324,7 @@ function DemoVaultDepositDrawer({
                   expandedRows={[
                     { label: "Vault", value: vault.name },
                     { label: "Amount Deposited", value: `${parsedAmount.toFixed(2)} USDC` },
-                    { label: "New Total Position", value: `${newProjectedPosition.toFixed(2)} USDC` },
+                    { label: "New Total Position", value: `${(settledTotalPosition ?? currentPosValue).toFixed(2)} USDC` },
                     { label: "Timestamp", value: new Date().toLocaleString() },
                     { label: "Reference ID", value: demoTxRef, copyValue: demoTxRef, mono: true },
                   ]}

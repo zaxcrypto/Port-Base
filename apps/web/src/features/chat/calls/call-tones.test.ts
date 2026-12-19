@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CallTone, toneWavDataUri, type CallTonePattern } from "./call-tones";
 
@@ -47,6 +49,7 @@ describe("toneWavDataUri", () => {
 interface FakeEl {
   src: string;
   loop: boolean;
+  volume: number;
   played: number;
   paused: number;
   loaded: number;
@@ -61,6 +64,7 @@ function fakeAudio(): { el: FakeEl } {
   const el: FakeEl = {
     src: "",
     loop: false,
+    volume: 1,
     played: 0,
     paused: 0,
     loaded: 0,
@@ -112,5 +116,24 @@ describe("CallTone", () => {
     tone.stop();
     tone.start();
     expect(el.played).toBe(2);
+  });
+
+  it("keeps outgoing ringback gentle while incoming ring stays audible", () => {
+    const ring = fakeAudio();
+    const ringback = fakeAudio();
+    new CallTone("ring", () => ring.el as unknown as HTMLAudioElement).start();
+    new CallTone("ringback", () => ringback.el as unknown as HTMLAudioElement).start();
+    expect(ring.el.volume).toBeGreaterThanOrEqual(0.5);
+    expect(ringback.el.volume).toBeLessThanOrEqual(0.3);
+  });
+});
+
+describe("pre-call confirmation wizard", () => {
+  it("opens a DrawerPortal confirmation sheet with Cancel and Call buttons instead of dialing directly", () => {
+    const chatView = readFileSync(resolve(__dirname, "../chat-page-view.tsx"), "utf8");
+    expect(chatView).toContain('aria-label="Voice Call"');
+    expect(chatView).toContain("setIsCallConfirmOpen(true)");
+    expect(chatView).toContain("WizardFooter");
+    expect(chatView).toContain("<span>Call</span>");
   });
 });

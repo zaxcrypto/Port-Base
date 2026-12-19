@@ -1014,38 +1014,40 @@ export function GatewayDepositForm({
             className="overflow-hidden space-y-3"
           >
             {activeDeposit.isCompleted ? (
-              <FazerReceiptCard
-                showHeader={false}
-                title="Deposit Confirmed"
-                subtitle={`${activeDeposit.amount} ${activeToken || "USDC"} deposited from ${activeDeposit.sourceChain.name}`}
-                network={{ name: activeDeposit.sourceChain.name, icon: activeDeposit.sourceChain.icon }}
-                txHash={{ hash: activeDeposit.txHash || null, explorerUrl: activeDeposit.txHash ? explorerTxUrl(activeDeposit.sourceChain.id as CctpChainId, activeDeposit.txHash) : null, pendingLabel: `Confirming on ${activeDeposit.sourceChain.name}...` }}
-                expandedRows={[
-                  { label: "Amount Deposited", value: `${activeDeposit.amount} ${activeToken || "USDC"}` },
-                  { label: "Source Chain", value: activeDeposit.sourceChain.name },
-                  { label: "Timestamp", value: new Date(activeDeposit.startTime).toLocaleString() },
-                  { label: "Reference ID", value: activeDeposit.id, copyValue: activeDeposit.id, mono: true },
-                ]}
-                onDone={() => {
-                  if (wrapperRef.current) setLockedMinHeight(wrapperRef.current.getBoundingClientRect().height);
-                  handleResetDeposit();
-                  setSelectedChain(null);
-                  setSelectedToken(null);
-                  setAmount("");
-                }}
-                secondaryAction={{
-                  label: "Mint on Another Chain",
-                  onClick: () => {
-                    const depAmount = activeDeposit.amount;
-                    const depToken = activeToken || "USDC";
+              <div className="rounded-[28px] bg-card border border-border/80 shadow-sm p-5 sm:p-6">
+                <FazerReceiptCard
+                  showHeader={false}
+                  title="Deposit Confirmed"
+                  subtitle={`${activeDeposit.amount} ${activeToken || "USDC"} deposited from ${activeDeposit.sourceChain.name}`}
+                  network={{ name: activeDeposit.sourceChain.name, icon: activeDeposit.sourceChain.icon }}
+                  txHash={{ hash: activeDeposit.txHash || null, explorerUrl: activeDeposit.txHash ? explorerTxUrl(activeDeposit.sourceChain.id as CctpChainId, activeDeposit.txHash) : null, pendingLabel: `Confirming on ${activeDeposit.sourceChain.name}...` }}
+                  expandedRows={[
+                    { label: "Amount Deposited", value: `${activeDeposit.amount} ${activeToken || "USDC"}` },
+                    { label: "Source Chain", value: activeDeposit.sourceChain.name },
+                    { label: "Timestamp", value: new Date(activeDeposit.startTime).toLocaleString() },
+                    { label: "Reference ID", value: activeDeposit.id, copyValue: activeDeposit.id, mono: true },
+                  ]}
+                  onDone={() => {
+                    if (wrapperRef.current) setLockedMinHeight(wrapperRef.current.getBoundingClientRect().height);
                     handleResetDeposit();
                     setSelectedChain(null);
                     setSelectedToken(null);
                     setAmount("");
-                    onMintOnAnotherChain?.(depAmount, depToken);
-                  },
-                }}
-              />
+                  }}
+                  secondaryAction={{
+                    label: "Mint on Another Chain",
+                    onClick: () => {
+                      const depAmount = activeDeposit.amount;
+                      const depToken = activeToken || "USDC";
+                      handleResetDeposit();
+                      setSelectedChain(null);
+                      setSelectedToken(null);
+                      setAmount("");
+                      onMintOnAnotherChain?.(depAmount, depToken);
+                    },
+                  }}
+                />
+              </div>
             ) : (
               <>
             <div className="rounded-[28px] bg-card border border-border/80 shadow-sm p-4 sm:p-5 space-y-3.5 overflow-hidden">

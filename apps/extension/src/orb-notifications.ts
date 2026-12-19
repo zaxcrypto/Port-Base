@@ -865,26 +865,29 @@ export const NOTIFY_PILL_STYLE = `
 }
 .notify-live-phone { flex: none; display: block; color: #30d158; }
 .notify-live-time {
-  flex: none; font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+  flex: none; display: inline-block; min-width: 38px;
+  font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
   font-variant-numeric: tabular-nums; color: var(--fazer-surface-muted, #5e6573); letter-spacing: 0.01em;
 }
 .notify-live-time[data-live] { color: #30d158; }
 .notify-live-dots { flex: none; display: none; align-items: flex-end; gap: 2px; height: 10px; margin-left: 1px; }
 .notify-live-dots i {
   display: block; width: 2.5px; border-radius: 2px; background: #30d158; opacity: 0.85;
-  height: 4px; animation: notify-live-bar 1.1s ease-in-out infinite;
+  height: 10px; transform-origin: bottom center; transform: scaleY(0.35); will-change: transform;
+  animation: notify-live-bar 1.1s ease-in-out infinite;
 }
 .notify-live-dots i:nth-child(2) { animation-delay: 0.18s; }
 .notify-live-dots i:nth-child(3) { animation-delay: 0.36s; }
-.notify-live-dots[data-amplitude] i { animation: none; transition: height 100ms linear, opacity 100ms linear; }
+.notify-live-dots[data-amplitude] i { animation: none; transition: transform 100ms linear, opacity 100ms linear; }
 @keyframes notify-live-bar {
-  0%, 100% { height: 4px; opacity: 0.55; }
-  50% { height: 10px; opacity: 1; }
+  0%, 100% { transform: scaleY(0.35); opacity: 0.55; }
+  50% { transform: scaleY(1); opacity: 1; }
 }
 /* Live call mode: the pill keeps the same theme surface as every other orb element. It was
    a hardcoded obsidian slab with a heavy drop shadow before, an inverted black pill floating
    over light pages, which the design system bans and the product owner rejected outright. */
 .notify-pill[data-mode="live-call"] {
+  width: 256px; min-width: 256px; max-width: min(256px, calc(100vw - 88px));
   border-radius: 999px; background: var(--fazer-surface-card, #ffffff);
   border: 1px solid var(--fazer-surface-edge, rgba(13, 16, 23, 0.12));
   box-shadow: none;
@@ -902,7 +905,7 @@ export const NOTIFY_PILL_STYLE = `
 @media (prefers-reduced-motion: reduce) {
   .notify-pill, .notify-action { transition: none; }
   .notify-action:hover, .notify-action-decline:hover, .notify-action-accept:hover, .notify-action:active { transform: none; }
-  .notify-live-dots i { animation: none; height: 6px; }
+  .notify-live-dots i { animation: none; transform: scaleY(0.6); }
 }
 @media print { :host { display: none; } }
 `;
@@ -1422,26 +1425,33 @@ export function createOrbNotificationPillDom(
     applyAvatarPreset(resolveOrbAvatarPreset(state.peerAvatar, state.peerHandle || state.peerName));
 
     const who = state.peerHandle || state.peerName || "Fazer user";
-    label.textContent = who;
+    if (label.textContent !== who) label.textContent = who;
     const status = callIslandStatusText(state, nowMs);
-    liveTime.textContent = status;
-    if (state.phase === "active" && state.startedAtMs !== null) liveTime.dataset.live = "";
-    else delete liveTime.dataset.live;
+    if (liveTime.textContent !== status) liveTime.textContent = status;
     if (state.phase === "active" && state.startedAtMs !== null) {
-      liveDots.dataset.amplitude = "";
+      if (liveTime.dataset.live !== "") liveTime.dataset.live = "";
+    } else if ("live" in liveTime.dataset) {
+      delete liveTime.dataset.live;
+    }
+    if (state.phase === "active" && state.startedAtMs !== null) {
+      if (liveDots.dataset.amplitude !== "") liveDots.dataset.amplitude = "";
       Array.from(liveDots.children).forEach((bar, index) => {
-        (bar as HTMLElement).style.height = `${orbVoiceBarHeight(state.audioLevel, index)}px`;
+        const nextTransform = `scaleY(${(orbVoiceBarHeight(state.audioLevel, index) / 10).toFixed(2)})`;
+        const el = bar as HTMLElement;
+        if (el.style.transform !== nextTransform) el.style.transform = nextTransform;
       });
     } else {
-      delete liveDots.dataset.amplitude;
+      if ("amplitude" in liveDots.dataset) delete liveDots.dataset.amplitude;
       Array.from(liveDots.children).forEach((bar) => {
-        (bar as HTMLElement).style.height = "";
+        const el = bar as HTMLElement;
+        if (el.style.transform !== "") el.style.transform = "";
       });
     }
-    pill.setAttribute(
-      "aria-label",
-      state.phase === "active" && state.startedAtMs !== null ? `Live voice call with ${who}, ${status}` : `${status} ${who}`,
-    );
+    const nextAriaLabel =
+      state.phase === "active" && state.startedAtMs !== null ? `Live voice call with ${who}, ${status}` : `${status} ${who}`;
+    if (pill.getAttribute("aria-label") !== nextAriaLabel) {
+      pill.setAttribute("aria-label", nextAriaLabel);
+    }
 
     if (state.muted) {
       muteButton.dataset.muted = "";
@@ -1465,7 +1475,7 @@ export function createOrbNotificationPillDom(
     delete pill.dataset.connected;
     delete liveDots.dataset.amplitude;
     Array.from(liveDots.children).forEach((bar) => {
-      (bar as HTMLElement).style.height = "";
+      (bar as HTMLElement).style.transform = "";
     });
     delete liveTime.dataset.live;
     liveTime.textContent = "";

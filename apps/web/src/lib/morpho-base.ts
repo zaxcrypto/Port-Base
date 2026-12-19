@@ -158,7 +158,7 @@ const QUERY = `query BaseVaultsAndMarkets {
         fee
         allocation {
           supplyAssetsUsd
-          market { collateralAsset { symbol name logoURI } }
+          market { collateralAsset { symbol name logoURI } state { liquidityAssetsUsd } }
         }
       }
     }
@@ -186,7 +186,10 @@ interface MorphoVaultItem {
     fee?: number | null;
     allocation?: Array<{
       supplyAssetsUsd?: number | null;
-      market?: { collateralAsset?: { symbol?: string; name?: string; logoURI?: string } | null } | null;
+      market?: {
+        collateralAsset?: { symbol?: string; name?: string; logoURI?: string } | null;
+        state?: { liquidityAssetsUsd?: number | null } | null;
+      } | null;
     } | null> | null;
   } | null;
 }
@@ -410,16 +413,41 @@ function riskTierFor(apy: number): Vault["riskTier"] {
   return "High Risk";
 }
 
+/**
+ * Computes real withdrawable liquidity for a MetaMorpho vault from its live allocation map:
+ * idle markets contribute full supply; active markets contribute min(vault supply, market
+ * liquidity). Falls back to 35% of TVL only when the allocation list is empty (RPC fallback).
+ */
+export function computeVaultAvailableLiquidityUsd(
+  allocation: NonNullable<NonNullable<MorphoVaultItem["state"]>["allocation"]>,
+  tvl: number,
+): number {
+  const safeTvl = Math.max(0, Number.isFinite(tvl) ? tvl : 0);
+  if (!allocation || allocation.length === 0) return Math.round(safeTvl * 0.35);
+  let sum = 0;
+  let sawKnownLiquidity = false;
+  for (const entry of allocation) {
+    const supply = Math.max(0, entry?.supplyAssetsUsd ?? 0);
+    if (supply <= 0) continue;
+    if (!entry?.market?.collateralAsset) {
+      sum += supply;
+      sawKnownLiquidity = true;
+    } else if (typeof entry.market.state?.liquidityAssetsUsd === "number") {
+      sum += Math.min(supply, Math.max(0, entry.market.state.liquidityAssetsUsd));
+      sawKnownLiquidity = true;
+    }
+  }
+  if (!sawKnownLiquidity) return Math.round(safeTvl * 0.35);
+  return Math.round(Math.min(safeTvl, Math.max(0, sum)));
+}
+
 function mapLiveVault(v: MorphoVaultItem): Vault {
   const state = v.state ?? {};
   const apy = Number(((state.netApy ?? state.apy ?? 0) * 100).toFixed(2));
   const baseApy = Number(((state.apy ?? state.netApy ?? 0) * 100).toFixed(2));
   const tvl = Math.round(state.totalAssetsUsd ?? 0);
   const allocation = state.allocation ?? [];
-  const idle = allocation
-    .filter((a) => !a?.market?.collateralAsset)
-    .reduce((sum, a) => sum + (a?.supplyAssetsUsd ?? 0), 0);
-  const liquidity = Math.round(idle > 0 ? idle : tvl * 0.35);
+  const liquidity = computeVaultAvailableLiquidityUsd(allocation, tvl);
 
   const byCollateral = new Map<string, { name: string; usd: number; logoUrl?: string }>();
   for (const entry of allocation) {

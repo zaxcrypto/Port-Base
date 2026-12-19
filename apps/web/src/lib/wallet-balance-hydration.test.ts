@@ -128,6 +128,27 @@ describe("writeWalletLkgSnapshot memory semantics", () => {
     const mem = getWalletBalanceSnapshot("u1", "testnet");
     expect(mem?.multichain.base).toEqual({ usdc: 3, gas: 0.1 });
   });
+
+  it("merges partial multichain updates without dropping previously known healthy chains", async () => {
+    const { database } = mockDatabase();
+    await writeWalletLkgSnapshot(database, {
+      userId: "u1",
+      mode: "testnet",
+      walletAddress: "0xABC",
+      balance: "700",
+      multichain: { base: { usdc: 3003.38, gas: 0.1 }, arc: { usdc: 700, gas: 0 } },
+    });
+    await writeWalletLkgSnapshot(database, {
+      userId: "u1",
+      mode: "testnet",
+      walletAddress: "0xABC",
+      balance: "700",
+      multichain: { arc: { usdc: 700, gas: 0 } },
+    });
+    const mem = getWalletBalanceSnapshot("u1", "testnet");
+    expect(mem?.multichain.base).toEqual({ usdc: 3003.38, gas: 0.1 });
+    expect(mem?.multichain.arc).toEqual({ usdc: 700, gas: 0 });
+  });
 });
 
 describe("deleteWalletLkgSnapshotsForUser", () => {
@@ -156,6 +177,17 @@ describe("balance hydration regression pins", () => {
   it("the LKG upsert never overwrites a rich multichain map with an empty one", () => {
     const store = readFileSync(join(SRC, "lib/wallet-lkg-store.ts"), "utf8");
     expect(store).toContain("WHEN EXCLUDED.multichain_json = '{}'::jsonb THEN wallet_balance_snapshots.multichain_json");
+    expect(store).toContain("ELSE wallet_balance_snapshots.multichain_json || EXCLUDED.multichain_json");
+  });
+
+  it("keeps Hero and Tokens list reading the same merged multichain map across multiple hooks", () => {
+    const live = readFileSync(join(SRC, "lib/use-live-wallet.ts"), "utf8");
+    const overview = readFileSync(join(SRC, "app/(app)/wallet/wallet-overview.tsx"), "utf8");
+    const tabs = readFileSync(join(SRC, "components/wallet-tabs-section.tsx"), "utf8");
+    expect(live).toContain("const baseline = seed ?? lastMultiChainSnapshot;");
+    expect(overview).toContain("const effectiveMultiChain =");
+    expect(overview).toContain("multiChainBalances: effectiveMultiChain,");
+    expect(tabs).toContain("{ ...persistedSnapshot.multichain, ...multiChainBalances }");
   });
 
   it("balance-changing events invalidate the persisted LKG row, not just memory", () => {

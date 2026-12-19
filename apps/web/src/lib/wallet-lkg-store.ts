@@ -60,7 +60,10 @@ export async function writeWalletLkgSnapshot(
 ): Promise<void> {
   const readAt = input.readAt ?? Date.now();
   const existing = getWalletBalanceSnapshot(input.userId, input.mode);
-  const multichain = input.multichain ?? existing?.multichain ?? {};
+  const multichain =
+    input.multichain && Object.keys(input.multichain).length > 0
+      ? { ...(existing?.multichain ?? {}), ...input.multichain }
+      : (existing?.multichain ?? {});
   setWalletBalanceSnapshot(input.userId, input.mode, {
     balance: input.balance,
     multichain,
@@ -83,7 +86,7 @@ export async function writeWalletLkgSnapshot(
         balance = EXCLUDED.balance,
         multichain_json = CASE
           WHEN EXCLUDED.multichain_json = '{}'::jsonb THEN wallet_balance_snapshots.multichain_json
-          ELSE EXCLUDED.multichain_json
+          ELSE wallet_balance_snapshots.multichain_json || EXCLUDED.multichain_json
         END,
         synced_at = EXCLUDED.synced_at
     `);

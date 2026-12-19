@@ -34,6 +34,7 @@ function DemoVaultWithdrawDrawer({
   const [amountStr, setAmountStr] = useState<string>("");
   const [isFullWithdraw, setIsFullWithdraw] = useState(false);
   const [demoTxRef, setDemoTxRef] = useState<string>("");
+  const [settledRemainingPosition, setSettledRemainingPosition] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
 
   const [prevOpenKey, setPrevOpenKey] = useState<string>("");
@@ -44,6 +45,7 @@ function DemoVaultWithdrawDrawer({
     setAmountStr("");
     setIsFullWithdraw(false);
     setDemoTxRef("");
+    setSettledRemainingPosition(null);
     setErrorMsg("");
   }
 
@@ -86,8 +88,10 @@ function DemoVaultWithdrawDrawer({
     setStep("executing");
 
     try {
+      const projectedRemaining = Math.max(0, currentPosValue - parsedAmount);
       const res = await withdraw(vault.id, parsedAmount, isFullWithdraw);
       setDemoTxRef(res.demoRef);
+      setSettledRemainingPosition(projectedRemaining);
       setStep("success");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Withdrawal failed";
@@ -298,7 +302,7 @@ function DemoVaultWithdrawDrawer({
                   expandedRows={[
                     { label: "Vault", value: vault.name },
                     { label: "Redeemed Amount", value: `${parsedAmount.toFixed(2)} USDC` },
-                    { label: "Remaining Position", value: `${remainingPosition.toFixed(2)} USDC` },
+                    { label: "Remaining Position", value: `${(settledRemainingPosition ?? currentPosValue).toFixed(2)} USDC` },
                     { label: "Timestamp", value: new Date().toLocaleString() },
                     { label: "Reference ID", value: demoTxRef, copyValue: demoTxRef, mono: true },
                   ]}

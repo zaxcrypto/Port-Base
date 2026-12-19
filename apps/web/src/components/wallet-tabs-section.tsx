@@ -80,9 +80,9 @@ export function WalletTabsSection({
   const liveBalance = arcDisplay.kind === "value" ? arcDisplay.usdc : undefined;
   const isArcLoading = arcDisplay.kind === "loading";
   const displayMultiChain =
-    Object.keys(multiChainBalances).length > 0
-      ? multiChainBalances
-      : (persistedSnapshot?.multichain ?? multiChainBalances);
+    persistedSnapshot?.multichain && Object.keys(persistedSnapshot.multichain).length > 0
+      ? { ...persistedSnapshot.multichain, ...multiChainBalances }
+      : multiChainBalances;
   const liveWallet = remote.status === "ready" ? remote.data.wallet : null;
   const [activeTab, setActiveTab] = useState<WalletTab>("tokens");
   const [manageOpen, setManageOpen] = useState(false);

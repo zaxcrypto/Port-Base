@@ -32,6 +32,7 @@ import { useShellBootstrap } from "@/lib/shell-bootstrap-context";
 import { useTelegramWebApp } from "@/lib/telegram-context";
 import { networkModeHeaders, readNetworkMode, subscribeNetworkMode, useNetworkMode } from "@/lib/network-mode-client";
 import { isCircleBlockchainAllowed, type NetworkMode } from "@/lib/network-mode";
+import { TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { cctpChainsForMode, type CctpChainId } from "@/lib/cctp-chains";
 import {
@@ -1279,6 +1280,9 @@ export function useLiveWallet(options?: {
           if (mergedBalances) sub.onMultiChain(mergedBalances);
         }
         if (mergedBalances) lastMultiChainSnapshot = mergedBalances;
+        if (refreshMode === "mainnet" && typeof window !== "undefined") {
+          window.dispatchEvent(new Event(TOKENIZED_STOCKS_CHANGED_EVENT));
+        }
         return "refreshed";
       } catch {
         if (!opts?.silent && !controller.signal.aborted) {
@@ -1455,9 +1459,15 @@ export function useLiveWallet(options?: {
       const seed = seedMultichainFromPersisted(lastMultiChainSnapshot, snap?.multichain);
       if (seed) {
         lastMultiChainSnapshot = seed;
-        setMultiChainBalances((current) =>
-          Object.keys(seed).length > Object.keys(current ?? {}).length ? seed : current,
-        );
+      }
+      const baseline = seed ?? lastMultiChainSnapshot;
+      if (baseline && Object.keys(baseline).length > 0) {
+        setMultiChainBalances((current) => {
+          const cur = current ?? {};
+          if (cur === baseline) return cur;
+          const merged = { ...baseline, ...cur };
+          return Object.keys(merged).length > Object.keys(cur).length ? merged : cur;
+        });
         setIsMultiChainLoading(false);
       }
     };

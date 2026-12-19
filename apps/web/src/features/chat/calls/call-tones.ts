@@ -9,6 +9,8 @@
  * back to the voice-communication path for the call itself.
  */
 
+import { routeCallAudio } from "./call-audio-route";
+
 export type CallTonePattern = "ring" | "ringback" | "busy";
 
 const SAMPLE_RATE = 8_000;
@@ -121,7 +123,12 @@ export class CallTone {
     this.el = el;
     el.src = cachedUri(this.pattern);
     el.loop = true;
+    // Keep outgoing ringback/busy gentle so mobile loudspeaker fallback never blasts the room.
+    el.volume = this.pattern === "ring" ? 0.7 : 0.22;
     (el as { playsInline?: boolean }).playsInline = true;
+    if (this.pattern === "ringback" || this.pattern === "busy") {
+      void routeCallAudio(el as unknown as { setSinkId?: (deviceId: string) => Promise<void> }, false);
+    }
     void el.play().catch(() => undefined);
   }
 

@@ -34,6 +34,13 @@ const erc4626ReadAbi = [
     inputs: [{ name: "shares", type: "uint256" }],
     outputs: [{ name: "", type: "uint256" }],
   },
+  {
+    type: "function",
+    name: "decimals",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint8" }],
+  },
 ] as const;
 
 const EMPTY_STATE = {
@@ -118,24 +125,40 @@ async function loadLiveVaultState(userId: string) {
   const positiveIndexes = shareBalances
     .map((shares, index) => (shares > 0n ? index : -1))
     .filter((index) => index >= 0);
-  // convertToAssets in a single batched multicall instead of one RPC round-trip per vault.
-  const assetReads = await client.multicall({
-    contracts: positiveIndexes.map((index) => ({
-      address: vaults[index].id as Address,
-      abi: erc4626ReadAbi,
-      functionName: "convertToAssets",
-      args: [shareBalances[index]],
-    })),
+  // convertToAssets and decimals in a single batched multicall (MetaMorpho ERC-4626 shares
+  // use 18 decimals, not USDC's 6).
+  const assetAndDecimalReads = await client.multicall({
+    contracts: [
+      ...positiveIndexes.map((index) => ({
+        address: vaults[index].id as Address,
+        abi: erc4626ReadAbi,
+        functionName: "convertToAssets" as const,
+        args: [shareBalances[index]] as const,
+      })),
+      ...positiveIndexes.map((index) => ({
+        address: vaults[index].id as Address,
+        abi: erc4626ReadAbi,
+        functionName: "decimals" as const,
+        args: [] as const,
+      })),
+    ],
     allowFailure: true,
   }) as MulticallEntry[];
+  const assetReads = assetAndDecimalReads.slice(0, positiveIndexes.length);
+  const decimalReads = assetAndDecimalReads.slice(positiveIndexes.length);
 
   const positions = [];
   for (let i = 0; i < positiveIndexes.length; i++) {
     const vaultIndex = positiveIndexes[i];
     const vault: Vault = vaults[vaultIndex];
     const read = assetReads[i];
+    const decRead = decimalReads[i];
     const assets = read && read.status === "success" && typeof read.result === "bigint" ? read.result : 0n;
     if (assets <= 0n) continue;
+    const shareDecimals =
+      decRead && decRead.status === "success" && (typeof decRead.result === "number" || typeof decRead.result === "bigint")
+        ? Number(decRead.result)
+        : 18;
     const valueUsdc = Number(formatUnits(assets, 6));
     positions.push({
       vaultId: vault.id,
@@ -145,7 +168,7 @@ async function loadLiveVaultState(userId: string) {
       walletAddress: address,
       depositedUsdc: valueUsdc,
       currentValueUsdc: valueUsdc,
-      shares: Number(formatUnits(shareBalances[vaultIndex], 6)),
+      shares: Number(formatUnits(shareBalances[vaultIndex], shareDecimals)),
       unrealizedProfitUsdc: 0,
       depositDate: new Date().toISOString(),
       apy: vault.apy,
@@ -201,13 +224,27 @@ async function loadLiveVaultState(userId: string) {
     }];
   });
 
-  // Position deposit dates come from the earliest matching deposit notification rather
-  // than the fetch time, so the date survives reloads and reflects the real transaction.
+  // Position deposit dates and cost basis come from matching recorded vault transactions
+  // rather than fetch time, so dates and accrued yield survive reloads accurately.
   for (const position of positions) {
-    const firstDeposit = [...transactions]
-      .filter((tx) => tx.type === "deposit" && tx.vaultId === position.vaultId)
+    const matching = transactions.filter((tx) => tx.vaultId === position.vaultId);
+    const firstDeposit = [...matching]
+      .filter((tx) => tx.type === "deposit")
       .sort((a, b) => a.date.localeCompare(b.date))[0];
     if (firstDeposit) position.depositDate = firstDeposit.date;
+    const totalDeposited = matching
+      .filter((tx) => tx.type === "deposit" && tx.amount > 0)
+      .reduce((sum, tx) => sum + tx.amount, 0);
+    const totalWithdrawn = matching
+      .filter((tx) => tx.type === "withdraw" && tx.amount > 0)
+      .reduce((sum, tx) => sum + tx.amount, 0);
+    if (totalDeposited > 0) {
+      const netCostBasis = Math.max(0, totalDeposited - totalWithdrawn);
+      if (netCostBasis > 0) {
+        position.depositedUsdc = Number(netCostBasis.toFixed(6));
+        position.unrealizedProfitUsdc = Number(Math.max(0, position.currentValueUsdc - netCostBasis).toFixed(6));
+      }
+    }
   }
   // Same for borrow positions: the notification metadata names the collateral
   // ("GOOGL Collateral"), so the earliest matching borrow row is the open date.

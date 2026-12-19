@@ -9,6 +9,7 @@ Before modifying or creating ANY `.tsx`, `.jsx`, or `.css` file, you MUST read `
 | UI Need | Component | File Path | Usage Rule |
 | --- | --- | --- | --- |
 | Wizard / Modal / Sheet | `DrawerPortal` (FAZER_WIZARD) | `apps/web/src/components/drawer-shell.tsx` | Always wrap multi-step, inspection, and verification flows in this bottom-connected sheet (`rounded-t-[36px]`, drag handle, centers over `<main>` on xl+). |
+| Stacked Card Deck Lists | `STACKED_CARD_CLASS`, `STACKED_CARD_OVERLAP` | `apps/web/src/lib/stacked-card.ts` | Mandatory overlapping card-deck styling (`rounded-[24px]`, `-mt-3` overlap) inside `<ul className="flex flex-col">` for all token, activity, notification, refund, and history lists; tapping any row opens details in a `DrawerPortal` (`FAZER_WIZARD`) sheet. |
 | Wizard Bottom Action Bar | `WizardFooter`, `WizardBody` | `apps/web/src/components/wizard-footer.tsx` | Every wizard's primary action renders in `WizardFooter` (`shrink-0`, `pb-[max(20px,env(safe-area-inset-bottom))]`) as the last sheet child outside the scroll body - never floating under short content. Receipts hide their inline actions (`hideActions`) and render `FazerReceiptActions` there. |
 | 2FA / PIN / Passkey / TOTP Verification | `MfaLockGate`, `PinPad`, `ApprovalPrompt`, `FloatingApprovalSheet`, `AppLockGate` | `apps/web/src/components/mfa-lock-gate.tsx`, `apps/web/src/components/pin-pad.tsx`, `apps/web/src/components/approval-prompt.tsx`, `apps/web/src/components/floating-approval-sheet.tsx`, `apps/web/src/components/app-lock-gate.tsx` | Reuse for every unlock, step-up approval, and method-chooser flow - never hand-roll a new verification UI. |
 | Boot / Splash Screen | `FazerBootScreen` | `apps/web/src/components/fazer-boot.tsx` | The ONLY allowed initial loading view: original rounded-edge `/brand/fazer-icon-3d.svg` logo + live shimmer `Fazer` wordmark, light/dark aware. Never a blank white screen. |
@@ -21,6 +22,7 @@ Before modifying or creating ANY `.tsx`, `.jsx`, or `.css` file, you MUST read `
 ### Hard UI Bans
 
 - NEVER create custom `fixed inset-0` overlay boxes or standalone white screens when a `DrawerPortal` / wizard sheet applies.
+- NEVER build flat `space-y-2` inline-accordion rows for Tokens, Activity, Notifications, Refunds, or History - always use `STACKED_CARD_CLASS` / `STACKED_CARD_OVERLAP` (`apps/web/src/lib/stacked-card.ts`) and open full details inside a `DrawerPortal` (`FAZER_WIZARD`) bottom sheet with `WizardFooter`.
 - NEVER recolor the official Fazer logo or introduce unapproved cyan/teal/neon colors outside Fazer's design tokens.
 - NEVER render blank empty backgrounds for locked or loading states; cold boots and session hydration use `FazerBootScreen`, gated content uses `BlurredHomeSkeleton`.
 - Strictly support both Light Mode and Dark Mode across mobile, desktop, and Telegram Mini App viewports.

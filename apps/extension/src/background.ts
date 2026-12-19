@@ -16,6 +16,8 @@ import {
   createBackgroundNotificationWatcher,
   createSyntheticOrbNotificationItem,
   findActiveOrbTabIds,
+  hasRealOrbPeerIdentity,
+  isIncomingCallNotification,
   isTestOrbNotifyTrigger,
   ORB_ACCEPT_CALL_MESSAGE,
   ORB_CALL_ENDED_MESSAGE,
@@ -772,6 +774,20 @@ async function isOrbHidden(): Promise<boolean> {
   return orbHidden;
 }
 
+async function deliverOrbCallStateToTab(tabId: number, state: CallIslandState): Promise<boolean> {
+  try {
+    const response: unknown = await chrome.tabs.sendMessage(tabId, { type: CALL_STATE_MESSAGE, state });
+    void chrome.runtime.lastError;
+    return Boolean(
+      response &&
+      typeof response === "object" &&
+      (response as { rendered?: unknown }).rendered === true,
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function deliverOrbItems(
   preferredTabId: number | null,
   items: OrbNotificationItem[],
@@ -783,10 +799,80 @@ async function deliverOrbItems(
     preferredTabId !== null
       ? [preferredTabId, ...candidates.filter((id) => id !== preferredTabId)]
       : candidates;
-  for (const candidateId of ordered) {
-    if (await sendOrbNotifyToTab(candidateId, items)) {
-      return { ok: true, tabId: candidateId };
+
+  // Promote incoming calls into the single unified live-call pill state immediately so the
+  // orb never flashes a notification-style card and then jumps layout when the call sync lands.
+  const hasIncomingCall = items.some((item) => isIncomingCallNotification(item));
+  let promotedCallState: CallIslandState | null = null;
+  let remainingItems = items;
+  if (hasIncomingCall) {
+    await Promise.all([endedCallIdsReady, initialCallStateReady]);
+    remainingItems = [];
+    for (const item of items) {
+      if (!isIncomingCallNotification(item)) {
+        remainingItems.push(item);
+        continue;
+      }
+      const callId = asValidCallId(item.callId);
+      if (!callId) {
+        remainingItems.push(item);
+        continue;
+      }
+      if (isCallIdEnded(callId)) continue;
+      const peerHandle = item.handle?.trim() || "";
+      const peerName = peerHandle || item.title.trim() || "Fazer user";
+      if (!activeCallState && hasRealOrbPeerIdentity(peerHandle, peerName)) {
+        const parsedRing = item.createdAt ? Date.parse(item.createdAt) : Number.NaN;
+        const seedState: CallIslandState = {
+          callId,
+          phase: "incoming",
+          peerName,
+          peerHandle,
+          peerAvatar: item.avatar ?? null,
+          startedAtMs: null,
+          ringStartedAtMs: Number.isFinite(parsedRing) ? parsedRing : Date.now(),
+          muted: false,
+        };
+        await applyPublishedCallState(seedState, null);
+      }
+      if (activeCallState?.callId === callId) {
+        promotedCallState = activeCallState;
+        continue;
+      }
+      remainingItems.push(item);
     }
+  }
+
+  let notifyDeliveredTabId: number | null = null;
+  if (remainingItems.length > 0) {
+    for (const candidateId of ordered) {
+      if (await sendOrbNotifyToTab(candidateId, remainingItems)) {
+        notifyDeliveredTabId = candidateId;
+        break;
+      }
+    }
+  }
+
+  let callDeliveredTabId: number | null = null;
+  if (promotedCallState) {
+    for (const candidateId of ordered) {
+      if (await deliverOrbCallStateToTab(candidateId, promotedCallState)) {
+        callDeliveredTabId = candidateId;
+        break;
+      }
+    }
+  }
+
+  if (remainingItems.length === 0 && promotedCallState) {
+    return callDeliveredTabId !== null
+      ? { ok: true, tabId: callDeliveredTabId }
+      : { ok: false, tabId: ordered[0] ?? null };
+  }
+  if (notifyDeliveredTabId !== null) {
+    return { ok: true, tabId: notifyDeliveredTabId };
+  }
+  if (callDeliveredTabId !== null) {
+    return { ok: true, tabId: callDeliveredTabId };
   }
   return { ok: false, tabId: ordered[0] ?? null };
 }
@@ -944,6 +1030,29 @@ async function handleIncomingCallPush(payload: ExtensionPushPayload): Promise<vo
   void activeCallPoller.poll();
   void orbWatcher.resetBackoff().then(() => orbWatcher.poll({ force: true }));
   kickPollLoop();
+  await Promise.all([endedCallIdsReady, initialCallStateReady]);
+  const callId = asValidCallId(payload.callId);
+  if (callId && isCallIdEnded(callId)) return;
+  if (callId && !activeCallState) {
+    const peerHandle = payload.callerHandle?.trim() || "";
+    const peerName = peerHandle || payload.title?.trim() || "Fazer user";
+    if (hasRealOrbPeerIdentity(peerHandle, peerName)) {
+      const parsedRing = payload.createdAt ? Date.parse(payload.createdAt) : Number.NaN;
+      await applyPublishedCallState(
+        {
+          callId,
+          phase: "incoming",
+          peerName,
+          peerHandle,
+          peerAvatar: null,
+          startedAtMs: null,
+          ringStartedAtMs: Number.isFinite(parsedRing) ? parsedRing : Date.now(),
+          muted: false,
+        },
+        null,
+      );
+    }
+  }
   const delivered = await deliverPushPayloadToOrb(payload);
   if (!delivered) await showPushFallbackNotification(payload);
 }
@@ -2660,28 +2769,28 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       }
       const rawCallId = (message as { callId?: unknown }).callId;
       const callId = asValidCallId(rawCallId);
-      // Accepting activates the microphone, so the message alone never suffices: the worker
-      // itself must be holding a ringing incoming call with this exact id. A crafted accept for
-      // a call that is not ringing - or never existed - dies here, before any media path opens.
-      if (!callId || activeCallState?.callId !== callId || activeCallState.phase !== "incoming") {
-        sendResponse?.({ ok: false, opened: false });
-        return true;
-      }
       const handle = (message as { handle?: unknown }).handle;
       const avatar = (message as { avatar?: unknown }).avatar;
       const ringStartedAtMs = (message as { ringStartedAtMs?: unknown }).ringStartedAtMs;
-      const knownPeer = activeCallState?.callId === callId ? activeCallState : null;
-      void acceptCallSilently(callId, {
-        handle: typeof handle === "string" && handle.length > 0 ? handle : knownPeer?.peerHandle || knownPeer?.peerName || null,
-        avatar: typeof avatar === "string" && avatar.length > 0 ? avatar : knownPeer?.peerAvatar ?? null,
-        ringStartedAtMs: typeof ringStartedAtMs === "number" && Number.isFinite(ringStartedAtMs) ? ringStartedAtMs : null,
-      })
-        .then((result) => {
-          sendResponse?.(result);
-        })
-        .catch(() => {
+      void (async () => {
+        await initialCallStateReady;
+        // Accepting activates the microphone, so the message alone never suffices: the worker
+        // itself must be holding a ringing incoming call with this exact id. A crafted accept for
+        // a call that is not ringing - or never existed - dies here, before any media path opens.
+        if (!callId || activeCallState?.callId !== callId || activeCallState.phase !== "incoming") {
           sendResponse?.({ ok: false, opened: false });
+          return;
+        }
+        const knownPeer = activeCallState?.callId === callId ? activeCallState : null;
+        const result = await acceptCallSilently(callId, {
+          handle: typeof handle === "string" && handle.length > 0 ? handle : knownPeer?.peerHandle || knownPeer?.peerName || null,
+          avatar: typeof avatar === "string" && avatar.length > 0 ? avatar : knownPeer?.peerAvatar ?? null,
+          ringStartedAtMs: typeof ringStartedAtMs === "number" && Number.isFinite(ringStartedAtMs) ? ringStartedAtMs : null,
         });
+        sendResponse?.(result);
+      })().catch(() => {
+        sendResponse?.({ ok: false, opened: false });
+      });
       return true;
     }
     if (type === ORB_DECLINE_CALL_MESSAGE) {
@@ -2694,12 +2803,13 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       }
       const rawCallId = (message as { callId?: unknown }).callId;
       const callId = asValidCallId(rawCallId);
-      if (!callId || activeCallState?.callId !== callId) {
-        sendResponse?.({ declined: false });
-        return true;
-      }
-      void sendCallEndedToOrbTabs(callId);
-      if (callId) {
+      void (async () => {
+        await initialCallStateReady;
+        if (!callId || activeCallState?.callId !== callId) {
+          sendResponse?.({ declined: false });
+          return;
+        }
+        void sendCallEndedToOrbTabs(callId);
         // A decline is terminal the moment the user presses it: blocklist the id immediately so
         // no lingering snapshot can resurrect the ring while the decline request is in flight.
         void markCallsEnded([callId]);
@@ -2723,8 +2833,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
             });
           })
           .catch(() => { });
-      }
-      sendResponse?.({ declined: true });
+        sendResponse?.({ declined: true });
+      })().catch(() => {
+        sendResponse?.({ declined: false });
+      });
       return true;
     }
   }

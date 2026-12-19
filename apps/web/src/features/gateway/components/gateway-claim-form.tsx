@@ -1041,26 +1041,28 @@ export function GatewayClaimForm({
             className="overflow-hidden space-y-3"
           >
             {activeClaim.isCompleted ? (
-              <FazerReceiptCard
-                showHeader={false}
-                title="Mint Confirmed"
-                subtitle={`${activeClaim.receiveAmount} ${activeToken || "USDC"} minted on ${activeClaim.destChain.name}`}
-                network={{ name: activeClaim.destChain.name, icon: activeClaim.destChain.icon }}
-                txHash={{ hash: activeClaim.txHash || null, explorerUrl: activeClaim.txHash ? explorerTxUrl(activeClaim.destChain.id as CctpChainId, activeClaim.txHash) : null, pendingLabel: `Confirming on ${activeClaim.destChain.name}...` }}
-                expandedRows={[
-                  { label: "Recipient Received", value: `${activeClaim.receiveAmount} ${activeToken || "USDC"}` },
-                  { label: "Destination Chain", value: activeClaim.destChain.name },
-                  { label: "Timestamp", value: new Date(activeClaim.startTime).toLocaleString() },
-                  { label: "Reference ID", value: activeClaim.id, copyValue: activeClaim.id, mono: true },
-                ]}
-                onDone={() => {
-                  if (wrapperRef.current) setLockedMinHeight(wrapperRef.current.getBoundingClientRect().height);
-                  handleResetClaim();
-                  setSelectedDestChain(null);
-                  setSelectedToken(null);
-                  setAmount("");
-                }}
-              />
+              <div className="rounded-[28px] bg-card border border-border/80 shadow-sm p-5 sm:p-6">
+                <FazerReceiptCard
+                  showHeader={false}
+                  title="Mint Confirmed"
+                  subtitle={`${activeClaim.receiveAmount} ${activeToken || "USDC"} minted on ${activeClaim.destChain.name}`}
+                  network={{ name: activeClaim.destChain.name, icon: activeClaim.destChain.icon }}
+                  txHash={{ hash: activeClaim.txHash || null, explorerUrl: activeClaim.txHash ? explorerTxUrl(activeClaim.destChain.id as CctpChainId, activeClaim.txHash) : null, pendingLabel: `Confirming on ${activeClaim.destChain.name}...` }}
+                  expandedRows={[
+                    { label: "Recipient Received", value: `${activeClaim.receiveAmount} ${activeToken || "USDC"}` },
+                    { label: "Destination Chain", value: activeClaim.destChain.name },
+                    { label: "Timestamp", value: new Date(activeClaim.startTime).toLocaleString() },
+                    { label: "Reference ID", value: activeClaim.id, copyValue: activeClaim.id, mono: true },
+                  ]}
+                  onDone={() => {
+                    if (wrapperRef.current) setLockedMinHeight(wrapperRef.current.getBoundingClientRect().height);
+                    handleResetClaim();
+                    setSelectedDestChain(null);
+                    setSelectedToken(null);
+                    setAmount("");
+                  }}
+                />
+              </div>
             ) : (
               <>
             <div className="rounded-[28px] bg-card border border-border/80 shadow-sm p-4 sm:p-5 space-y-3.5 overflow-hidden">

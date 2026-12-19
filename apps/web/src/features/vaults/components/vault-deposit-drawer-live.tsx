@@ -36,7 +36,7 @@ export function LiveVaultDepositDrawer({
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [step, setStep] = useState<DepositStep>("input");
   const [amountStr, setAmountStr] = useState<string>("");
-  const [txResult, setTxResult] = useState<{ txHash: string; explorerUrl: string | null }>({ txHash: "", explorerUrl: null });
+  const [txResult, setTxResult] = useState<{ txHash: string; explorerUrl: string | null; newTotalPosition?: number }>({ txHash: "", explorerUrl: null });
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [preflightNonce, setPreflightNonce] = useState(0);
@@ -107,8 +107,9 @@ export function LiveVaultDepositDrawer({
     });
 
     try {
+      const projectedTotal = currentPosValue + parsedAmount;
       const res = await deposit(vault.id, parsedAmount, gasPreflight && gasPreflight.route !== "INSUFFICIENT_GAS" ? gasPreflight.route : undefined);
-      setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
+      setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null, newTotalPosition: projectedTotal });
       clearFlowState(scopedFlowKey(FLOW_KEYS.vault));
       notifyAssetActivityChanged();
       setStep("success");
@@ -336,7 +337,7 @@ export function LiveVaultDepositDrawer({
                   expandedRows={[
                     { label: "Vault", value: vault.name },
                     { label: "Amount Deposited", value: `${parsedAmount.toFixed(2)} USDC` },
-                    { label: "New Total Position", value: `${newProjectedPosition.toFixed(2)} USDC` },
+                    { label: "New Total Position", value: `${(txResult.newTotalPosition ?? currentPosValue).toFixed(2)} USDC` },
                     { label: "Timestamp", value: new Date().toLocaleString() },
                   ]}
                   onDone={onClose}

@@ -1939,23 +1939,25 @@ export function CctpBridgeView({
               )}
             </div>
             ) : stage === "success" && txState ? (
-              <FazerReceiptCard
-                showHeader={false}
-                title="Successfully Bridged"
-                subtitle={`${txState.receiveAmount} USDC bridged from ${txState.sourceChain} to ${txState.destChain}`}
-                status={txState.mintTxHash || txState.mintExplorerUrl || txState.isCompleted ? "confirmed" : "pending"}
-                network={{ name: txState.destChain, icon: activeDestChain?.icon }}
-                networkFee={successNetworkFee}
-                fazerFee={successFazerFee}
-                txHash={{ hash: txState.mintTxHash ?? null, explorerUrl: txState.mintExplorerUrl ?? null, pendingLabel: `Confirming on ${txState.destChain}...` }}
-                expandedRows={[
-                  { label: "Route", value: `${txState.sourceChain} to ${txState.destChain}` },
-                  { label: "Recipient Received", value: `${txState.receiveAmount} USDC` },
-                  { label: "Timestamp", value: new Date(txState.startTime).toLocaleString() },
-                  ...(txState.idempotencyKey ? [{ label: "Reference ID", value: txState.idempotencyKey, copyValue: txState.idempotencyKey, mono: true }] : []),
-                ]}
-                onDone={handleResetToNew}
-              />
+              <div className="rounded-[28px] bg-card border border-border/80 shadow-sm p-5 sm:p-6">
+                <FazerReceiptCard
+                  showHeader={false}
+                  title="Successfully Bridged"
+                  subtitle={`${txState.receiveAmount} USDC bridged from ${txState.sourceChain} to ${txState.destChain}`}
+                  status={txState.mintTxHash || txState.mintExplorerUrl || txState.isCompleted ? "confirmed" : "pending"}
+                  network={{ name: txState.destChain, icon: activeDestChain?.icon }}
+                  networkFee={successNetworkFee}
+                  fazerFee={successFazerFee}
+                  txHash={{ hash: txState.mintTxHash ?? null, explorerUrl: txState.mintExplorerUrl ?? null, pendingLabel: `Confirming on ${txState.destChain}...` }}
+                  expandedRows={[
+                    { label: "Route", value: `${txState.sourceChain} to ${txState.destChain}` },
+                    { label: "Recipient Received", value: `${txState.receiveAmount} USDC` },
+                    { label: "Timestamp", value: new Date(txState.startTime).toLocaleString() },
+                    ...(txState.idempotencyKey ? [{ label: "Reference ID", value: txState.idempotencyKey, copyValue: txState.idempotencyKey, mono: true }] : []),
+                  ]}
+                  onDone={handleResetToNew}
+                />
+              </div>
             ) : null}
           </motion.div>
         </AnimatePresence>
