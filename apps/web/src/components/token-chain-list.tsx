@@ -210,7 +210,7 @@ function AssetRow({
 }) {
   return (
     <div className={cn(
-      "flex items-center justify-between px-[18px] py-5 sm:px-5 sm:py-[22px] rounded-[24px] bg-card border border-border fazer-android-card shadow-[0_-5px_16px_rgba(13,16,23,0.07),0_1px_4px_rgba(13,16,23,0.05)] dark:shadow-[0_-5px_16px_rgba(0,0,0,0.4),0_1px_4px_rgba(0,0,0,0.3)] transition-all",
+      "flex items-center justify-between px-[18px] py-5 sm:px-5 sm:py-[22px] rounded-[24px] bg-card border border-border fazer-android-card shadow-[0_-5px_16px_rgba(13,16,23,0.07),0_1px_4px_rgba(13,16,23,0.05)] dark:shadow-[0_-5px_16px_rgba(0,0,0,0.4),0_1px_4px_rgba(0,0,0,0.3)] transition-colors",
       className,
     )}>
       <div className="flex items-center gap-3.5 min-w-0">

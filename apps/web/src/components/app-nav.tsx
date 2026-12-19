@@ -194,16 +194,22 @@ export function NavTransitionProvider({ children }: { children: React.ReactNode 
 
 export function MainRouteViewport({ children }: { children: React.ReactNode }) {
   const { pendingHref, showPendingSkeleton } = useNavTransition();
-  // Instant-feedback skeleton while a slow transition streams in: after the short
-  // warm-route grace the middle column swaps to the target route skeleton shape.
-  // The prefetched loading.tsx boundary is the primary instant mechanism in
-  // production; this covers dev and expired-prefetch navigations. Shell chrome
-  // (rails, aside, tab bar) never swaps - only this content column.
-  if (showPendingSkeleton && pendingHref) {
-    const variant = pendingHref.startsWith("/chat") ? "chat" : pendingHref.startsWith("/settings") || pendingHref.startsWith("/profile") || pendingHref.startsWith("/activity") ? "rows" : "cards";
-    return <RouteSkeleton variant={variant} />;
-  }
-  return <>{children}</>;
+  // Keep {children} mounted so Next.js 16 <Activity> route caches stay alive even when a slow
+  // transition crosses PENDING_SKELETON_DELAY_MS. Shell chrome (rails, aside, tab bar) never swaps.
+  const showPending = Boolean(showPendingSkeleton && pendingHref);
+  const variant = pendingHref?.startsWith("/chat")
+    ? "chat"
+    : pendingHref?.startsWith("/settings") ||
+        pendingHref?.startsWith("/profile") ||
+        pendingHref?.startsWith("/activity")
+      ? "rows"
+      : "cards";
+  return (
+    <>
+      {showPending ? <RouteSkeleton variant={variant} /> : null}
+      <div className={showPending ? "hidden" : "contents"}>{children}</div>
+    </>
+  );
 }
 
 type IsCurrent = (href: string) => boolean;
@@ -332,6 +338,11 @@ function TabBarView({
     setMoreEverOpened(true);
   }
   const pathname = usePathname();
+  const [lastPathname, setLastPathname] = useState(pathname);
+  if (pathname !== lastPathname) {
+    setLastPathname(pathname);
+    if (isMoreOpen) setIsMoreOpen(false);
+  }
   const { activeConversationId } = useChat();
   const { hasMobileBackHeader } = useNavTransition();
   // Reveal is derived per-route, so an opened bar collapses again the moment the page changes.

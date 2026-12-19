@@ -1779,3 +1779,33 @@ html[data-android-webview="true"] .fazer-android-card {
 html.dark[data-android-webview="true"] .fazer-android-card {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
+
+/* Stop Skeleton animate-pulse from spawning detached GPU opacity layers over sheets (Android only). */
+html[data-android-webview="true"] [data-slot="skeleton"],
+html[data-android-webview="true"] [data-drawer-portal="true"] .animate-pulse:not(svg),
+html[data-android-webview="true"] [data-route-skeleton] .animate-pulse {
+  animation: none !important;
+}
+
+/* Replace heavy drawer shadow-2xl offscreen blur with a crisp shadow and isolate sheet paint (Android only). */
+html[data-android-webview="true"] [data-drawer-portal="true"] [role="dialog"] {
+  box-shadow: 0 -2px 12px rgba(13, 16, 23, 0.1) !important;
+  isolation: isolate;
+  contain: layout style;
+  backface-visibility: hidden;
+}
+html.dark[data-android-webview="true"] [data-drawer-portal="true"] [role="dialog"] {
+  box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* Keep will-change strictly on the hero elements that actually animate transform on scroll (Android only). */
+html[data-android-webview="true"] .wallet-scroll-driven:not([data-hero-motion="true"]) {
+  will-change: auto;
+}
+
+/* Avoid triple-filter + screen blend offscreen pass on Base Blue's scrolling world map (Android only). */
+html[data-android-webview="true"][data-palette="base-blue"] .wallet-hero-map {
+  filter: grayscale(1);
+  opacity: 0.24;
+  mix-blend-mode: normal;
+}

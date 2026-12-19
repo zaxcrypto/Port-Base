@@ -52,7 +52,7 @@ export function PageHeader({
         <header className="xl:hidden sticky top-0 z-30 w-full mb-1 select-none">
           <div
             style={{ paddingTop: "max(env(safe-area-inset-top, 0px), var(--fz-safe-top, 14px))" }}
-            className="pb-3.5 px-4 bg-theme-header text-white flex items-center justify-between rounded-b-[28px] transition-all duration-300"
+            className="pb-3.5 px-4 bg-theme-header text-white flex items-center justify-between rounded-b-[28px]"
           >
             {/* Left: Circular Back button */}
             <button

@@ -109,4 +109,44 @@ describe("Android WebView blur fallback scoping", () => {
     const walletShellSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/wallet/wallet-shell.tsx"), "utf8");
     expect(walletShellSrc).toContain("scheduleWalletDrawerPreload()");
   });
+
+  it("isolates Android drawer paint, disables skeleton pulse layers, and limits Base Blue map filter cost", () => {
+    expect(css).toContain('html[data-android-webview="true"] [data-slot="skeleton"]');
+    expect(css).toContain("animation: none !important;");
+    expect(css).toContain('html[data-android-webview="true"] [data-drawer-portal="true"] [role="dialog"]');
+    expect(css).toContain("isolation: isolate;");
+    expect(css).toContain("contain: layout style;");
+    expect(css).toContain('html[data-android-webview="true"] .wallet-scroll-driven:not([data-hero-motion="true"])');
+    expect(css).toContain('html[data-android-webview="true"][data-palette="base-blue"] .wallet-hero-map');
+
+    const heroCardSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/wallet/wallet-hero-card.tsx"), "utf8");
+    expect(heroCardSrc).toContain('data-hero-motion="true"');
+
+    const drawerShellSrc = readFileSync(resolve(process.cwd(), "src/components/drawer-shell.tsx"), "utf8");
+    expect(drawerShellSrc).toContain('data-drawer-portal="true"');
+  });
+
+  it("prevents idle GPU row layers, first-frame sheet opacity bleed, and Activity route destruction", () => {
+    const swipeSrc = readFileSync(resolve(process.cwd(), "src/components/swipeable-row.tsx"), "utf8");
+    expect(swipeSrc).toContain('dragging ? "transform-gpu" : "transition-transform duration-200 ease-out"');
+    expect(swipeSrc).not.toContain('"relative transform-gpu"');
+
+    const assetSheetSrc = readFileSync(resolve(process.cwd(), "src/components/asset-detail-sheet.tsx"), "utf8");
+    expect(assetSheetSrc).toContain("hasNavigatedView ? { opacity: 0, x:");
+
+    const appNavSrc = readFileSync(resolve(process.cwd(), "src/components/app-nav.tsx"), "utf8");
+    expect(appNavSrc).toContain('className={showPending ? "hidden" : "contents"}');
+
+    const swapViewSrc = readFileSync(resolve(process.cwd(), "src/components/swap-view.tsx"), "utf8");
+    expect(swapViewSrc).not.toContain('decoding="sync"');
+    expect(swapViewSrc).toContain("useLazyMount(receiveOpen)");
+
+    const vaultsViewSrc = readFileSync(resolve(process.cwd(), "src/features/vaults/vaults-view.tsx"), "utf8");
+    expect(vaultsViewSrc).toContain("useLazyMount(Boolean(depositVault))");
+    expect(vaultsViewSrc).toContain("useLazyMount(Boolean(borrowMarket))");
+
+    const profileViewSrc = readFileSync(resolve(process.cwd(), "src/features/profile/profile-view.tsx"), "utf8");
+    expect(profileViewSrc).toContain("useLazyMount(editWizardOpen)");
+    expect(profileViewSrc).toContain("useLazyMount(settingsSheetOpen)");
+  });
 });

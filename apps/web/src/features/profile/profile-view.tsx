@@ -17,6 +17,7 @@ import { ProfileWizardSheet } from "@/features/profile/profile-wizard-sheet";
 import { ShareProfileWizard } from "@/features/profile/share-profile-wizard";
 import { PLATFORMS, PLATFORM_INFO, type Platform } from "@/lib/platforms";
 import { useLiveWallet } from "@/lib/use-live-wallet";
+import { useLazyMount } from "@/lib/use-lazy-mount";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { cn } from "@/lib/utils";
 
@@ -108,6 +109,11 @@ export function ProfileView({
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   const [privacyWizardOpen, setPrivacyWizardOpen] = useState(false);
   const [devicesWizardOpen, setDevicesWizardOpen] = useState(false);
+  const renderEditWizard = useLazyMount(editWizardOpen);
+  const renderShareWizard = useLazyMount(shareWizardOpen);
+  const renderSettingsSheet = useLazyMount(settingsSheetOpen);
+  const renderPrivacyWizard = useLazyMount(privacyWizardOpen);
+  const renderDevicesWizard = useLazyMount(devicesWizardOpen);
   const [savedDisplayName, setSavedDisplayName] = useState<string | null>(null);
   const [savedBio, setSavedBio] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -543,23 +549,29 @@ export function ProfileView({
       {/* Self-profile wizards (shared features/profile) */}
       {user.isSelf ? (
         <>
-          <EditProfileWizard
-            isOpen={editWizardOpen}
-            onClose={() => setEditWizardOpen(false)}
-            username={user.username ?? user.handle.replace(/^@+/, "")}
-            displayName={savedDisplayName ?? user.displayName ?? user.name}
-            bio={savedBio ?? user.bio ?? null}
-            onSaved={(saved) => {
-              setSavedDisplayName(saved.displayName || user.name);
-              setSavedBio(saved.bio);
-            }}
-          />
-          <ShareProfileWizard
-            isOpen={shareWizardOpen}
-            onClose={() => setShareWizardOpen(false)}
-            username={user.username ?? user.handle.replace(/^@+/, "")}
-          />
-          <SettingsSheet isOpen={settingsSheetOpen} onClose={() => setSettingsSheetOpen(false)} />
+          {renderEditWizard ? (
+            <EditProfileWizard
+              isOpen={editWizardOpen}
+              onClose={() => setEditWizardOpen(false)}
+              username={user.username ?? user.handle.replace(/^@+/, "")}
+              displayName={savedDisplayName ?? user.displayName ?? user.name}
+              bio={savedBio ?? user.bio ?? null}
+              onSaved={(saved) => {
+                setSavedDisplayName(saved.displayName || user.name);
+                setSavedBio(saved.bio);
+              }}
+            />
+          ) : null}
+          {renderShareWizard ? (
+            <ShareProfileWizard
+              isOpen={shareWizardOpen}
+              onClose={() => setShareWizardOpen(false)}
+              username={user.username ?? user.handle.replace(/^@+/, "")}
+            />
+          ) : null}
+          {renderSettingsSheet ? (
+            <SettingsSheet isOpen={settingsSheetOpen} onClose={() => setSettingsSheetOpen(false)} />
+          ) : null}
           <ProfileWizardSheet
             isOpen={signOutConfirmOpen}
             onClose={() => !signingOut && setSignOutConfirmOpen(false)}
@@ -584,17 +596,21 @@ export function ProfileView({
               </button>
             </div>
           </ProfileWizardSheet>
-          <PrivacyWizard
-            isOpen={privacyWizardOpen}
-            onClose={() => setPrivacyWizardOpen(false)}
-            discoverable={user.discoverable ?? true}
-            isPrivate={user.isPrivate ?? false}
-            walletPublic={user.walletPublic ?? false}
-          />
-          <DevicesWizard
-            isOpen={devicesWizardOpen}
-            onClose={() => setDevicesWizardOpen(false)}
-          />
+          {renderPrivacyWizard ? (
+            <PrivacyWizard
+              isOpen={privacyWizardOpen}
+              onClose={() => setPrivacyWizardOpen(false)}
+              discoverable={user.discoverable ?? true}
+              isPrivate={user.isPrivate ?? false}
+              walletPublic={user.walletPublic ?? false}
+            />
+          ) : null}
+          {renderDevicesWizard ? (
+            <DevicesWizard
+              isOpen={devicesWizardOpen}
+              onClose={() => setDevicesWizardOpen(false)}
+            />
+          ) : null}
         </>
       ) : null}
     </>

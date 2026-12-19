@@ -54,6 +54,7 @@ export function DrawerPortal({
     <AnimatePresence>
       {isOpen ? (
         <div
+          data-drawer-portal="true"
           className="fixed inset-0 flex flex-col justify-end items-center pointer-events-none"
           style={{ zIndex: effectiveZ }}
         >
@@ -62,8 +63,8 @@ export function DrawerPortal({
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
+            exit={{ opacity: 0, transition: { duration: 0.1 } }}
+            transition={{ duration: 0.14 }}
             onPointerDown={() => {
               backdropPointerDownRef.current = true;
             }}

@@ -25,6 +25,10 @@ export function scheduleWalletDrawerPreload(): () => void {
     void import("@/components/swap-drawer");
     void import("@/components/receive-drawer");
     void import("@/components/claim-drawer");
+    void import("@/components/vaults-drawer");
+    void import("@/components/user-profile-drawer");
+    void import("@/components/notifications-drawer");
+    void import("@/features/vaults/components/vault-borrow-drawer");
   };
 
   if (typeof window.requestIdleCallback === "function") {

@@ -133,6 +133,7 @@ export function WalletHeroCard({
       >
         {/* Mild soft fade mist beneath the rounded card edge (mirrors #mobile-bottom-fade) */}
         <div
+          data-hero-motion="true"
           className="wallet-scroll-driven pointer-events-none absolute bottom-[12px] inset-x-0 h-[56px] z-0 bg-gradient-to-b from-background via-background/60 to-transparent xl:hidden"
           style={{
             transform:
@@ -141,6 +142,7 @@ export function WalletHeroCard({
           }}
         />
         <div
+          data-hero-motion="true"
           className="wallet-scroll-driven pointer-events-none absolute top-0 inset-x-0 bottom-[40px] xl:bottom-0 z-10 bg-theme-hero rounded-b-[28px] xl:rounded-[32px]"
           style={{
             transform:
@@ -223,6 +225,7 @@ export function WalletHeroCard({
       >
         <div
           ref={balInnerRef}
+          data-hero-motion="true"
           className="wallet-scroll-driven relative inline-flex items-center justify-center"
           style={{
             transform:
@@ -236,6 +239,7 @@ export function WalletHeroCard({
 
       <nav
         ref={navRef}
+        data-hero-motion="true"
         aria-label="Wallet actions"
         className="wallet-scroll-driven pointer-events-none relative z-10 mt-1 xl:mt-3 flex items-center justify-center gap-4 sm:gap-7 max-w-sm mx-auto"
         style={{
