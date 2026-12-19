@@ -8,7 +8,6 @@ import { WizardFooter } from "@/components/wizard-footer";
 import { motion } from "motion/react";
 import { X, ArrowRight } from "lucide-react";
 import { useVaults } from "../vault-context";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 import type { Vault } from "../types";
 import { VaultProcessingState } from "./safe-logo";
 import { LiveVaultDepositDrawer } from "./vault-deposit-drawer-live";
@@ -47,8 +46,6 @@ function DemoVaultDepositDrawer({
   }
 
   const { walletUsdcBalance, positions, deposit } = useVaults();
-
-  useLockBodyScroll(isOpen);
 
   if (!mounted || !vault) return null;
 
@@ -103,17 +100,13 @@ function DemoVaultDepositDrawer({
     <DrawerPortal isOpen={isOpen} onClose={step === "executing" ? () => {} : onClose} zIndex="z-[110]">
       {/* Slide-up Bottom Sheet Drawer: connected flush to bottom */}
       <motion.div
-        layout
         role="dialog"
         aria-modal="true"
         aria-label={`Deposit into ${vault.name}`}
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         exit={{ y: "100%" }}
-        transition={{
-          y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-          layout: { duration: 0.25, ease: [0.16, 1, 0.3, 1] },
-        }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[88dvh] transform-gpu"
       >
             {/* Top native drag pill */}

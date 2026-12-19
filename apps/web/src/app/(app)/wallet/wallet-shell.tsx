@@ -1,11 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WalletTabsSection } from "@/components/wallet-tabs-section";
 import type { AssetDetailTarget } from "@/components/asset-detail-sheet";
 import { useVaults } from "@/features/vaults/vault-context";
 import type { TokenRowSwipe } from "@/components/token-chain-list";
+import { scheduleWalletDrawerPreload } from "@/lib/preload-wallet-drawers";
 import { useLazyMount } from "@/lib/use-lazy-mount";
 import { WalletOverview } from "./wallet-overview";
 import { WalletShellLayout } from "./wallet-shell-layout";
@@ -32,6 +33,7 @@ const VaultBorrowDrawer = dynamic(
 export function WalletShell() {
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => scheduleWalletDrawerPreload(), []);
   // Row swipe intents cross the hero/tabs sibling boundary through the shell: the rows live in
   // the tabs subtree while the send/receive drawers are owned by the overview hero.
   const [swipeSend, setSwipeSend] = useState<TokenRowSwipe | null>(null);

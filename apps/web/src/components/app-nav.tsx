@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@/features/chat/chat-context";
 import { Account } from "@/components/account";
 import { NavTransitionContext, useNavTransition } from "@/components/nav-transition-context";
@@ -80,6 +80,10 @@ export function IntentPrefetchLink(props: React.ComponentProps<typeof Link>) {
       onTouchStart={(event) => {
         arm();
         props.onTouchStart?.(event);
+      }}
+      onPointerDown={(event) => {
+        arm();
+        props.onPointerDown?.(event);
       }}
       onFocus={(event) => {
         arm();
@@ -175,10 +179,14 @@ export function NavTransitionProvider({ children }: { children: React.ReactNode 
     };
   }, [pendingHref]);
 
+  const hasMobileBackHeader = backHeaders > 0;
+  const navContextValue = useMemo(
+    () => ({ pendingHref, showPendingSkeleton, startTransition, hasMobileBackHeader, registerMobileBackHeader }),
+    [pendingHref, showPendingSkeleton, startTransition, hasMobileBackHeader, registerMobileBackHeader],
+  );
+
   return (
-    <NavTransitionContext.Provider
-      value={{ pendingHref, showPendingSkeleton, startTransition, hasMobileBackHeader: backHeaders > 0, registerMobileBackHeader }}
-    >
+    <NavTransitionContext.Provider value={navContextValue}>
       {children}
     </NavTransitionContext.Provider>
   );

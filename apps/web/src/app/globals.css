@@ -1315,14 +1315,13 @@
   }
 }
 
-/* Completely hide bottom navigation bar whenever drawer, modal, or floating settings bar is open */
+/* Hide bottom navigation bar whenever drawer, modal, or floating settings bar is open without destroying GPU layers */
 body.drawer-open #mobile-bottom-nav,
 body.settings-dirty #mobile-bottom-nav,
 body.drawer-open #mobile-bottom-fade,
 body.settings-dirty #mobile-bottom-fade,
 body:has([data-chat-active="true"]) #mobile-bottom-fade,
 body:has(#mobile-bottom-nav[data-nav-hidden="true"]) #mobile-bottom-fade {
-  display: none !important;
   pointer-events: none !important;
   opacity: 0 !important;
   visibility: hidden !important;
@@ -1350,9 +1349,9 @@ body:has([data-app-shell="true"]) {
   display: none !important;
 }
 
-/* Only lock body scrolling on mobile screens where scrollbars are 0px overlay indicators */
+/* Only lock body scrolling on mobile non-AppShell pages (AppShell already locks body overflow) */
 @media (max-width: 767px) {
-  body.drawer-open {
+  body.drawer-open:not(:has([data-app-shell="true"])) {
     overflow: hidden !important;
   }
 }
@@ -1742,8 +1741,8 @@ html[data-android-webview="true"] .backdrop-blur-xs,
 html[data-android-webview="true"] .backdrop-blur,
 html[data-android-webview="true"] .backdrop-saturate-150,
 html[data-android-webview="true"] .backdrop-saturate-\[180\%\] {
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Crisp opaque replacement for the frosted surfaces the blur used to make readable: near-solid
@@ -1752,4 +1751,31 @@ html[data-android-webview="true"] .fazer-android-solid {
   background-image: none;
   background-color: color-mix(in srgb, var(--card) 96%, transparent);
   border-color: var(--border);
+}
+
+/* Disable Light Mode SVG feTurbulence noise grain on Android WebView/Chrome only. */
+html[data-android-webview="true"] {
+  --grain: none;
+}
+
+/* Remove leftover software backdrop-filter blurs on hero glass pills and toasts (Android only). */
+html[data-android-webview="true"] .hero-liquid-glass,
+html[data-android-webview="true"] .hero-liquid-glass-compact {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(255, 255, 255, 0.16);
+}
+html[data-android-webview="true"] [data-sonner-toaster] .dynamic-island-toast {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: color-mix(in srgb, var(--card) 96%, transparent) !important;
+}
+html[data-android-webview="true"] .drop-shadow-xs {
+  filter: none;
+}
+html[data-android-webview="true"] .fazer-android-card {
+  box-shadow: 0 1px 4px rgba(13, 16, 23, 0.07);
+}
+html.dark[data-android-webview="true"] .fazer-android-card {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }

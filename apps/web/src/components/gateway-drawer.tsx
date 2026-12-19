@@ -6,7 +6,6 @@ import Link from "next/link";
 import { GatewayView } from "@/features/gateway/gateway-view";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { useIsMounted } from "@/lib/use-is-mounted";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 
 export function GatewayDrawer({
   isOpen,
@@ -17,25 +16,19 @@ export function GatewayDrawer({
 }) {
   const mounted = useIsMounted();
 
-  useLockBodyScroll(isOpen);
-
   if (!mounted) return null;
 
   return (
     <DrawerPortal isOpen={isOpen} onClose={onClose} zIndex="z-50">
       {/* Slide-up Bottom Sheet Drawer */}
       <motion.div
-        layout
         role="dialog"
         aria-modal="true"
         aria-label="Circle Gateway"
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         exit={{ y: "100%" }}
-        transition={{
-          y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-          layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-        }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[92dvh] transform-gpu"
       >
         {/* Top native drag pill */}

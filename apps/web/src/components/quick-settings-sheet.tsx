@@ -22,17 +22,13 @@ export function QuickSettingsSheet({
   return (
     /* Slide-up Bottom Sheet Drawer: connected directly to the screen bottom */
     <motion.div
-      layout
       role="dialog"
       aria-modal="true"
       aria-label={currentSection ? currentSection.label : "Settings"}
       initial={{ y: "100%" }}
       animate={{ y: 0 }}
       exit={{ y: "100%" }}
-      transition={{
-        y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-        layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-      }}
+      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
       className="relative z-10 w-full max-w-xl bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col h-[85dvh] max-h-[85dvh] transform-gpu"
     >
       {/* Top native drag pill */}

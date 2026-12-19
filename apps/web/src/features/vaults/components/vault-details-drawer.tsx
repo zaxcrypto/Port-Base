@@ -5,7 +5,6 @@ import { DrawerPortal } from "@/components/drawer-shell";
 import { motion, AnimatePresence } from "motion/react";
 import { X, ShieldCheck, ArrowUpRight, TrendingUp, AlertCircle, Percent } from "lucide-react";
 import { useIsMounted } from "@/lib/use-is-mounted";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 import { SafeLogo } from "./safe-logo";
 import { useVaults } from "../vault-context";
 import type { Vault } from "../types";
@@ -30,8 +29,6 @@ export function VaultDetailsDrawer({
   const mounted = useIsMounted();
   const { positions } = useVaults();
 
-  useLockBodyScroll(isOpen);
-
   if (!mounted || !vault) return null;
 
   const currentPos = positions.find((p) => p.vaultId === vault.id);
@@ -48,17 +45,13 @@ export function VaultDetailsDrawer({
     <DrawerPortal isOpen={isOpen} onClose={onClose} zIndex="z-[110]">
       {/* Slide-up Bottom Sheet Drawer */}
       <motion.div
-        layout
         role="dialog"
         aria-modal="true"
         aria-label={`${vault.name} Details`}
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         exit={{ y: "100%" }}
-        transition={{
-          y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-          layout: { duration: 0.25, ease: [0.16, 1, 0.3, 1] },
-        }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[90dvh] transform-gpu"
       >
             {/* Top native drag pill */}

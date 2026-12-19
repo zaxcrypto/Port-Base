@@ -14,7 +14,6 @@ import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { formatStockAmount } from "@/lib/tokenized-stocks";
 import { useOnAnotherSite } from "@/lib/on-another-site";
 import { useInPlainView } from "@/lib/use-in-plain-view";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 import { useGasPreflight } from "@/lib/use-gas-preflight";
 import { cn } from "@/lib/utils";
 import { VaultProcessingState } from "./safe-logo";
@@ -68,8 +67,6 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
   }
 
   const { stockBalances, borrow } = useVaults();
-
-  useLockBodyScroll(isOpen);
 
   const available = market ? (stockBalances[market.symbol] ?? 0) : 0;
   const collateralShares = parseFloat(collateralStr) || 0;
@@ -176,17 +173,13 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
   return (
     <DrawerPortal isOpen={isOpen} onClose={step === "executing" ? () => {} : onClose} zIndex="z-[110]">
       <motion.div
-        layout
         role="dialog"
         aria-modal="true"
         aria-label={`Borrow USDC against ${market.symbol}`}
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         exit={{ y: "100%" }}
-        transition={{
-          y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-          layout: { duration: 0.25, ease: [0.16, 1, 0.3, 1] },
-        }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[88dvh] transform-gpu"
       >
         <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 shrink-0" />

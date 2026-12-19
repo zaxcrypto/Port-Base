@@ -64,7 +64,6 @@ import { TwitterVerifiedBadge } from "@/components/twitter-verified-badge";
 import { AppleEmojiText } from "@/components/apple-emoji";
 import { AppleEmojiPicker } from "@/components/apple-emoji-picker";
 import { DrawerPortal } from "@/components/drawer-shell";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 import { AssetTokenIcon } from "@/components/asset-token-icon";
 import { UserProfileDrawer } from "@/components/user-profile-drawer";
 import { useSelfProfileData } from "@/features/profile/use-self-profile";
@@ -2696,17 +2695,13 @@ export function ChatPageView({
       >
         {deleteModalMsg && (
           <motion.div
-            layout
             role="dialog"
             aria-modal="true"
             aria-label="Delete Message"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{
-              y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-              layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-            }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col transform-gpu"
           >
             {/* Top native drag pill */}
@@ -2787,17 +2782,13 @@ export function ChatPageView({
       >
         {isBulkDeleteModalOpen && (
           <motion.div
-            layout
             role="dialog"
             aria-modal="true"
             aria-label="Delete Selected Messages"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{
-              y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-              layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-            }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col transform-gpu"
           >
             {/* Top native drag pill */}
@@ -2865,17 +2856,13 @@ export function ChatPageView({
       >
         {isDeleteChatsModalOpen && (
           <motion.div
-            layout
             role="dialog"
             aria-modal="true"
             aria-label="Delete Selected Chats"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{
-              y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-              layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-            }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col transform-gpu"
           >
             {/* Top native drag pill */}
@@ -2962,17 +2949,13 @@ export function ChatPageView({
       >
         {isClearChatModalOpen && (targetClearChat || activeConversation) && (
           <motion.div
-            layout
             role="dialog"
             aria-modal="true"
             aria-label="Clear Chat History"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{
-              y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-              layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-            }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col transform-gpu"
           >
             {/* Top native drag pill */}
@@ -3037,17 +3020,13 @@ export function ChatPageView({
       >
         {isBlockUserModalOpen && activeConversation && (
           <motion.div
-            layout
             role="dialog"
             aria-modal="true"
             aria-label="Block User"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{
-              y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-              layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-            }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col transform-gpu"
           >
             {/* Top native drag pill */}
@@ -3127,17 +3106,13 @@ export function ChatPageView({
       >
         {selectedPaymentDetail && (
           <motion.div
-            layout
             role="dialog"
             aria-modal="true"
             aria-label="Payment History"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{
-              y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-              layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-            }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] transform-gpu"
           >
             {/* Top native drag pill */}
@@ -3313,17 +3288,13 @@ export function ChatPageView({
       >
         {isBookmarksOpen && (
           <motion.div
-            layout
             role="dialog"
             aria-modal="true"
             aria-label="Bookmarks"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{
-              y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-              layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-            }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] transform-gpu"
           >
             {/* Top native drag pill */}
