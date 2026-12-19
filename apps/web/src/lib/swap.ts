@@ -20,6 +20,8 @@ export const MIN_SWAP_AMOUNT_USD = 0.10;
 /** Deviation vs reference NAV at which the review screen warns (amber) or escalates (red). */
 export const NAV_DEVIATION_WARN_PCT = 3;
 export const NAV_DEVIATION_HIGH_PCT = 5;
+/** Verified loss at which quoting and executing are refused outright - never a mere warning. */
+export const SWAP_HARD_BLOCK_LOSS_PCT = 20;
 
 /**
  * Percent deviation of the quoted buy amount from NAV-implied parity:
@@ -46,6 +48,66 @@ export function computeNavDeviationPct(params: {
   return Number((((buyAmount - expectedBuy) / expectedBuy) * 100).toFixed(2));
 }
 
+/**
+ * One shared loss computation for quote, execute and review UI: when both legs carry a live or
+ * snapshot reference price, NAV deviation is the source of truth and venue-published USD (which
+ * venues occasionally report as garbage like `toAmountUSD: 0.0001` on a perfectly fair fill) is
+ * ignored entirely. Only when a leg is genuinely unpriced does the venue's own USD or impact
+ * number answer, and when nothing is verifiable the impact is null - never a fabricated figure.
+ */
+export function computeSwapLossPct(params: {
+  sellAmount: number;
+  buyAmount: number;
+  sellRefPrice: number | null;
+  buyRefPrice: number | null;
+  venueFromUsd?: number | null;
+  venueToUsd?: number | null;
+  venuePriceImpactPct?: number | null;
+}): {
+  navDeviationPct: number | null;
+  lossPct: number | null;
+  priceImpactPct: string | null;
+  blockedReason: string | null;
+} {
+  const { sellAmount, buyAmount, sellRefPrice, buyRefPrice, venueFromUsd, venueToUsd, venuePriceImpactPct } = params;
+  const navDeviationPct = computeNavDeviationPct({
+    sellAmount,
+    buyAmount,
+    sellNavPrice: sellRefPrice,
+    buyNavPrice: buyRefPrice,
+  });
+  let lossPct: number | null;
+  let priceImpactPct: string | null;
+  if (navDeviationPct !== null) {
+    // A favorable (positive) deviation is a gain for the user and yields zero loss, never a warning.
+    lossPct = navDeviationPct < 0 ? Number(Math.abs(navDeviationPct).toFixed(2)) : 0;
+    priceImpactPct = lossPct.toFixed(2);
+  } else if (venueFromUsd != null && venueFromUsd > 0 && venueToUsd != null && venueToUsd > 0) {
+    lossPct = Number((Math.max(0, ((venueFromUsd - venueToUsd) / venueFromUsd) * 100)).toFixed(2));
+    priceImpactPct = lossPct.toFixed(2);
+  } else if (venuePriceImpactPct != null && Number.isFinite(venuePriceImpactPct) && venuePriceImpactPct >= 0) {
+    lossPct = Number(venuePriceImpactPct.toFixed(2));
+    priceImpactPct = lossPct.toFixed(2);
+  } else {
+    lossPct = null;
+    priceImpactPct = null;
+  }
+  let blockedReason: string | null = null;
+  if (!Number.isFinite(buyAmount) || buyAmount <= 0) {
+    blockedReason = "No executable output amount for this swap.";
+  } else if (lossPct !== null && lossPct >= SWAP_HARD_BLOCK_LOSS_PCT) {
+    blockedReason = `Price impact is too high (${lossPct.toFixed(1)}% loss). Swap blocked for your protection.`;
+  }
+  return { navDeviationPct, lossPct, priceImpactPct, blockedReason };
+}
+
+/** The smallest buy output still acceptable under the signed quote's slippage, in base units. */
+export function minAcceptableBuyUnits(quotedBuyUnits: bigint, slippageBps: number): bigint {
+  if (quotedBuyUnits <= 0n) return 0n;
+  const bps = Math.min(5_000, Math.max(0, Math.trunc(slippageBps)));
+  return (quotedBuyUnits * BigInt(10_000 - bps)) / 10_000n;
+}
+
 export interface SwapAsset {
   symbol: string;
   name: string;
@@ -63,7 +125,11 @@ export interface SwapQuote {
   buyAmount: string;
   minBuyAmount: string;
   rate: string;
-  priceImpactPct: string;
+  priceImpactPct: string | null;
+  /** Verified percent loss vs reference/venue pricing (0 for favorable deviation), or null. */
+  lossPct?: number | null;
+  /** Set when the quote must not be executable at all (hard safety block). */
+  blockedReason?: string | null;
   fazerFeeBps: number;
   fazerFeeUsd: string;
   networkFeeUsd: string;

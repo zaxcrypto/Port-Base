@@ -27,8 +27,9 @@ import { emitWalletBalanceEvent } from "@/lib/wallet-events";
 import { invalidateBaseBalanceCache } from "@/lib/base-balances";
 import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
-import { BASE_USDC_ADDRESS } from "@/lib/swap";
-import { swapAssetMeta } from "@/lib/swap-asset-server";
+import { BASE_USDC_ADDRESS, computeSwapLossPct, minAcceptableBuyUnits, SWAP_HARD_BLOCK_LOSS_PCT } from "@/lib/swap";
+import { resolveLiveSwapReferencePrices, swapAssetMeta } from "@/lib/swap-asset-server";
+import type { ApiErrorCode } from "@/lib/api/contract";
 import { claimSwapQuoteJti, isSwapQuoteJtiUsed, pruneExpiredSwapQuoteJtis, verifySwapQuoteToken } from "@/lib/swap-quote-token";
 import { swapErrorCleanup, swapGateDecision } from "@/lib/swap-gate";
 import { mockMode } from "@/lib/api/mocks";
@@ -62,6 +63,21 @@ function resolveSwapCallGasLimit(quotedGas?: bigint): bigint {
 type LiveGasRoute = "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH";
 type SponsoredCall = { to: Address; data?: Hex; value?: bigint; overrideGasLimit?: bigint };
 
+/**
+ * A hard safety refusal thrown before any on-chain call is built: the venue's live answer is
+ * untradeable, so the response must surface the exact 422 code rather than a generic failure.
+ */
+class SwapSafetyError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: ApiErrorCode,
+  ) {
+    super(message);
+    this.name = "SwapSafetyError";
+  }
+}
+
 class ZeroXQuoteError extends Error {
   constructor(
     message: string,
@@ -94,6 +110,9 @@ function isQuoteRouteError(error: unknown): error is ZeroXQuoteError | LifiQuote
 }
 
 function swapExecutionFailureResponse(error: unknown): Response {
+  if (error instanceof SwapSafetyError) {
+    return apiError(error.status, error.code, error.message);
+  }
   const message = publicErrorMessage(error, "The swap transaction failed to execute.");
   log.error("swap/execute cdp failed", { error: message.slice(0, 300) });
   const lowered = message.toLowerCase();
@@ -311,6 +330,10 @@ async function executeSingleHopSwap(params: {
   buySymbol: string;
   sellUnits: bigint;
   slippageBps: number;
+  /** The user-signed quote's buy output in base units; gates the live venue answer when set. */
+  quotedBuyUnits?: bigint;
+  /** The slippage tolerance the user signed, for the quoted-output floor. */
+  originalSlippageBps?: number;
   gasRoute: LiveGasRoute;
   feeTransferCall: SponsoredCall | null;
 }): Promise<{ txHash: Hex; buyAmount: string; provider: string; routeDisplay?: string }> {
@@ -333,6 +356,42 @@ async function executeSingleHopSwap(params: {
     // Venue gate before any call is built: the call target and allowance spender must be on the
     // exact router allowlist, and venue.value is only allowed when selling native ETH.
     assertSwapVenueAllowed(venue, params.sellAddress, params.sellUnits);
+
+    // Signed-output floor: a live venue answer below the minimum the user's signed quote
+    // promised (slippage-adjusted) never executes - the Odos fallback can no longer degrade a
+    // fill silently below what the user reviewed.
+    const liveBuyUnits = bigintFromVenueValue(venue.buyAmount);
+    if (params.quotedBuyUnits !== undefined && params.quotedBuyUnits > 0n) {
+      const minExpected = minAcceptableBuyUnits(params.quotedBuyUnits, params.originalSlippageBps ?? params.slippageBps);
+      if (liveBuyUnits < minExpected) {
+        throw new SwapSafetyError(
+          "Live swap output dropped below your minimum received amount. Refresh and try again.",
+          422,
+          "SLIPPAGE_EXCEEDED",
+        );
+      }
+    }
+    // Catastrophic-loss guard: reference-priced loss at or above the hard block, or a venue
+    // returning no output at all, refuses before a single call is built.
+    if (liveBuyUnits <= 0n) {
+      throw new SwapSafetyError("No executable output amount for this swap.", 422, "PRICE_IMPACT_TOO_HIGH");
+    }
+    const refPrices = await resolveLiveSwapReferencePrices([params.sellSymbol, params.buySymbol]);
+    const sellDecimals = swapAssetMeta(params.sellSymbol)?.decimals ?? 18;
+    const buyDecimals = swapAssetMeta(params.buySymbol)?.decimals ?? 18;
+    const loss = computeSwapLossPct({
+      sellAmount: Number(formatUnits(params.sellUnits, sellDecimals)),
+      buyAmount: Number(formatUnits(liveBuyUnits, buyDecimals)),
+      sellRefPrice: refPrices.get(params.sellSymbol.trim().toUpperCase()) ?? null,
+      buyRefPrice: refPrices.get(params.buySymbol.trim().toUpperCase()) ?? null,
+    });
+    if (loss.lossPct !== null && loss.lossPct >= SWAP_HARD_BLOCK_LOSS_PCT) {
+      throw new SwapSafetyError(
+        loss.blockedReason ?? "Swap blocked because price impact exceeds 20%.",
+        422,
+        "PRICE_IMPACT_TOO_HIGH",
+      );
+    }
     const currentAllowance = await client
       .readContract({
         address: params.sellAddress,
@@ -768,6 +827,8 @@ export async function POST(request: Request) {
           buySymbol: quote.buyToken,
           sellUnits,
           slippageBps: quote.slippageBps,
+          quotedBuyUnits: parseUnits(quote.buyAmount, buy.decimals),
+          originalSlippageBps: quote.slippageBps,
           gasRoute: preflight.route,
           feeTransferCall: buildFeeTransferCall(feeTokenAddress, feeUnits),
         });
@@ -903,6 +964,8 @@ export async function POST(request: Request) {
           buySymbol: quote.buyToken,
           sellUnits,
           slippageBps: quote.slippageBps,
+          quotedBuyUnits: parseUnits(quote.buyAmount, buy.decimals),
+          originalSlippageBps: quote.slippageBps,
           gasRoute: preflight.route,
           feeTransferCall: buildFeeTransferCall(feeTokenAddress, feeUnits),
         });

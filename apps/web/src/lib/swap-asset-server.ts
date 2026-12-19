@@ -1,5 +1,7 @@
 import { BASE_USDC_ADDRESS } from "@/lib/swap";
 import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
+import { coinbaseTokenizedStocks, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
+import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
 
 /**
  * Server-side swap asset metadata, catalog-driven (Phase 2): every live positive-supply B20
@@ -49,4 +51,42 @@ export function swapCatalogEntry(symbol: string) {
   const clean = symbol.trim().toUpperCase();
   if (clean === "USDC") return null;
   return catalogEntryFor(clean);
+}
+
+/**
+ * Live reference prices for the swap loss/safety math, one fetch for both legs. Both the feed
+ * list and the market-price map are already cached/single-flight upstream, so this costs a
+ * quote or execution path virtually nothing. A transient feed failure degrades to the stored
+ * catalog NAV instead of failing the request - an unpriced asset stays null, never fabricated.
+ */
+export async function resolveLiveSwapReferencePrices(symbols: string[]): Promise<Map<string, number | null>> {
+  const out = new Map<string, number | null>();
+  const needsFeed = symbols.some((s) => s.trim().toUpperCase() !== "USDC");
+  let feedTokens: Awaited<ReturnType<typeof coinbaseTokenizedStocks>> = [];
+  let marketPrices = new Map<string, number>();
+  if (needsFeed) {
+    try {
+      feedTokens = await coinbaseTokenizedStocks();
+      marketPrices = await tokenizedStockMarketPrices(TOKENIZED_STOCK_SEEDS, feedTokens);
+    } catch {
+      feedTokens = [];
+      marketPrices = new Map();
+    }
+  }
+  for (const raw of symbols) {
+    const symbol = raw.trim().toUpperCase();
+    if (symbol === "USDC") {
+      out.set(symbol, 1);
+      continue;
+    }
+    const entry = catalogEntryFor(symbol);
+    if (!entry) {
+      out.set(symbol, null);
+      continue;
+    }
+    const apiToken = feedTokens.find((token) => token.symbol?.toUpperCase() === entry.symbol.toUpperCase());
+    const liveFeedNav = apiToken && typeof apiToken.nav_price === "number" && apiToken.nav_price > 0 ? apiToken.nav_price : null;
+    out.set(symbol, marketPrices.get(entry.bareSymbol) ?? liveFeedNav ?? entry.navPrice ?? null);
+  }
+  return out;
 }
