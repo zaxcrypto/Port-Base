@@ -259,17 +259,13 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
   return (
     <DrawerPortal isOpen={isOpen} onClose={verifying ? approver.cancel : handleClose} zIndex="z-[100]">
       <motion.div
-        layout
         role="dialog"
         aria-modal="true"
         aria-label={verifying ? "Verify Payment" : `Pay ${conversation.friend.name}`}
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         exit={{ y: "100%" }}
-        transition={{
-          y: { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
-          layout: { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
-        }}
+        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] transform-gpu"
       >
         <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 shrink-0" />

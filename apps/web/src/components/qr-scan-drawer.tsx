@@ -7,7 +7,6 @@ import { DrawerPortal } from "@/components/drawer-shell";
 import { QrScannerOverlay } from "@/components/qr-scanner-overlay";
 import type { ParsedPaymentQr } from "@/lib/qr-parser";
 import { useIsMounted } from "@/lib/use-is-mounted";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 
 /**
  * Scan-to-pay inside the Fazer wizard: the shared camera scanner (QrScannerOverlay
@@ -27,8 +26,6 @@ export function QrScanDrawer({
   onOpenMyQr?: () => void;
 }) {
   const mounted = useIsMounted();
-
-  useLockBodyScroll(isOpen);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

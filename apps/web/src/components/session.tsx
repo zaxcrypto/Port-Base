@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppLockGate, type AppLockGateProps } from "@/components/app-lock-gate";
 import { FazerBootScreen } from "@/components/fazer-boot";
 import { MfaLockGate } from "@/components/mfa-lock-gate";
@@ -554,8 +554,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     void refresh().finally(() => setHydrationRetrying(false));
   }, [refresh]);
 
+  const contextValue = useMemo(
+    () => ({ session, signOut, refresh }),
+    [session, signOut, refresh],
+  );
+
   return (
-    <Context.Provider value={{ session, signOut, refresh }}>
+    <Context.Provider value={contextValue}>
       {signingOut && pathname !== "/sign-in" ? (
         // From the click until the login page mounts nothing else may render: the protected
         // shell, its skeletons and every lock gate stay unmounted for the whole transition.

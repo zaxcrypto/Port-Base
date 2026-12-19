@@ -34,7 +34,6 @@ import {
 import { useAuthGate } from "@/lib/use-auth-gate";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { useIsMounted } from "@/lib/use-is-mounted";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 
 function subscribeQuickActionSnapshot(notify: () => void): () => void {
   const offSnapshots = subscribePersistedWalletSnapshots(notify);
@@ -108,8 +107,6 @@ export function MobileMoreDrawer({
     () => getSavedOrder(storageKey, networkMode),
     [storageKey, networkMode],
   );
-
-  useLockBodyScroll(isOpen);
 
   // Close on Escape key press
   useEffect(() => {

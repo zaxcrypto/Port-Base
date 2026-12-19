@@ -53,6 +53,8 @@ describe("Android WebView blur fallback scoping", () => {
     }
     expect(css).toContain("backdrop-filter: none;");
     expect(css).toContain("-webkit-backdrop-filter: none;");
+    // Standard unprefixed property must come last so LightningCSS never strips it in production builds.
+    expect(css.indexOf("-webkit-backdrop-filter: none;\n  backdrop-filter: none;")).toBeGreaterThan(-1);
     // The opaque fallback exists and is theme-token driven (light + dark aware).
     expect(css).toContain("html[data-android-webview=\"true\"] .fazer-android-solid");
     expect(css).toContain("color-mix(in srgb, var(--card) 96%, transparent)");
@@ -61,5 +63,50 @@ describe("Android WebView blur fallback scoping", () => {
       const content = readFileSync(resolve(process.cwd(), file), "utf8");
       expect(content, file).toContain("fazer-android-solid");
     }
+  });
+
+  it("disables Light Mode SVG grain, hero glass blur, toast blur, drop-shadow-xs, and card shadows strictly under Android attribute", () => {
+    expect(css).toContain('html[data-android-webview="true"] {\n  --grain: none;\n}');
+    expect(css).toContain('html[data-android-webview="true"] .hero-liquid-glass');
+    expect(css).toContain('html[data-android-webview="true"] .hero-liquid-glass-compact');
+    expect(css).toContain('html[data-android-webview="true"] [data-sonner-toaster] .dynamic-island-toast');
+    expect(css).toContain('html[data-android-webview="true"] .drop-shadow-xs');
+    expect(css).toContain('html[data-android-webview="true"] .fazer-android-card');
+    expect(css).toContain('html.dark[data-android-webview="true"] .fazer-android-card');
+    // Hiding the bottom nav on drawer open keeps its GPU layer alive instead of display:none.
+    const hideBlock = css.slice(css.indexOf("body.drawer-open #mobile-bottom-nav"), css.indexOf("/* Lock window scroll only"));
+    expect(hideBlock).not.toContain("display: none");
+    expect(hideBlock).toContain("visibility: hidden !important;");
+  });
+
+  it("keeps useLockBodyScroll singleton ref-counted with zero per-pixel DOM scans", () => {
+    const lockSrc = readFileSync(resolve(process.cwd(), "src/lib/use-lock-body-scroll.ts"), "utf8");
+    expect(lockSrc).toContain("if (lockCount === 0) {");
+    expect(lockSrc).not.toContain("document.querySelector('[role=\"dialog\"]')");
+  });
+
+  it("removes FLIP layout props from idle QuickAction tiles and sheet drawers", () => {
+    const asideSrc = readFileSync(resolve(process.cwd(), "src/components/aside-quick-start.tsx"), "utf8");
+    expect(asideSrc).toContain("layout={isEditing}");
+    for (const file of [
+      "src/components/swap-drawer.tsx",
+      "src/components/vaults-drawer.tsx",
+      "src/components/cctp-bridge-drawer.tsx",
+      "src/components/quick-settings-sheet.tsx",
+      "src/features/vaults/components/vault-borrow-drawer.tsx",
+    ]) {
+      const content = readFileSync(resolve(process.cwd(), file), "utf8");
+      expect(content, file).not.toMatch(/^\s*layout$/m);
+    }
+  });
+
+  it("uses async icon decoding, Android card shadow class, and idle drawer preloading on /wallet", () => {
+    const tokenListSrc = readFileSync(resolve(process.cwd(), "src/components/token-chain-list.tsx"), "utf8");
+    expect(tokenListSrc).toContain('decoding="async"');
+    expect(tokenListSrc).not.toContain('decoding="sync"');
+    expect(tokenListSrc).toContain("fazer-android-card");
+
+    const walletShellSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/wallet/wallet-shell.tsx"), "utf8");
+    expect(walletShellSrc).toContain("scheduleWalletDrawerPreload()");
   });
 });

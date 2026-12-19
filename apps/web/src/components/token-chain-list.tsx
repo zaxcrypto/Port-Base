@@ -154,7 +154,7 @@ function TokenIcon({ src, symbol, square = false }: { src: string; symbol: strin
       height={48}
       unoptimized
       loading="eager"
-      decoding="sync"
+      decoding="async"
       onError={() => setFailed(true)}
       className={cn("size-full object-cover", square ? "" : "rounded-full drop-shadow-xs")}
     />
@@ -210,7 +210,7 @@ function AssetRow({
 }) {
   return (
     <div className={cn(
-      "flex items-center justify-between px-[18px] py-5 sm:px-5 sm:py-[22px] rounded-[24px] bg-card border border-border shadow-[0_-5px_16px_rgba(13,16,23,0.07),0_1px_4px_rgba(13,16,23,0.05)] dark:shadow-[0_-5px_16px_rgba(0,0,0,0.4),0_1px_4px_rgba(0,0,0,0.3)] transition-all",
+      "flex items-center justify-between px-[18px] py-5 sm:px-5 sm:py-[22px] rounded-[24px] bg-card border border-border fazer-android-card shadow-[0_-5px_16px_rgba(13,16,23,0.07),0_1px_4px_rgba(13,16,23,0.05)] dark:shadow-[0_-5px_16px_rgba(0,0,0,0.4),0_1px_4px_rgba(0,0,0,0.3)] transition-all",
       className,
     )}>
       <div className="flex items-center gap-3.5 min-w-0">
@@ -223,7 +223,7 @@ function AssetRow({
             <TokenIcon src={icon} symbol={symbol} />
           )}
           <div className="absolute -bottom-1 -right-1 size-[18px] sm:size-5 rounded-full border-2 border-card bg-card shadow-xs overflow-hidden flex items-center justify-center">
-            <Image src={badge} alt={badgeAlt} width={20} height={20} unoptimized loading="eager" decoding="sync" className="size-full object-cover" />
+            <Image src={badge} alt={badgeAlt} width={20} height={20} unoptimized loading="eager" decoding="async" className="size-full object-cover" />
           </div>
         </div>
         <div className="min-w-0 flex flex-col">

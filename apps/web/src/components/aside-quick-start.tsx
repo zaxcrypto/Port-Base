@@ -156,7 +156,7 @@ export function QuickActionButton({
 
   return (
     <motion.div
-      layout
+      layout={isEditing}
       transition={{
         type: "spring",
         stiffness: 420,

@@ -16,7 +16,6 @@ import { apiRequest } from "@/lib/api/client";
 import { claimResponse, linkedClaimableResponse } from "@/lib/api/contract";
 import { useApi } from "@/lib/api/use-api";
 import { parseUsdc } from "@/lib/chain";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useExtensionSurface, withSurface } from "@/lib/extension-surface";
@@ -668,9 +667,6 @@ export function ClaimDrawer({
     onClose();
     router.push(withSurface("/refunds", surface));
   };
-
-  // Lock background body scroll and hide bottom navigation bar when drawer is open without scrollbar layout jump
-  useLockBodyScroll(isOpen);
 
   // Close on Escape key press
   useEffect(() => {

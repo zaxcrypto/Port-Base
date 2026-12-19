@@ -352,15 +352,10 @@ export function BridgeHistoryDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="Bridge History"
-        layout
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         exit={{ y: "100%" }}
-        transition={{
-          duration: 0.34,
-          ease: [0.16, 1, 0.3, 1],
-          layout: { duration: 0.28, ease: [0.16, 1, 0.3, 1] },
-        }}
+        transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg max-h-[85dvh] rounded-t-[36px] bg-card border-t border-x border-border shadow-xl flex flex-col overflow-hidden"
       >

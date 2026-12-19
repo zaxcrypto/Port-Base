@@ -6,7 +6,6 @@ import { DrawerPortal } from "@/components/drawer-shell";
 import type { SettingsSectionId } from "@/app/(app)/settings/settings-content";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useLazyMount } from "@/lib/use-lazy-mount";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 
 const QuickSettingsSheet = dynamic(
   () => import("@/components/quick-settings-sheet").then((m) => m.QuickSettingsSheet),
@@ -25,8 +24,6 @@ export function QuickSettingsDrawer({
   initialSection = null,
 }: QuickSettingsDrawerProps) {
   const mounted = useIsMounted();
-
-  useLockBodyScroll(isOpen);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {

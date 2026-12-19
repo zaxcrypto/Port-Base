@@ -7,7 +7,6 @@ import { BridgeHistoryDrawer } from "@/components/bridge-history-drawer";
 import { CctpBridgeView, SUPPORTED_CHAINS, type ChainOption } from "@/components/cctp-bridge-view";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { useBridge } from "@/lib/bridge-context";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 
 export { SUPPORTED_CHAINS, type ChainOption };
 
@@ -24,8 +23,6 @@ export function CctpBridgeDrawer({
   const [historyOpen, setHistoryOpen] = useState(false);
   const { txState, resetBridge } = useBridge();
 
-  useLockBodyScroll(isOpen);
-
   if (!mounted) return null;
 
   const handleClose = () => {
@@ -39,17 +36,13 @@ export function CctpBridgeDrawer({
     <DrawerPortal isOpen={isOpen} onClose={handleClose} zIndex="z-50">
       {/* Slide-up Bottom Sheet Drawer */}
       <motion.div
-        layout
         role="dialog"
         aria-modal="true"
         aria-label="CCTP Bridge"
         initial={{ y: "100%" }}
         animate={{ y: 0 }}
         exit={{ y: "100%" }}
-        transition={{
-          y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-          layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-        }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[92dvh] transform-gpu"
       >
         {/* Top native drag pill */}
