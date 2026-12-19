@@ -276,3 +276,43 @@ describe("sheet wiring", () => {
     expect(sheetSrc).not.toMatch(/truncate[^"]*shortContractAddress|shortContractAddress[^"]*truncate/);
   });
 });
+
+describe("client asset-detail cache", () => {
+  const sample = {
+    payload: payload({ asset: { symbol: "USDC", contractAddress: USDC_CA } }),
+    staleNote: null,
+  };
+
+  it("returns hits within the TTL, misses cold, and expires stale entries", async () => {
+    const { clearAssetDetailCache, setCachedAssetDetail, getCachedAssetDetail, ASSET_DETAIL_CACHE_TTL_MS } =
+      await import("./asset-detail-sheet");
+    clearAssetDetailCache();
+    expect(getCachedAssetDetail("mainnet", "usdc")).toBeNull();
+    setCachedAssetDetail("mainnet", "usdc", sample, 1000);
+    expect(getCachedAssetDetail("mainnet", "USDC", 1000)).toEqual(sample);
+    expect(getCachedAssetDetail("mainnet", "usdc", 1000 + ASSET_DETAIL_CACHE_TTL_MS - 1)).toEqual(sample);
+    expect(getCachedAssetDetail("mainnet", "usdc", 1000 + ASSET_DETAIL_CACHE_TTL_MS)).toBeNull();
+    clearAssetDetailCache();
+  });
+
+  it("scopes entries by network mode and clears wholesale on invalidation", async () => {
+    const { clearAssetDetailCache, setCachedAssetDetail, getCachedAssetDetail } = await import("./asset-detail-sheet");
+    clearAssetDetailCache();
+    setCachedAssetDetail("mainnet", "usdc", sample);
+    setCachedAssetDetail("testnet", "usdc", { ...sample, staleNote: "test" });
+    expect(getCachedAssetDetail("mainnet", "usdc")?.staleNote).toBeNull();
+    expect(getCachedAssetDetail("testnet", "usdc")?.staleNote).toBe("test");
+    clearAssetDetailCache();
+    expect(getCachedAssetDetail("mainnet", "usdc")).toBeNull();
+    expect(getCachedAssetDetail("testnet", "usdc")).toBeNull();
+  });
+
+  it("initializes the frame from cache and clears entries on activity/balance events", () => {
+    expect(sheetSrc).toContain("getCachedAssetDetail(readNetworkMode(), shown.symbol)");
+    expect(sheetSrc).toContain("setCachedAssetDetail(readNetworkMode(), shown.symbol, result)");
+    expect(sheetSrc).toContain("clearAssetDetailCache()");
+    expect(sheetSrc).toContain('const bump = () => {\n      // A settled transaction makes every cached detail stale');
+    expect(sheetSrc).toContain('window.addEventListener(ASSET_ACTIVITY_CHANGED_EVENT, bump)');
+    expect(sheetSrc).toContain('window.addEventListener("fazer:wallet-balance-updated", bump)');
+  });
+});

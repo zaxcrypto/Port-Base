@@ -1712,3 +1712,27 @@ html.fazer-ext-surface body.drawer-open .fixed {
 .fazer-marquee {
   animation: fazer-marquee 9s ease-in-out infinite;
 }
+
+/* Android WebView smoothness: Chromium WebView software-composites backdrop-filter, so heavy
+   frosted surfaces stall scroll and sheet animations there. providers.tsx stamps the attribute
+   for Android UAs only - iOS WKWebView and desktop keep the exact blur. The Tailwind classes
+   themselves stay in the JSX untouched for every other platform and for tests. */
+html[data-android-webview="true"] .backdrop-blur-2xl,
+html[data-android-webview="true"] .backdrop-blur-xl,
+html[data-android-webview="true"] .backdrop-blur-md,
+html[data-android-webview="true"] .backdrop-blur-sm,
+html[data-android-webview="true"] .backdrop-blur-xs,
+html[data-android-webview="true"] .backdrop-blur,
+html[data-android-webview="true"] .backdrop-saturate-150,
+html[data-android-webview="true"] .backdrop-saturate-\[180\%\] {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Crisp opaque replacement for the frosted surfaces the blur used to make readable: near-solid
+   card surface with the standard hairline, both themes via the existing tokens. */
+html[data-android-webview="true"] .fazer-android-solid {
+  background-image: none;
+  background-color: color-mix(in srgb, var(--card) 96%, transparent);
+  border-color: var(--border);
+}

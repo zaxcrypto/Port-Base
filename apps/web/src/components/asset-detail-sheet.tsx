@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SafeLogo } from "@/features/vaults/components/safe-logo";
 import { ASSET_ACTIVITY_CHANGED_EVENT } from "@/lib/asset-activity-refresh";
 import { extensionFetch, isExtensionFrameContext } from "@/lib/extension-bridge";
+import { readNetworkMode } from "@/lib/network-mode-client";
 import type { ScopedActivityFilter, ScopedActivityItem } from "@/lib/asset-activity";
 import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
 import { getActiveUserId } from "@/lib/active-user";
@@ -89,6 +90,64 @@ export interface AssetDetailPayload {
   liveTransferPaused: boolean;
   activity: ScopedActivityItem[];
   activityTotal: number;
+}
+
+/**
+ * Client cache for `/api/asset-detail`: reopening a tapped asset renders instantly from the last
+ * payload instead of a skeleton flash. Entries live 45s, are strictly scoped per network mode so
+ * a testnet answer can never paint under mainnet, and clear wholesale on activity/balance events
+ * so a settled transaction never shows stale numbers.
+ */
+export const ASSET_DETAIL_CACHE_TTL_MS = 45_000;
+const ASSET_DETAIL_CACHE_MAX_ENTRIES = 50;
+
+export interface CachedAssetDetail {
+  payload: AssetDetailPayload;
+  staleNote: string | null;
+}
+
+const assetDetailCache = new Map<string, { at: number; value: CachedAssetDetail }>();
+
+function assetDetailCacheKey(networkMode: string, symbol: string): string {
+  return `${networkMode}:${symbol.toUpperCase()}`;
+}
+
+export function getCachedAssetDetail(
+  networkMode: string,
+  symbol: string,
+  now: number = Date.now(),
+): CachedAssetDetail | null {
+  const key = assetDetailCacheKey(networkMode, symbol);
+  const entry = assetDetailCache.get(key);
+  if (!entry) return null;
+  if (now - entry.at >= ASSET_DETAIL_CACHE_TTL_MS) {
+    assetDetailCache.delete(key);
+    return null;
+  }
+  // Refresh recency so hot entries survive the bound.
+  assetDetailCache.delete(key);
+  assetDetailCache.set(key, entry);
+  return entry.value;
+}
+
+export function setCachedAssetDetail(
+  networkMode: string,
+  symbol: string,
+  value: CachedAssetDetail,
+  now: number = Date.now(),
+): void {
+  const key = assetDetailCacheKey(networkMode, symbol);
+  assetDetailCache.delete(key);
+  assetDetailCache.set(key, { at: now, value });
+  while (assetDetailCache.size > ASSET_DETAIL_CACHE_MAX_ENTRIES) {
+    const oldest = assetDetailCache.keys().next().value;
+    if (oldest === undefined) break;
+    assetDetailCache.delete(oldest);
+  }
+}
+
+export function clearAssetDetailCache(): void {
+  assetDetailCache.clear();
 }
 
 const usd = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -907,7 +966,11 @@ function AssetDetailSheetFrame({
   onBorrow?: (target: AssetDetailTarget) => void;
 }) {
   const router = useRouter();
-  const [detailResult, setDetailResult] = useState<{ payload: AssetDetailPayload; staleNote: string | null } | null>(null);
+  // Instant reopen: a fresh cached payload mounts with zero skeleton flash; the sheet always
+  // renders immediately since `shown` already carries the hero summary.
+  const [detailResult, setDetailResult] = useState<{ payload: AssetDetailPayload; staleNote: string | null } | null>(
+    () => getCachedAssetDetail(readNetworkMode(), shown.symbol),
+  );
   const [detailFailed, setDetailFailed] = useState(false);
   // Nested in-sheet navigation: token-info/history swap the body inside the same drawer.
   const [view, setView] = useState<"overview" | "token-info" | "history" | "tx-detail">("overview");
@@ -941,7 +1004,11 @@ function AssetDetailSheetFrame({
   // asset-detail read refetches and activity can never sit stale behind the receipt.
   const [refreshTick, setRefreshTick] = useState(0);
   useEffect(() => {
-    const bump = () => setRefreshTick((tick) => tick + 1);
+    const bump = () => {
+      // A settled transaction makes every cached detail stale: post-transaction opens refetch.
+      clearAssetDetailCache();
+      setRefreshTick((tick) => tick + 1);
+    };
     window.addEventListener(ASSET_ACTIVITY_CHANGED_EVENT, bump);
     window.addEventListener("fazer:wallet-balance-updated", bump);
     return () => {
@@ -971,7 +1038,9 @@ function AssetDetailSheetFrame({
             staleNote = `Price as of ${new Date(payload.asset.navPriceUpdatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })} - markets may be closed`;
           }
         }
-        setDetailResult({ payload, staleNote });
+        const result = { payload, staleNote };
+        setCachedAssetDetail(readNetworkMode(), shown.symbol, result);
+        setDetailResult(result);
       } catch {
         if (!controller.signal.aborted) setDetailFailed(true);
       }

@@ -8,9 +8,13 @@ import { cn } from "@/lib/utils";
  * iPhone-style swipe actions for the wallet asset rows. Drag right-to-left to reveal the red
  * Send action, left-to-right for the blue Receive action; releasing past the trigger distance
  * fires it. Touch is the primary input, but horizontal mouse drags answer too so the gesture
- * can be tried in a narrow desktop browser - nothing renders any differently for it. Vertical
- * scrolling is never intercepted: `touch-action: pan-y` leaves vertical panning to the browser
- * natively, and a clear vertical first-move abandons the gesture.
+ * can be tried in a narrow desktop browser - nothing renders any differently for it.
+ *
+ * Smoothness contract: the foreground row and both reveal panels are mutated through direct DOM
+ * refs (`translate3d`, opacity, scale) so a drag never re-renders React per pixel. The only state
+ * is `dragging`, flipped once on capture and once on release for z-index/transition toggling.
+ * Vertical scrolling is never intercepted: `touch-action: pan-y` leaves vertical panning to the
+ * browser natively, and a clear vertical first-move locks the gesture out entirely.
  */
 
 /** How far the row must travel before release fires the action. */
@@ -34,19 +38,28 @@ export function SwipeableRow({
 }: {
   onSend?: () => void;
   onReceive?: () => void;
-  /** A tap is a press that never captured the gesture horizontally: quick up-down or a small
-   * ambiguous move. Vertical scrolls abandon the gesture before this can fire, so taps never
-   * trigger while the page is scrolling. */
+  /** A tap is a press that never locked an axis: quick up-down or a small ambiguous move.
+   * Vertical scrolls lock the gesture out before this can fire, so taps never trigger while
+   * the page is scrolling. */
   onTap?: () => void;
   className?: string;
   children: ReactNode;
 }) {
-  const [dragX, setDragX] = useState(0);
+  // The only React state: flipped on gesture capture and release so the row gains z-index and
+  // the snap-back transition. Every per-pixel update goes through the refs below instead.
   const [dragging, setDragging] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const fgRef = useRef<HTMLDivElement>(null);
+  const receivePanelRef = useRef<HTMLDivElement>(null);
+  const receiveIconRef = useRef<SVGSVGElement>(null);
+  const receiveLabelRef = useRef<HTMLSpanElement>(null);
+  const sendPanelRef = useRef<HTMLDivElement>(null);
+  const sendIconRef = useRef<SVGSVGElement>(null);
+  const sendLabelRef = useRef<HTMLSpanElement>(null);
   const gesture = useRef({
     active: false,
     captured: false,
+    axis: null as "x" | "y" | null,
     startX: 0,
     startY: 0,
     x: 0,
@@ -58,39 +71,90 @@ export function SwipeableRow({
   const resetGesture = () => {
     gesture.current.active = false;
     gesture.current.captured = false;
+    gesture.current.axis = null;
     gesture.current.x = 0;
     gesture.current.hapticFired = false;
   };
 
-  const snapBack = () => {
-    resetGesture();
-    setDragging(false);
-    setDragX(0);
+  /** GPU-composited per-pixel updates: transform + reveal opacity/scale, zero React renders. */
+  const applyDragX = (x: number) => {
+    const fg = fgRef.current;
+    if (fg) fg.style.transform = x === 0 ? "" : `translate3d(${x}px, 0, 0)`;
+    const progress = Math.min(1, Math.abs(x) / TRIGGER_PX);
+    const detailOpacity = String(0.45 + progress * 0.55);
+    const iconScale = `scale(${0.8 + progress * 0.2})`;
+    const receivePanel = receivePanelRef.current;
+    if (receivePanel) receivePanel.style.opacity = x > 0 ? "1" : "0";
+    const sendPanel = sendPanelRef.current;
+    if (sendPanel) sendPanel.style.opacity = x < 0 ? "1" : "0";
+    const receiveIcon = receiveIconRef.current;
+    if (receiveIcon) {
+      receiveIcon.style.opacity = detailOpacity;
+      receiveIcon.style.transform = iconScale;
+    }
+    const receiveLabel = receiveLabelRef.current;
+    if (receiveLabel) receiveLabel.style.opacity = detailOpacity;
+    const sendIcon = sendIconRef.current;
+    if (sendIcon) {
+      sendIcon.style.opacity = detailOpacity;
+      sendIcon.style.transform = iconScale;
+    }
+    const sendLabel = sendLabelRef.current;
+    if (sendLabel) sendLabel.style.opacity = detailOpacity;
   };
 
-  const snapBackRef = useRef(snapBack);
+  /** Clears every inline style the drag wrote, so the transition class animates back to rest. */
+  const resetVisuals = () => {
+    const fg = fgRef.current;
+    if (fg) fg.style.transform = "";
+    for (const ref of [receivePanelRef, sendPanelRef]) {
+      if (ref.current) ref.current.style.opacity = "";
+    }
+    for (const ref of [receiveIconRef, sendIconRef]) {
+      if (ref.current) {
+        ref.current.style.opacity = "";
+        ref.current.style.transform = "";
+      }
+    }
+    for (const ref of [receiveLabelRef, sendLabelRef]) {
+      if (ref.current) ref.current.style.opacity = "";
+    }
+  };
+
+  const cancelGesture = () => {
+    resetGesture();
+    setDragging(false);
+    resetVisuals();
+  };
+
+  const cancelRef = useRef(cancelGesture);
   useEffect(() => {
-    snapBackRef.current = snapBack;
+    cancelRef.current = cancelGesture;
   });
 
   // Termination guarantee: a swipe must never strand the row mid-travel. Pointer capture covers
   // the normal path, but emulation quirks, missed captures and window-level interruptions are
-  // all caught here - any pointerup/pointercancel/blur anywhere ends the gesture exactly once
-  // (the row-level handler runs first and deactivates the gesture, so these no-op then).
+  // all caught here - pointerup anywhere commits (or taps), pointercancel/blur anywhere snaps
+  // back without ever firing an action (the row-level handlers run first and deactivate the
+  // gesture, so these no-op then).
   useEffect(() => {
     if (!enabled) return;
-    const terminate = () => {
+    const terminate = (event: globalThis.PointerEvent) => {
       const state = gesture.current;
       if (!state.active) return;
       const x = state.x;
+      const dx = event.clientX - state.startX;
+      const dy = event.clientY - state.startY;
       const fire =
         x <= -TRIGGER_PX && onSend ? onSend : x >= TRIGGER_PX && onReceive ? onReceive : null;
-      snapBackRef.current();
-      fire?.();
+      const wasTap = !state.captured && state.axis === null && Math.hypot(dx, dy) < 10;
+      cancelRef.current();
+      if (fire) fire();
+      else if (wasTap) onTap?.();
     };
     const cancel = () => {
       if (!gesture.current.active) return;
-      snapBackRef.current();
+      cancelRef.current();
     };
     window.addEventListener("pointerup", terminate);
     window.addEventListener("pointercancel", cancel);
@@ -100,7 +164,7 @@ export function SwipeableRow({
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("blur", cancel);
     };
-  }, [enabled, onSend, onReceive]);
+  }, [enabled, onSend, onReceive, onTap]);
 
   // Scroll protection: once horizontal capture wins, vertical page scrolling is cancelled for
   // the rest of the gesture. `touch-action: pan-y` governs only the initial arbitration, so a
@@ -120,6 +184,7 @@ export function SwipeableRow({
     if (event.pointerType === "mouse" && event.button !== 0) return;
     gesture.current.active = true;
     gesture.current.captured = false;
+    gesture.current.axis = null;
     gesture.current.startX = event.clientX;
     gesture.current.startY = event.clientY;
     gesture.current.x = 0;
@@ -131,29 +196,34 @@ export function SwipeableRow({
     if (!state.active) return;
     const dx = event.clientX - state.startX;
     const dy = event.clientY - state.startY;
+    if (state.axis === "y") return;
     if (!state.captured) {
-      // Direction arbitration: a clear horizontal intent captures the gesture; a clear vertical
-      // intent abandons it so the page scroll stays buttery. Ambiguous small moves do nothing.
-      if (Math.abs(dx) >= 10 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-        state.captured = true;
-        setDragging(true);
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {
-          // synthetic or already-released pointers cannot capture - the gesture still works
+      // Axis arbitration: a clear horizontal intent captures the gesture; a clear vertical
+      // intent locks to "y" so the page scroll stays 100% native and uninterrupted.
+      if (state.axis === null) {
+        if (Math.abs(dx) >= 10 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          state.axis = "x";
+          state.captured = true;
+          setDragging(true);
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // synthetic or already-released pointers cannot capture - the gesture still works
+          }
+        } else if (Math.abs(dy) >= 10 && Math.abs(dy) >= Math.abs(dx)) {
+          state.axis = "y";
+          state.active = false;
+          return;
+        } else {
+          return;
         }
-      } else if (Math.abs(dy) >= 10 && Math.abs(dy) > Math.abs(dx)) {
-        state.active = false;
-        return;
-      } else {
-        return;
       }
     }
     let x = rubberBand(dx);
     if (!onReceive && x > 0) x = 0;
     if (!onSend && x < 0) x = 0;
     state.x = x;
-    setDragX(x);
+    applyDragX(x);
     if (!state.hapticFired && Math.abs(x) >= TRIGGER_PX) {
       state.hapticFired = true;
       try {
@@ -164,24 +234,24 @@ export function SwipeableRow({
     }
   };
 
-  const handlePointerEnd = () => {
+  const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const state = gesture.current;
     if (!state.active) return;
-    const wasTap = !state.captured;
+    const dx = event.clientX - state.startX;
+    const dy = event.clientY - state.startY;
     const x = state.x;
-    const fire =
-      x <= -TRIGGER_PX && onSend ? onSend : x >= TRIGGER_PX && onReceive ? onReceive : null;
-    snapBack();
-    if (fire) {
-      fire();
-    } else if (wasTap && onTap) {
-      onTap();
-    }
+    const fire = x <= -TRIGGER_PX && onSend ? onSend : x >= TRIGGER_PX && onReceive ? onReceive : null;
+    const wasTap = !state.captured && state.axis === null && Math.hypot(dx, dy) < 10;
+    cancelGesture();
+    if (fire) fire();
+    else if (wasTap) onTap?.();
   };
 
-  const revealSend = dragX < 0;
-  const revealReceive = dragX > 0;
-  const progress = Math.min(1, Math.abs(dragX) / TRIGGER_PX);
+  // A cancelled gesture only ever snaps back - it must never fire a tap or an action.
+  const handlePointerCancel = () => {
+    if (!gesture.current.active) return;
+    cancelGesture();
+  };
 
   return (
     <div
@@ -190,62 +260,46 @@ export function SwipeableRow({
       style={{ touchAction: enabled ? "pan-y" : undefined }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerEnd}
-      onPointerCancel={handlePointerEnd}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
     >
       {/* Reveal layer: the blue Receive panel anchors left, the red Send panel anchors right;
           the sliding row uncovers exactly one of them at a time. */}
       {enabled ? (
         <div className="absolute inset-0 rounded-[24px] overflow-hidden" aria-hidden>
           <div
-            className={cn(
-              "absolute inset-0 flex items-center justify-start pl-5 gap-2 text-white transition-opacity duration-150",
-              revealReceive ? "opacity-100" : "opacity-0",
-            )}
+            ref={receivePanelRef}
+            className="absolute inset-0 flex items-center justify-start pl-5 gap-2 text-white opacity-0 transition-opacity duration-150"
             style={{
               background:
                 "linear-gradient(135deg, #0052FF 0%, #003ab8 100%)",
             }}
           >
-            <ArrowDownToLine
-              className="size-5 shrink-0"
-              style={{ opacity: 0.45 + progress * 0.55, transform: `scale(${0.8 + progress * 0.2})` }}
-            />
-            <span
-              className="text-[14px] font-bold tracking-tight"
-              style={{ opacity: 0.45 + progress * 0.55 }}
-            >
+            <ArrowDownToLine ref={receiveIconRef} className="size-5 shrink-0" />
+            <span ref={receiveLabelRef} className="text-[14px] font-bold tracking-tight">
               Receive
             </span>
           </div>
           <div
-            className={cn(
-              "absolute inset-0 flex items-center justify-end pr-5 gap-2 text-white transition-opacity duration-150",
-              revealSend ? "opacity-100" : "opacity-0",
-            )}
+            ref={sendPanelRef}
+            className="absolute inset-0 flex items-center justify-end pr-5 gap-2 text-white opacity-0 transition-opacity duration-150"
             style={{
               background:
                 "linear-gradient(225deg, var(--destructive) 0%, var(--destructive-hover) 100%)",
             }}
           >
-            <span
-              className="text-[14px] font-bold tracking-tight"
-              style={{ opacity: 0.45 + progress * 0.55 }}
-            >
+            <span ref={sendLabelRef} className="text-[14px] font-bold tracking-tight">
               Send
             </span>
-            <SendHorizonal
-              className="size-5 shrink-0"
-              style={{ opacity: 0.45 + progress * 0.55, transform: `scale(${0.8 + progress * 0.2})` }}
-            />
+            <SendHorizonal ref={sendIconRef} className="size-5 shrink-0" />
           </div>
         </div>
       ) : null}
 
-      {/* Foreground row: slides horizontally over the reveal layer. */}
+      {/* Foreground row: slides horizontally over the reveal layer via translate3d. */}
       <div
-        className={cn("relative", !dragging && dragX === 0 && "transition-transform duration-200 ease-out")}
-        style={{ transform: dragX === 0 ? undefined : `translateX(${dragX}px)` }}
+        ref={fgRef}
+        className={cn("relative transform-gpu", !dragging && "transition-transform duration-200 ease-out")}
       >
         {children}
       </div>

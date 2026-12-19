@@ -378,7 +378,7 @@ function DynamicIslandContainer({
                 duration: 0.2,
               },
             }}
-            className="pointer-events-auto relative flex items-center gap-3 pl-3 pr-4 py-2.5 rounded-full select-none cursor-default max-w-[92vw] sm:max-w-[460px] backdrop-blur-2xl backdrop-saturate-[180%] bg-white/[0.86] dark:bg-[#121217]/75 border border-white/75 dark:border-white/[0.14] transition-colors duration-200"
+            className="pointer-events-auto relative flex items-center gap-3 pl-3 pr-4 py-2.5 rounded-full select-none cursor-default max-w-[92vw] sm:max-w-[460px] fazer-android-solid backdrop-blur-2xl backdrop-saturate-[180%] bg-white/[0.86] dark:bg-[#121217]/75 border border-white/75 dark:border-white/[0.14] transition-colors duration-200"
           >
             {/* Apple Vibrant Leading Badge */}
             <motion.div
