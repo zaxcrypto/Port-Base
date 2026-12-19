@@ -13,8 +13,8 @@ import { db } from "@/db/client";
 import { wallets } from "@/db/schema";
 import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
-import { buildReferenceSwapQuote, computeNavDeviationPct, defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD } from "@/lib/swap";
-import { isSwapAssetSymbol, swapAssetMeta } from "@/lib/swap-asset-server";
+import { buildReferenceSwapQuote, computeSwapLossPct, defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD } from "@/lib/swap";
+import { isSwapAssetSymbol, resolveLiveSwapReferencePrices, swapAssetMeta } from "@/lib/swap-asset-server";
 import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
 import { signSwapQuotePayload } from "@/lib/swap-quote-token";
 import { coinbaseTokenizedStocks, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
@@ -51,6 +51,8 @@ async function zeroXQuote(params: {
   buyToken: string;
   sellAmount: string;
   slippageBps: number;
+  sellRefPrice: number | null;
+  buyRefPrice: number | null;
   taker?: string;
   userId: string;
   jti: string;
@@ -85,13 +87,15 @@ async function zeroXQuote(params: {
   const buyAmount = formatUnits(buyAmountRaw, buy.decimals);
   const sellAmountNumber = Number(params.sellAmount);
   const buyAmountNumber = Number(buyAmount);
-  const sellUsd = sell.price != null ? (sellAmountNumber * sell.price).toFixed(2) : null;
-  const buyUsd = buy.price != null ? (buyAmountNumber * buy.price).toFixed(2) : null;
-  const navDeviationPct = computeNavDeviationPct({
+  const sellUsd = params.sellRefPrice != null ? (sellAmountNumber * params.sellRefPrice).toFixed(2) : null;
+  const buyUsd = params.buyRefPrice != null ? (buyAmountNumber * params.buyRefPrice).toFixed(2) : null;
+  const venueImpact = typeof body.priceImpactPct === "string" && Number.isFinite(Number(body.priceImpactPct)) ? Number(body.priceImpactPct) : null;
+  const loss = computeSwapLossPct({
     sellAmount: sellAmountNumber,
     buyAmount: buyAmountNumber,
-    sellNavPrice: sell.price,
-    buyNavPrice: buy.price,
+    sellRefPrice: params.sellRefPrice,
+    buyRefPrice: params.buyRefPrice,
+    venuePriceImpactPct: venueImpact,
   });
   const route = zeroXRouteDisplay(body, sell.symbol, buy.symbol);
   const now = Date.now();
@@ -113,14 +117,16 @@ async function zeroXQuote(params: {
     buyAmount,
     minBuyAmount: formatUnits(minBuyAmountRaw, buy.decimals),
     rate: sellAmountNumber > 0 ? String(Number((buyAmountNumber / sellAmountNumber).toFixed(8))) : "0",
-    priceImpactPct: typeof body.priceImpactPct === "string" ? body.priceImpactPct : "0.15",
+    priceImpactPct: loss.priceImpactPct,
     fazerFeeBps: 5,
     fazerFeeUsd: sellUsd != null ? (Number(sellUsd) * 0.0005).toFixed(4) : "0.0000",
     networkFeeUsd: "0",
     sponsored: true,
     sellUsd,
     buyUsd,
-    navDeviationPct,
+    navDeviationPct: loss.navDeviationPct,
+    lossPct: loss.lossPct,
+    blockedReason: loss.blockedReason,
     route,
     quoteToken: signSwapQuotePayload(payload),
     expiresAt: new Date(payload.exp).toISOString(),
@@ -143,6 +149,8 @@ async function lifiQuoteCandidate(params: {
   buyToken: string;
   sellAmount: string;
   slippageBps: number;
+  sellRefPrice: number | null;
+  buyRefPrice: number | null;
   fromAddress: Address;
   userId: string;
   jti: string;
@@ -165,15 +173,21 @@ async function lifiQuoteCandidate(params: {
   const buyAmount = formatUnits(lifi.buyAmountRaw, buy.decimals);
   const sellAmountNumber = Number(params.sellAmount);
   const buyAmountNumber = Number(buyAmount);
-  const sellUsd = lifi.fromAmountUsd != null ? lifi.fromAmountUsd.toFixed(2) : sell.price != null ? (sellAmountNumber * sell.price).toFixed(2) : null;
-  const buyUsd = lifi.toAmountUsd != null ? lifi.toAmountUsd.toFixed(2) : buy.price != null ? (buyAmountNumber * buy.price).toFixed(2) : null;
-  const navDeviationPct = computeNavDeviationPct({
+  // Live reference prices win over venue USD (which LI.FI occasionally reports as garbage like
+  // toAmountUSD 0.0001 on a fair fill), so YOU RECEIVE and lossPct never contradict each other.
+  const sellUsd = params.sellRefPrice != null ? (sellAmountNumber * params.sellRefPrice).toFixed(2) : lifi.fromAmountUsd != null ? lifi.fromAmountUsd.toFixed(2) : null;
+  const buyUsd = params.buyRefPrice != null ? (buyAmountNumber * params.buyRefPrice).toFixed(2) : lifi.toAmountUsd != null ? lifi.toAmountUsd.toFixed(2) : null;
+  const venueImpact = lifi.priceImpactPct != null && Number.isFinite(Number(lifi.priceImpactPct)) ? Number(lifi.priceImpactPct) : null;
+  const loss = computeSwapLossPct({
     sellAmount: sellAmountNumber,
     buyAmount: buyAmountNumber,
-    sellNavPrice: sell.price,
-    buyNavPrice: buy.price,
+    sellRefPrice: params.sellRefPrice,
+    buyRefPrice: params.buyRefPrice,
+    venueFromUsd: lifi.fromAmountUsd,
+    venueToUsd: lifi.toAmountUsd,
+    venuePriceImpactPct: venueImpact,
   });
-  const fazerFeeBase = sellUsd != null ? Number(sellUsd) : sell.price != null ? sellAmountNumber * sell.price : 0;
+  const fazerFeeBase = sellUsd != null ? Number(sellUsd) : params.sellRefPrice != null ? sellAmountNumber * params.sellRefPrice : 0;
   const now = Date.now();
   const payload = {
     v: 1,
@@ -198,14 +212,16 @@ async function lifiQuoteCandidate(params: {
       buyAmount,
       minBuyAmount: formatUnits(lifi.minBuyAmountRaw, buy.decimals),
       rate: sellAmountNumber > 0 ? String(Number((buyAmountNumber / sellAmountNumber).toFixed(8))) : "0",
-      priceImpactPct: lifi.priceImpactPct ?? "0.15",
+      priceImpactPct: loss.priceImpactPct,
       fazerFeeBps: 5,
       fazerFeeUsd: (fazerFeeBase * 0.0005).toFixed(4),
       networkFeeUsd: "0",
       sponsored: true,
       sellUsd,
       buyUsd,
-      navDeviationPct,
+      navDeviationPct: loss.navDeviationPct,
+      lossPct: loss.lossPct,
+      blockedReason: loss.blockedReason,
       provider: "Jumper / LI.FI",
       ...(lifi.estimatedGasUsd ? { estimatedGasUsd: lifi.estimatedGasUsd } : {}),
       route: { display: lifi.routeDisplay, sources: lifi.sources, path: lifi.path },
@@ -281,14 +297,20 @@ export async function GET(request: Request) {
         .catch(() => [] as Array<{ address: string }>);
       const fromAddress = (walletRows[0]?.address as Address | undefined) ?? INDICATIVE_FROM_ADDRESS;
 
+      // One shared live reference price read for both legs: quote, loss math and USD display
+      // all consume the same snapshot so nothing can contradict itself.
+      const refPrices = await resolveLiveSwapReferencePrices([sellToken, buyToken]);
+      const sellRefPrice = refPrices.get(sellToken) ?? null;
+      const buyRefPrice = refPrices.get(buyToken) ?? null;
+
       const jti = randomBytes(16).toString("base64url");
       const attempts: Array<Promise<LiveQuoteCandidate>> = [
-        lifiQuoteCandidate({ sellToken, buyToken, sellAmount: parsed.data.sellAmount, slippageBps, fromAddress, userId: user.id, jti }),
+        lifiQuoteCandidate({ sellToken, buyToken, sellAmount: parsed.data.sellAmount, slippageBps, sellRefPrice, buyRefPrice, fromAddress, userId: user.id, jti }),
       ];
       if (process.env.ZEROX_API_KEY) {
         attempts.push(
           (async (): Promise<LiveQuoteCandidate> => {
-            const quote = await zeroXQuote({ sellToken, buyToken, sellAmount: parsed.data.sellAmount, slippageBps, userId: user.id, jti });
+            const quote = await zeroXQuote({ sellToken, buyToken, sellAmount: parsed.data.sellAmount, slippageBps, sellRefPrice, buyRefPrice, userId: user.id, jti });
             if (!quote || !quote.liquidityAvailable || quote.buyAmountRaw <= 0n) {
               const error = new Error("0x reports no liquidity for this pair") as Error & { status: number };
               error.status = 422;

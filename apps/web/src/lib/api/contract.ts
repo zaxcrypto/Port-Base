@@ -149,6 +149,8 @@ export const apiErrorCode = z.enum([
   "MANUAL_CLAIM_REQUIRED",
   "BELOW_RELAYER_MINIMUM",
   "REPLY_CLAIM_MIN_AMOUNT",
+  "PRICE_IMPACT_TOO_HIGH",
+  "SLIPPAGE_EXCEEDED",
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCode>;
 

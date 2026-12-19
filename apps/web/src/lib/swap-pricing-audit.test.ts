@@ -5,6 +5,7 @@ import { computePercentageAmount } from "@/components/numeric-keypad";
 import {
   buildReferenceSwapQuote,
   computeNavDeviationPct,
+  computeSwapLossPct,
   NAV_DEVIATION_HIGH_PCT,
   NAV_DEVIATION_WARN_PCT,
   type SwapQuoteTokenPayloadInput,
@@ -128,11 +129,10 @@ describe("swap pricing audit", () => {
     expect(view).toContain("NAV_DEVIATION_WARN_PCT");
     expect(view).toContain("NAV_DEVIATION_HIGH_PCT");
     expect(view).toContain("navDeviationPct");
-    expect(view).toContain("reference NAV");
-    expect(view).toContain("verify the output amount before confirming");
-    // Live USD plumbing: the quote route attaches sellUsd/buyUsd and the deviation number.
+    expect(view).toContain("verify output before confirming");
+    // Live USD plumbing: the quote route attaches sellUsd/buyUsd and the loss computation.
     const route = src("src/app/api/swap/quote/route.ts");
-    expect(route).toContain("computeNavDeviationPct");
+    expect(route).toContain("computeSwapLossPct");
     expect(route).toContain("sellUsd");
     expect(route).toContain("buyUsd");
     const lifi = src("src/lib/lifi.ts");
@@ -147,5 +147,104 @@ describe("swap pricing audit", () => {
     expect(balances).toContain("catalogBalanceCache.delete");
     const execute = src("src/app/api/swap/execute/route.ts");
     expect(execute).toContain("invalidateBaseBalanceCache(smartAccountAddress)");
+  });
+});
+
+describe("computeSwapLossPct", () => {
+  it("ignores garbage venue USD when live reference prices exist", () => {
+    // A bogus toAmountUSD of 0.0001 on a fair B20 fill must never trigger a fake 100% loss.
+    const r = computeSwapLossPct({
+      sellAmount: 10,
+      buyAmount: 0.0145,
+      sellRefPrice: 1,
+      buyRefPrice: 684.94,
+      venueFromUsd: 10,
+      venueToUsd: 0.0001,
+    });
+    expect(r.navDeviationPct).not.toBeNull();
+    expect(r.lossPct).not.toBeNull();
+    expect(r.lossPct!).toBeLessThan(3);
+    expect(r.blockedReason).toBeNull();
+  });
+
+  it("never warns on a favorable positive deviation", () => {
+    const r = computeSwapLossPct({ sellAmount: 10, buyAmount: 0.0152, sellRefPrice: 1, buyRefPrice: 684.94 });
+    expect(r.navDeviationPct!).toBeGreaterThan(0);
+    expect(r.lossPct).toBe(0);
+    expect(r.priceImpactPct).toBe("0.00");
+    expect(r.blockedReason).toBeNull();
+  });
+
+  it("returns null impact for unpriced assets with no venue USD, never fabricating a number", () => {
+    const r = computeSwapLossPct({ sellAmount: 5, buyAmount: 0.2, sellRefPrice: null, buyRefPrice: null });
+    expect(r.navDeviationPct).toBeNull();
+    expect(r.lossPct).toBeNull();
+    expect(r.priceImpactPct).toBeNull();
+  });
+
+  it("uses venue USD and venue impact only when a leg is unpriced", () => {
+    const byUsd = computeSwapLossPct({ sellAmount: 5, buyAmount: 2, sellRefPrice: null, buyRefPrice: null, venueFromUsd: 100, venueToUsd: 80 });
+    expect(byUsd.lossPct).toBeCloseTo(20, 1);
+    expect(byUsd.blockedReason).toContain("Price impact is too high");
+    const byImpact = computeSwapLossPct({ sellAmount: 5, buyAmount: 2, sellRefPrice: null, buyRefPrice: null, venuePriceImpactPct: 4.2 });
+    expect(byImpact.lossPct).toBeCloseTo(4.2, 1);
+    expect(byImpact.priceImpactPct).toBe("4.20");
+  });
+
+  it("hard-blocks at or above 20% verified loss and on zero output", () => {
+    const r = computeSwapLossPct({ sellAmount: 10, buyAmount: 0.0116, sellRefPrice: 1, buyRefPrice: 684.94 });
+    expect(r.lossPct!).toBeGreaterThanOrEqual(20);
+    expect(r.blockedReason).toContain("blocked for your protection");
+    const zero = computeSwapLossPct({ sellAmount: 10, buyAmount: 0, sellRefPrice: 1, buyRefPrice: 684.94 });
+    expect(zero.blockedReason).toBe("No executable output amount for this swap.");
+  });
+});
+
+describe("minAcceptableBuyUnits", () => {
+  it("floors the signed buy amount by the slippage tolerance and clamps to [0, 5000] bps", async () => {
+    const { minAcceptableBuyUnits } = await import("@/lib/swap");
+    expect(minAcceptableBuyUnits(1_000_000n, 50)).toBe(995_000n);
+    expect(minAcceptableBuyUnits(1_000_000n, 100)).toBe(990_000n);
+    expect(minAcceptableBuyUnits(1_000_000n, 0)).toBe(1_000_000n);
+    expect(minAcceptableBuyUnits(1_000_000n, 50_000)).toBe(500_000n);
+    expect(minAcceptableBuyUnits(0n, 50)).toBe(0n);
+  });
+});
+
+describe("swap safety wiring", () => {
+  const quoteRoute = src("src/app/api/swap/quote/route.ts");
+  const executeRoute = src("src/app/api/swap/execute/route.ts");
+  const swapView = src("src/components/swap-view.tsx");
+
+  it("quote candidates compute loss from live reference prices, never fabricating 0.15", () => {
+    const lifiCalls = quoteRoute.match(/computeSwapLossPct\(/g) ?? [];
+    expect(lifiCalls.length).toBeGreaterThanOrEqual(2);
+    expect(quoteRoute).toContain("resolveLiveSwapReferencePrices([sellToken, buyToken])");
+    expect(quoteRoute).toContain("priceImpactPct: loss.priceImpactPct");
+    expect(quoteRoute).toContain("blockedReason: loss.blockedReason");
+    expect(quoteRoute).not.toContain('"0.15"');
+  });
+
+  it("execute enforces the signed-output floor and the catastrophic-loss guard", () => {
+    expect(executeRoute).toContain('"SLIPPAGE_EXCEEDED"');
+    expect(executeRoute).toContain('"PRICE_IMPACT_TOO_HIGH"');
+    expect(executeRoute).toContain("minAcceptableBuyUnits(params.quotedBuyUnits");
+    expect(executeRoute).toContain("loss.lossPct >= SWAP_HARD_BLOCK_LOSS_PCT");
+    const callSites = executeRoute.match(/quotedBuyUnits: parseUnits\(quote\.buyAmount, buy\.decimals\)/g) ?? [];
+    expect(callSites.length).toBe(2);
+    expect(executeRoute).toContain("resolveLiveSwapReferencePrices([params.sellSymbol, params.buySymbol])");
+  });
+
+  it("the review screen shows a borderless single-line alert and hides Confirm on hard block", () => {
+    expect(swapView).toContain("const isHardBlocked = Boolean(");
+    expect(swapView).toContain("effectiveLossPct");
+    expect(swapView).toContain("SWAP_HARD_BLOCK_LOSS_PCT");
+    expect(swapView).not.toContain("bg-amber-500/10");
+    expect(swapView).not.toContain("bg-destructive/10 text-destructive");
+    expect(swapView).toContain('role="alert"');
+    // Confirm Swap is conditionally replaced by Back to Edit.
+    expect(swapView).toContain("isHardBlocked ? (");
+    expect(swapView).toContain("Back to Edit");
+    expect(swapView).toContain('"Unavailable"');
   });
 });

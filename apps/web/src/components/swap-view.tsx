@@ -16,7 +16,7 @@ import { type Approval, useApproval } from "@/lib/use-approval";
 import { FloatingApprovalSheet } from "@/components/floating-approval-sheet";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { FazerMark } from "@/components/wordmark";
-import { defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD, NAV_DEVIATION_HIGH_PCT, NAV_DEVIATION_WARN_PCT, baseSwapAssets, type SwapAsset, type SwapQuote } from "@/lib/swap";
+import { defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD, NAV_DEVIATION_HIGH_PCT, NAV_DEVIATION_WARN_PCT, SWAP_HARD_BLOCK_LOSS_PCT, baseSwapAssets, type SwapAsset, type SwapQuote } from "@/lib/swap";
 import { BASE_BADGE_ICON_DATA_URI, getInlineTokenIcon } from "@/lib/token-icons";
 import { formatStockAmount, TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
 import { bareTickerOf } from "@/lib/tokenized-stock-catalog";
@@ -237,16 +237,28 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       : quote.route.display
     : "";
   const sellAmountUsd = numericAmount * (sellAsset?.price ?? 0);
-  const deviationPct = quote?.navDeviationPct != null ? Math.abs(quote.navDeviationPct) : null;
-  const impactPct = quote ? Number(quote.priceImpactPct) : 0;
-  const showDeviationWarning =
-    (deviationPct != null && deviationPct >= NAV_DEVIATION_WARN_PCT) ||
-    (Number.isFinite(impactPct) && impactPct >= NAV_DEVIATION_WARN_PCT);
+  // One effective loss number for the review screen: verified lossPct when the quote carries it,
+  // else negative NAV deviation, else the venue-reported impact - null when nothing is verified.
+  const effectiveLossPct =
+    quote?.lossPct != null && Number.isFinite(quote.lossPct)
+      ? quote.lossPct
+      : quote?.navDeviationPct != null && quote.navDeviationPct < 0
+        ? Math.abs(quote.navDeviationPct)
+        : quote?.priceImpactPct != null && Number.isFinite(Number(quote.priceImpactPct))
+          ? Number(quote.priceImpactPct)
+          : null;
+  const quoteBuyNum = quote ? Number(quote.buyAmount) : 0;
+  const isHardBlocked = Boolean(
+    quote && (
+      quote.blockedReason ||
+      !Number.isFinite(quoteBuyNum) ||
+      quoteBuyNum <= 0 ||
+      (effectiveLossPct != null && effectiveLossPct >= SWAP_HARD_BLOCK_LOSS_PCT)
+    ),
+  );
+  const showDeviationWarning = !isHardBlocked && effectiveLossPct != null && effectiveLossPct >= NAV_DEVIATION_WARN_PCT;
   const deviationSeverity: "warn" | "high" =
-    (deviationPct != null && deviationPct >= NAV_DEVIATION_HIGH_PCT) ||
-    (Number.isFinite(impactPct) && impactPct >= NAV_DEVIATION_HIGH_PCT)
-      ? "high"
-      : "warn";
+    effectiveLossPct != null && effectiveLossPct >= NAV_DEVIATION_HIGH_PCT ? "high" : "warn";
   const belowMinSwap = Boolean(sellAsset && buyAsset && numericAmount > 0 && sellAmountUsd < MIN_SWAP_AMOUNT_USD);
   const amountValid = numericAmount > 0 && sellAsset !== null && buyAsset !== null && numericAmount <= sellAsset.balance + 1e-9;
 
@@ -702,21 +714,21 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
             </>
           ) : <p className="text-[13px] text-destructive">{quoteError ?? "Quote unavailable"}</p>}
         </div>
-        {showDeviationWarning ? (
-          <div
+        {showDeviationWarning && effectiveLossPct != null ? (
+          <p
             role="alert"
             className={cn(
-              "mt-3 rounded-[18px] border px-4 py-3 text-[12.5px] font-medium leading-snug",
-              deviationSeverity === "high"
-                ? "border-destructive/40 bg-destructive/10 text-destructive"
-                : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+              "mt-3 px-1 text-center text-[12.5px] font-medium leading-snug",
+              deviationSeverity === "high" ? "text-destructive" : "text-amber-600 dark:text-amber-400",
             )}
           >
-            {deviationPct != null && deviationPct >= NAV_DEVIATION_WARN_PCT
-              ? `${deviationSeverity === "high" ? "High" : "Elevated"} price deviation from reference NAV (${deviationPct.toFixed(1)}%)`
-              : `${deviationSeverity === "high" ? "High" : "Elevated"} price impact (${impactPct.toFixed(1)}%)`}
-            {" - verify the output amount before confirming."}
-          </div>
+            {deviationSeverity === "high" ? "High" : "Elevated"} price impact ({effectiveLossPct.toFixed(1)}%) - verify output before confirming.
+          </p>
+        ) : null}
+        {isHardBlocked ? (
+          <p role="alert" className="mt-3 px-1 text-center text-[12.5px] font-semibold text-destructive">
+            {quote?.blockedReason ?? "Swap unavailable - price impact too high."}
+          </p>
         ) : null}
         <button type="button" onClick={() => setShowOptions((v) => !v)} className="mt-3 flex w-full cursor-pointer items-center justify-between rounded-[18px] bg-muted/45 px-4 py-3 text-left dark:bg-white/[0.04]">
           <span className="text-[13px] font-semibold text-foreground">Additional Options</span>
@@ -745,7 +757,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
                     ))}
                   </div>
                 </div>
-                <DetailRow label="Price impact" value={`${quote?.priceImpactPct ?? "0.15"}%`} />
+                <DetailRow label="Price impact" value={quote?.priceImpactPct != null ? `${quote.priceImpactPct}%` : "Unavailable"} />
               </div>
             </motion.div>
           ) : null}
@@ -761,9 +773,15 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
           <p className="mt-3 text-center text-[13px] font-medium text-destructive">{quoteError}</p>
         ) : null}
         <div ref={setConfirmEl} className="mt-auto pt-5">
-          <button type="button" disabled={!quote || quoteLoading || !activePreflight || !activePreflight.canExecute || confirmBlocked} onClick={() => void execute()} className="h-12 w-full cursor-pointer rounded-full bg-theme-btn text-[15px] font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50">
-            Confirm Swap
-          </button>
+          {isHardBlocked ? (
+            <button type="button" onClick={() => { setRouteExpanded(false); setStep("entry"); }} className="h-12 w-full cursor-pointer rounded-full bg-muted text-[15px] font-bold text-foreground transition-all hover:bg-muted/80 active:scale-[0.98]">
+              Back to Edit
+            </button>
+          ) : (
+            <button type="button" disabled={!quote || quoteLoading || !activePreflight || !activePreflight.canExecute || confirmBlocked} onClick={() => void execute()} className="h-12 w-full cursor-pointer rounded-full bg-theme-btn text-[15px] font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50">
+              Confirm Swap
+            </button>
+          )}
         </div>
         <ReceiveDrawer
           isOpen={receiveOpen}
