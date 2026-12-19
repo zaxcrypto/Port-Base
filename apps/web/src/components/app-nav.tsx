@@ -87,6 +87,10 @@ export function IntentPrefetchLink(props: React.ComponentProps<typeof Link>) {
 
 export { useNavTransition };
 
+/** Grace window before the pending skeleton paints. Warm route switches commit inside it, so
+ * only genuinely slow transitions ever show the intermediate RouteSkeleton. */
+export const PENDING_SKELETON_DELAY_MS = 320;
+
 export function NavTransitionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [optimisticNav, setOptimisticNav] = useState<{ fromPath: string; targetHref: string } | null>(null);
@@ -157,7 +161,7 @@ export function NavTransitionProvider({ children }: { children: React.ReactNode 
       setOptimisticNav(null);
       setShowPendingSkeleton(false);
     };
-    const skeletonTimer = setTimeout(() => setShowPendingSkeleton(true), 120);
+    const skeletonTimer = setTimeout(() => setShowPendingSkeleton(true), PENDING_SKELETON_DELAY_MS);
     const abortTimer = setTimeout(clear, 8000);
     window.addEventListener("popstate", clear);
     return () => {
