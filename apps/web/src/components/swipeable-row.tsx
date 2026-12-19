@@ -48,6 +48,7 @@ export function SwipeableRow({
   // The only React state: flipped on gesture capture and release so the row gains z-index and
   // the snap-back transition. Every per-pixel update goes through the refs below instead.
   const [dragging, setDragging] = useState(false);
+  const suppressClickUntilRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const fgRef = useRef<HTMLDivElement>(null);
   const receivePanelRef = useRef<HTMLDivElement>(null);
@@ -148,6 +149,9 @@ export function SwipeableRow({
       const fire =
         x <= -TRIGGER_PX && onSend ? onSend : x >= TRIGGER_PX && onReceive ? onReceive : null;
       const wasTap = !state.captured && state.axis === null && Math.hypot(dx, dy) < 10;
+      if (event.pointerType === "touch" && (fire || wasTap)) {
+        suppressClickUntilRef.current = Date.now() + 400;
+      }
       cancelRef.current();
       if (fire) fire();
       else if (wasTap) onTap?.();
@@ -242,6 +246,9 @@ export function SwipeableRow({
     const x = state.x;
     const fire = x <= -TRIGGER_PX && onSend ? onSend : x >= TRIGGER_PX && onReceive ? onReceive : null;
     const wasTap = !state.captured && state.axis === null && Math.hypot(dx, dy) < 10;
+    if (event.pointerType === "touch" && (fire || wasTap)) {
+      suppressClickUntilRef.current = Date.now() + 400;
+    }
     cancelGesture();
     if (fire) fire();
     else if (wasTap) onTap?.();
@@ -258,6 +265,12 @@ export function SwipeableRow({
       ref={rootRef}
       className={cn("relative select-none", dragging && "z-30", onTap && "cursor-pointer", className)}
       style={{ touchAction: enabled ? "pan-y" : undefined }}
+      onClickCapture={(event) => {
+        if (Date.now() < suppressClickUntilRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

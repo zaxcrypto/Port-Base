@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
 import { DrawerPortal } from "@/components/drawer-shell";
@@ -50,9 +51,40 @@ export function MobileMoreDrawer({
   onClose: () => void;
 }) {
   const mounted = useIsMounted();
+  const pathname = usePathname();
   const [activeDrawer, setActiveDrawer] = useState<QuickDrawerKey | null>(null);
+  const [renderedDrawer, setRenderedDrawer] = useState<QuickDrawerKey | null>(null);
   const [isScanOpen, setIsScanOpen] = useState(false);
+  const [renderedScan, setRenderedScan] = useState(false);
   const [scannedQr, setScannedQr] = useState<ParsedPaymentQr | null>(null);
+  const [lastPathname, setLastPathname] = useState(pathname);
+
+  // Close any open quick drawer when navigating between routes so stale drawers never flash.
+  if (pathname !== lastPathname) {
+    setLastPathname(pathname);
+    if (activeDrawer !== null) setActiveDrawer(null);
+    if (isScanOpen) setIsScanOpen(false);
+  }
+
+  // Lazy-mount only the active drawer; hold it for 260ms on close so the exit animation completes.
+  if (activeDrawer !== null && activeDrawer !== renderedDrawer) {
+    setRenderedDrawer(activeDrawer);
+  }
+  if (isScanOpen && !renderedScan) {
+    setRenderedScan(true);
+  }
+
+  useEffect(() => {
+    if (activeDrawer !== null || renderedDrawer === null) return;
+    const timer = setTimeout(() => setRenderedDrawer(null), 260);
+    return () => clearTimeout(timer);
+  }, [activeDrawer, renderedDrawer]);
+
+  useEffect(() => {
+    if (isScanOpen || !renderedScan) return;
+    const timer = setTimeout(() => setRenderedScan(false), 260);
+    return () => clearTimeout(timer);
+  }, [isScanOpen, renderedScan]);
 
   const { gate } = useAuthGate();
   const [networkMode] = useNetworkMode();
@@ -164,76 +196,100 @@ export function MobileMoreDrawer({
         </motion.div>
       </DrawerPortal>
 
-      {/* Connected Drawers */}
-      <SendDrawer
-        isOpen={activeDrawer === "send"}
-        initialQrScan={scannedQr}
-        onClose={() => {
-          setActiveDrawer(null);
-          setScannedQr(null);
-        }}
-      />
+      {/* Connected Drawers (lazy-mounted only when opened) */}
+      {renderedDrawer === "send" ? (
+        <SendDrawer
+          isOpen={activeDrawer === "send"}
+          initialQrScan={scannedQr}
+          onClose={() => {
+            setActiveDrawer(null);
+            setScannedQr(null);
+          }}
+        />
+      ) : null}
 
-      <QrScanDrawer
-        isOpen={isScanOpen}
-        onClose={() => setIsScanOpen(false)}
-        onScan={(parsed) => {
-          setScannedQr(parsed);
-          setActiveDrawer("send");
-        }}
-        onOpenMyQr={() => setActiveDrawer("receive")}
-      />
+      {renderedScan ? (
+        <QrScanDrawer
+          isOpen={isScanOpen}
+          onClose={() => setIsScanOpen(false)}
+          onScan={(parsed) => {
+            setScannedQr(parsed);
+            setActiveDrawer("send");
+          }}
+          onOpenMyQr={() => setActiveDrawer("receive")}
+        />
+      ) : null}
 
-      <ClaimDrawer
-        isOpen={activeDrawer === "claim"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "claim" ? (
+        <ClaimDrawer
+          isOpen={activeDrawer === "claim"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <RefundsDrawer
-        isOpen={activeDrawer === "refunds"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "refunds" ? (
+        <RefundsDrawer
+          isOpen={activeDrawer === "refunds"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <ReceiveDrawer
-        isOpen={activeDrawer === "receive"}
-        onClose={() => setActiveDrawer(null)}
-        address={address}
-      />
+      {renderedDrawer === "receive" ? (
+        <ReceiveDrawer
+          isOpen={activeDrawer === "receive"}
+          onClose={() => setActiveDrawer(null)}
+          address={address}
+        />
+      ) : null}
 
-      <CctpBridgeDrawer
-        isOpen={activeDrawer === "bridge"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "bridge" ? (
+        <CctpBridgeDrawer
+          isOpen={activeDrawer === "bridge"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <VaultsDrawer
-        isOpen={activeDrawer === "vault"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "vault" ? (
+        <VaultsDrawer
+          isOpen={activeDrawer === "vault"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <ChatDrawer
-        isOpen={activeDrawer === "chat"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "chat" ? (
+        <ChatDrawer
+          isOpen={activeDrawer === "chat"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <SwapDrawer
-        isOpen={activeDrawer === "swap"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "swap" ? (
+        <SwapDrawer
+          isOpen={activeDrawer === "swap"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <GatewayDrawer
-        isOpen={activeDrawer === "gateway"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "gateway" ? (
+        <GatewayDrawer
+          isOpen={activeDrawer === "gateway"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <PortfolioDrawer
-        isOpen={activeDrawer === "portfolio"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "portfolio" ? (
+        <PortfolioDrawer
+          isOpen={activeDrawer === "portfolio"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
 
-      <QuickSettingsDrawer
-        isOpen={activeDrawer === "settings"}
-        onClose={() => setActiveDrawer(null)}
-      />
+      {renderedDrawer === "settings" ? (
+        <QuickSettingsDrawer
+          isOpen={activeDrawer === "settings"}
+          onClose={() => setActiveDrawer(null)}
+        />
+      ) : null}
     </>
   );
 }

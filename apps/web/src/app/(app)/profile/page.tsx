@@ -42,7 +42,6 @@ export default function ProfilePage() {
                 <Skeleton className="h-12 w-full rounded-[22px] bg-muted/40" />
                 <Skeleton className="h-12 w-full rounded-[22px] bg-muted/40" />
               </div>
-              <Skeleton className="h-56 w-full rounded-[24px] bg-muted/40" />
             </div>
           </div>
         )}

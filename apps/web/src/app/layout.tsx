@@ -57,6 +57,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Script id="fazer-ext-surface" strategy="beforeInteractive">
           {`try{
             var p=new URLSearchParams(location.search);
+            if(/Android/i.test(navigator.userAgent||""))document.documentElement.setAttribute("data-android-webview","true");
             var s=p.get("surface");
             var active=location.pathname.startsWith("/verify/")||s==="extension"||s==="telegram"||s==="mcp"||s==="popup"||s==="float"||s==="sidepanel"||p.get("modal")==="1";
             if(!active&&window.top!==window.self){

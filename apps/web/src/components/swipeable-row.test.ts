@@ -67,3 +67,32 @@ describe("SwipeableRow GPU-driven drag", () => {
     expect(src).toContain('window.addEventListener("pointerup", terminate)');
   });
 });
+
+describe("Android touch ghost-click and smoothness guards", () => {
+  it("suppresses trailing synthetic touch clicks in SwipeableRow and DrawerPortal", () => {
+    expect(src).toContain("suppressClickUntilRef");
+    expect(src).toContain("onClickCapture");
+
+    const drawerShell = readFileSync(resolve(process.cwd(), "src/components/drawer-shell.tsx"), "utf8");
+    expect(drawerShell).toContain("backdropPointerDownRef");
+    expect(drawerShell).toContain("openedAtRef");
+  });
+
+  it("removes expensive Framer Motion layout prop from AssetDetailSheet root", () => {
+    const sheet = readFileSync(resolve(process.cwd(), "src/components/asset-detail-sheet.tsx"), "utf8");
+    const frameStart = sheet.indexOf("function AssetDetailSheetFrame");
+    const dialogStart = sheet.indexOf('role="dialog"', frameStart);
+    const motionBlock = sheet.slice(dialogStart - 60, dialogStart);
+    expect(motionBlock).not.toMatch(/\blayout\b/);
+  });
+
+  it("lazy-mounts MobileMoreDrawer connected drawers and removes duplicate VaultProvider on /vaults", () => {
+    const more = readFileSync(resolve(process.cwd(), "src/components/mobile-more-drawer.tsx"), "utf8");
+    expect(more).toContain('renderedDrawer === "bridge"');
+    expect(more).toContain('renderedDrawer === "vault"');
+    expect(more).toContain("renderedScan ?");
+
+    const vaultsPage = readFileSync(resolve(process.cwd(), "src/app/(app)/vaults/page.tsx"), "utf8");
+    expect(vaultsPage).not.toContain("VaultProvider");
+  });
+});

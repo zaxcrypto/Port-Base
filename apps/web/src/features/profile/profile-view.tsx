@@ -8,8 +8,6 @@ import { useRouter } from "next/navigation";
 import { toast } from "@/components/dynamic-island-toast";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { PlatformAvatar } from "@/components/platform-avatar";
-import { DefiPositionList } from "@/components/defi-position-list";
-import { ActivityList } from "@/components/activity";
 import { useSession } from "@/components/session";
 import { DevicesWizard } from "@/features/profile/devices-wizard";
 import { EditProfileWizard } from "@/features/profile/edit-profile-wizard";
@@ -73,48 +71,20 @@ const MAINNET_WALLET_NETWORKS: NetworkWalletItem[] = [
   { id: "base", name: "Base", shortName: "Base", icon: "/brand/base.svg", type: "evm" },
 ];
 
-const MAINNET_DEFAULT_PORTFOLIO = [
-  { id: "base", name: "Base", symbol: "USDC", balance: 0, usd: 0, badge: "/brand/base.svg" },
-];
-
-const DEFAULT_PORTFOLIO = [
-  { id: "arc", name: "Arc Testnet", symbol: "USDC", balance: 0, usd: 0, badge: "/brand/arc-network.svg" },
-  { id: "base", name: "Base Mainnet", symbol: "USDC", balance: 0, usd: 0, badge: "/brand/base.svg" },
-  { id: "arbitrum", name: "Arbitrum One", symbol: "USDC", balance: 0, usd: 0, badge: "/brand/arbitrum.svg" },
-  { id: "polygon", name: "Polygon PoS", symbol: "USDC", balance: 0, usd: 0, badge: "/brand/polygon.svg" },
-];
-
 /** GET /api/users/[username]/wallet, a viewer's read of someone else's public wallet. */
 interface OtherWalletData {
   address: string | null;
   solanaAddress: string | null;
-  balances: { chain: string; usdcUnits: string }[];
-  activity: {
-    id: string;
-    direction: "sent" | "received";
-    amountUnits: string;
-    token: "USDC";
-    status: string;
-    createdAt: string;
-    txHash: string | null;
-    counterparty: { kind: "fazer"; username: string | null } | { kind: "google"; handle: null } | { kind: string; handle: string };
-  }[];
 }
 
 type OtherWallet =
   | { status: "loading" | "private" | "not_found" | "error" }
   | { status: "ready"; data: OtherWalletData };
 
-const counterpartyLabel = (c: OtherWalletData["activity"][number]["counterparty"]): string =>
-  "username" in c ? (c.username ? `@${c.username}` : "Fazer user") : c.handle ? `@${c.handle}` : "Google account";
-
-const activityDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
 /**
- * The shared profile body: hero → action grid → private card / tabs list → sign-out, plus all the
- * child sheets and self-profile wizards. `mode="sheet"` sits inside the profile drawer's rounded
- * sheet and scrolls as one continuous page; `mode="page"` is the standalone /profile page
- * (page invariants: only the tab list scrolls and Sign Out floats above the bottom nav).
+ * The shared profile body: hero -> menu card -> sign-out, plus all the child sheets and
+ * self-profile wizards. `mode="sheet"` sits inside the profile drawer's rounded sheet and
+ * scrolls as one continuous page; `mode="page"` is the standalone /profile page.
  */
 export function ProfileView({
   user,
@@ -141,7 +111,6 @@ export function ProfileView({
   const [savedDisplayName, setSavedDisplayName] = useState<string | null>(null);
   const [savedBio, setSavedBio] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [activeProfileTab, setActiveProfileTab] = useState<"tokens" | "defi" | "activity">("tokens");
 
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -222,23 +191,6 @@ export function ProfileView({
   };
 
   const walletNetworks = networkMode === "mainnet" ? MAINNET_WALLET_NETWORKS : SUPPORTED_WALLET_NETWORKS;
-  const portfolio = user.isSelf
-    ? (user.portfolio ?? (networkMode === "mainnet" ? MAINNET_DEFAULT_PORTFOLIO : DEFAULT_PORTFOLIO))
-    : otherWallet.status === "ready"
-      ? otherWallet.data.balances.map((b) => {
-          const net = walletNetworks.find((n) => n.id === b.chain);
-          const balance = Number(b.usdcUnits) / 1_000_000;
-          return {
-            id: b.chain,
-            name: net?.name ?? b.chain,
-            symbol: "USDC",
-            balance,
-            usd: balance,
-            badge: net?.icon ?? "",
-          };
-        })
-      : [];
-  const totalUsdc = portfolio.reduce((sum, item) => sum + item.balance, 0);
 
   // Socials list: connected on top, unconnected on bottom
   const allSocials: { platform: Platform; name: string; handle: string | null; icon: string }[] = PLATFORMS.filter(
@@ -275,15 +227,6 @@ export function ProfileView({
   const sortedSocials = [...connectedSocials, ...unconnectedSocials];
 
   const page = mode === "page";
-
-  const tabPill = (active: boolean) =>
-    cn(
-      "rounded-full border font-semibold tracking-tight transition-all cursor-pointer whitespace-nowrap",
-      page ? "px-3.5 py-1.5 text-xs" : "px-3 py-1 text-[11px]",
-      active
-        ? "bg-white/90 text-neutral-900 border-black/[0.06] shadow-[0_1px_6px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] dark:bg-card dark:text-white dark:border-white/[0.14] dark:bg-gradient-to-b dark:from-white/[0.09] dark:via-white/[0.05] dark:to-white/[0.02] dark:shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.1),0_2px_6px_rgba(0,0,0,0.25)]"
-        : "border-transparent text-muted-foreground hover:text-foreground",
-    );
 
   return (
     <>
@@ -421,166 +364,12 @@ export function ProfileView({
           <p className="shrink-0 py-2 text-center text-[12.5px] text-muted-foreground">Couldn&apos;t load wallet</p>
         ) : null}
 
-        {/* 4. Filter Tabs: Tokens : DeFi : Activity, hidden for private profiles and non-Fazer users. */}
-        {!isPrivateView && !noWalletView && !(!user.isSelf && otherWallet.status === "error") ? (
-          <section className={cn("surface shadow-xs select-none border border-border/80 dark:border-white/[0.07]", page ? "rounded-[24px] p-4 sm:p-5" : "rounded-[20px] p-3")}>
-            {/* Tab Navigation Pill Bar (page mode: fixed, only the list below scrolls) */}
-            <div className={cn("flex items-center justify-between border-b border-border/50 dark:border-white/[0.07] shrink-0", page ? "pb-3.5" : "pb-2")}>
-              <div className={cn("flex items-center rounded-full bg-black/[0.035] backdrop-blur-md border border-black/[0.06] dark:bg-secondary dark:border-white/[0.07]", page ? "gap-1 p-1" : "gap-0.5 p-0.5")}>
-                <button
-                  type="button"
-                  onClick={() => setActiveProfileTab("tokens")}
-                  className={tabPill(activeProfileTab === "tokens")}
-                >
-                  Tokens
-                </button>
-                {user.isSelf ? (
-                  <button
-                    type="button"
-                    onClick={() => setActiveProfileTab("defi")}
-                    className={tabPill(activeProfileTab === "defi")}
-                  >
-                    DeFi
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => setActiveProfileTab("activity")}
-                  className={tabPill(activeProfileTab === "activity")}
-                >
-                  Activity
-                </button>
-              </div>
-
-            </div>
-
-            {activeProfileTab === "tokens" && (
-              <div className={cn("flex items-center justify-between gap-3 border border-border/70 dark:border-white/[0.07] bg-muted/30 dark:bg-secondary shrink-0", page ? "mt-3.5 rounded-[18px] p-3.5" : "mt-2.5 rounded-[16px] p-3")}>
-                <div className={cn("flex items-center min-w-0", page ? "gap-3" : "gap-2.5")}>
-                  <Image
-                    src="/brand/usdc-token.svg"
-                    alt="USDC"
-                    width={32}
-                    height={32}
-                    className={cn("shrink-0 rounded-full bg-background p-1 ring-1 ring-border/80 dark:ring-white/15 shadow-xs", page ? "size-8" : "size-7")}
-                  />
-                  <p className={cn("font-semibold text-foreground truncate", page ? "text-sm" : "text-[13px]")}>Total Available</p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className={cn("font-bold text-foreground fazer-num whitespace-nowrap", page ? "text-sm" : "text-[13px]")}>
-                    {totalUsdc.toFixed(2)} USDC
-                  </p>
-                  <p className="fazer-meta fazer-num whitespace-nowrap">${totalUsdc.toFixed(2)} USD</p>
-                </div>
-              </div>
-            )}
-
-            {/* One continuous scroll for the whole profile on every viewport (mobile & desktop):
-                the list grows naturally and the outer column scroller handles overflow. The bottom
-                pad keeps the last row clear of the floating bottom nav on page mode. */}
-            <div className={cn(page ? "pb-32 xl:pb-12" : "")}>
-              {/* TAB 1: Tokens (Multi-Chain USDC Portfolio) */}
-              {activeProfileTab === "tokens" && (
-                <div className="mt-2 space-y-2">
-                  {!user.isSelf && otherWallet.status === "loading" ? (
-                    <>
-                      <div className="h-14 w-full rounded-[18px] bg-muted/40 animate-pulse" />
-                      <div className="h-14 w-full rounded-[18px] bg-muted/40 animate-pulse" />
-                      <div className="h-14 w-full rounded-[18px] bg-muted/40 animate-pulse" />
-                    </>
-                  ) : portfolio.length === 0 ? (
-                    <p className="py-6 text-center text-[12.5px] text-muted-foreground">No balances yet</p>
-                  ) : (
-                    portfolio.map((chain) => (
-                      <div
-                        key={chain.id}
-                        className={cn("flex items-center justify-between border border-border/70 dark:border-white/[0.07] bg-muted/30 dark:bg-secondary transition-colors hover:bg-muted/50 dark:hover:bg-accent", page ? "rounded-[18px] p-3.5" : "rounded-[16px] p-2.5")}
-                      >
-                        <div className={cn("flex items-center min-w-0", page ? "gap-3" : "gap-2.5")}>
-                          {chain.badge && chain.badge.startsWith("/") ? (
-                            <Image
-                              src={chain.badge}
-                              alt={chain.name}
-                              width={32}
-                              height={32}
-                              className={cn("shrink-0 rounded-full bg-background p-1 ring-1 ring-border/80 dark:ring-white/15 shadow-xs", page ? "size-8" : "size-7")}
-                            />
-                          ) : (
-                            <div className={cn("shrink-0 rounded-full bg-muted flex items-center justify-center font-bold text-xs ring-1 ring-border/80", page ? "size-8" : "size-7")}>
-                              {chain.symbol.slice(0, 2)}
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className={cn("font-semibold text-foreground truncate", page ? "text-sm" : "text-[13px]")}>{chain.name}</p>
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <p className={cn("font-bold text-foreground", page ? "text-sm" : "text-[13px]")}>
-                            {chain.balance.toFixed(2)} {chain.symbol}
-                          </p>
-                          <p className="fazer-meta">${chain.usd.toFixed(2)} USD</p>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {/* TAB 2: DeFi (self only, there's no public source for someone else's positions) */}
-              {activeProfileTab === "defi" && user.isSelf && (
-                <div className="pt-2">
-                  <DefiPositionList inDrawer={true} />
-                </div>
-              )}
-
-              {/* TAB 3: Activity, the viewer's own for self, the account's public list otherwise. */}
-              {activeProfileTab === "activity" && (
-                <div className="pt-2">
-                  {user.isSelf ? (
-                    <ActivityList />
-                  ) : otherWallet.status === "loading" ? (
-                    <div className="space-y-2">
-                      <div className="h-12 w-full rounded-[16px] bg-muted/40 animate-pulse" />
-                      <div className="h-12 w-full rounded-[16px] bg-muted/40 animate-pulse" />
-                      <div className="h-12 w-full rounded-[16px] bg-muted/40 animate-pulse" />
-                    </div>
-                  ) : otherWallet.status === "ready" && otherWallet.data.activity.length > 0 ? (
-                    <div className="space-y-1.5">
-                      {otherWallet.data.activity.map((item) => (
-                        <div
-                          key={item.id}
-                          className={cn("flex items-center justify-between gap-3 border border-border/60 dark:border-white/[0.07] bg-muted/30 dark:bg-secondary", page ? "rounded-[16px] px-3 py-2.5" : "rounded-[14px] px-2.5 py-2")}
-                        >
-                          <div className="min-w-0">
-                            <p className={cn("font-semibold text-foreground truncate", page ? "text-[13px]" : "text-[12.5px]")}>
-                              {item.direction === "sent" ? "Sent to" : "Received from"}{" "}
-                              {counterpartyLabel(item.counterparty)}
-                            </p>
-                            <p className="fazer-meta capitalize">
-                              {item.status} · {activityDay(item.createdAt)}
-                            </p>
-                          </div>
-                          <p className={cn("font-bold text-foreground fazer-num shrink-0", page ? "text-[13px]" : "text-[12.5px]")}>
-                            {item.direction === "sent" ? "-" : "+"}
-                            {(Number(item.amountUnits) / 1_000_000).toFixed(2)} {item.token}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="py-6 text-center text-[12.5px] text-muted-foreground">No activity yet</p>
-                  )}
-                </div>
-              )}
-            </div>
-          </section>
-        ) : null}
-
-        {/* Sheet mode trailing spacer: safe-area clearance lives on inner content,
+        {/* Trailing spacer: safe-area / bottom-nav clearance lives on inner content,
             never on the scroll viewport (FDS §0.6). */}
-        {!page ? (
-          <div className="shrink-0 pb-[max(4px,env(safe-area-inset-bottom))]" aria-hidden="true" />
-        ) : null}
+        <div
+          className={cn("shrink-0", page ? "pb-32 xl:pb-12" : "pb-[max(4px,env(safe-area-inset-bottom))]")}
+          aria-hidden="true"
+        />
 
       </div>
 
