@@ -30,8 +30,7 @@ import {
   removeUserScopedKey,
   writeUserScopedJson,
 } from "@/lib/client-state-reset";
-import { readNetworkMode, subscribeNetworkMode } from "@/lib/network-mode-client";
-import type { NetworkMode } from "@/lib/network-mode";
+import { useNetworkMode } from "@/lib/network-mode-client";
 import {
   MOCK_VAULTS,
   INITIAL_USER_POSITIONS,
@@ -180,7 +179,9 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === "undefined") return false;
     return isSharedAppLockBlocked(readSharedAppLockState(), Date.now());
   });
-  const [networkMode, setNetworkMode] = useState<NetworkMode>(() => readNetworkMode());
+  // The live client store via useSyncExternalStore: SSR hydration snaps straight to the real
+  // networkMode on mount, so a mainnet client never renders one frame of testnet vaults.
+  const [networkMode] = useNetworkMode();
   const isMainnet = networkMode === "mainnet";
   const storageSuffix = `${VAULT_STORAGE_SUFFIX}:${networkMode}`;
   const [positions, setPositions] = useState<UserVaultPosition[]>(INITIAL_USER_POSITIONS);
@@ -316,7 +317,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       "/api/vaults/action",
       {
         method: "POST",
-        headers: { "content-type": "application/json", ...networkModeHeaders() },
+        headers: { "content-type": "application/json", ...networkModeHeaders(undefined, networkMode) },
         body: JSON.stringify({ ...payload, ...(approval ?? {}) }),
       },
       "vault",
@@ -351,7 +352,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     notifyBalancesChanged();
     dispatchNotificationsChanged();
     return { success: true, demoRef: body.txHash ?? body.demoRef ?? "", txHash: body.txHash, explorerUrl: body.explorerUrl ?? null };
-  }, [refreshLiveState, applyLiveState]);
+  }, [refreshLiveState, applyLiveState, networkMode]);
 
   // Every live vault action needs a fresh approval (passkey/PIN/password) bound to the exact
   // action - the same FloatingApprovalSheet flow the gateway deposit and send wizard use.
@@ -415,7 +416,15 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     [postAction, vaultApprover, onAnotherSite],
   );
 
-  useEffect(() => subscribeNetworkMode(() => setNetworkMode(readNetworkMode())), []);
+  // A mid-session mode switch lifts any refusal cooldown and re-reads once, so the new mode's
+  // markets and positions fetch immediately instead of sitting behind the prior mode's gate.
+  const prevNetworkModeRef = useRef(networkMode);
+  useEffect(() => {
+    if (prevNetworkModeRef.current === networkMode) return;
+    prevNetworkModeRef.current = networkMode;
+    vaultReadGate.reset();
+    setReadEpoch((n) => n + 1);
+  }, [networkMode]);
 
   useEffect(() => {
     purgeLegacyUnscopedKeys();

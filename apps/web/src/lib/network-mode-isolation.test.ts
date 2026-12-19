@@ -175,3 +175,16 @@ describe("GET /api/vaults/history", () => {
     expect(await res.json()).toEqual({ items: [], page: 1, limit: 10, total: 0, hasMore: false });
   });
 });
+
+describe("useApi mode hydration", () => {
+  it("reads mode through useSyncExternalStore so SSR hydration snaps to the live client mode", () => {
+    // The old useState(() => readNetworkMode()) held the server default until a notify landed:
+    // hydration could leave the hook fetching the previous mode's data indefinitely.
+    expect(useApiSrc).toContain("useSyncExternalStore(subscribeNetworkMode, readNetworkMode, readNetworkMode)");
+    expect(useApiSrc).not.toContain("useState(() => readNetworkMode())");
+    expect(useApiSrc).not.toContain("setMode(");
+    // A genuine mid-session switch still invalidates with a fresh fetch.
+    expect(useApiSrc).toContain("prevModeRef.current = mode");
+    expect(useApiSrc).toContain("setVersion((v) => v + 1)");
+  });
+});

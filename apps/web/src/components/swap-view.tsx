@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, RotateCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, RotateCw, Search, X } from "lucide-react";
 import { FazerReceiptActions, FazerReceiptCard } from "@/components/fazer-receipt";
 import { WizardFooter } from "@/components/wizard-footer";
 import { NumericKeypad } from "@/components/numeric-keypad";
@@ -20,6 +20,9 @@ import { defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD, NAV_DEVIATION_HIGH_PCT, NA
 import { BASE_BADGE_ICON_DATA_URI, getInlineTokenIcon } from "@/lib/token-icons";
 import { formatStockAmount, TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
 import { bareTickerOf } from "@/lib/tokenized-stock-catalog";
+import { useTokenizedStockCatalog } from "@/lib/use-tokenized-stock-catalog";
+import { useAssetVisibility } from "@/lib/asset-visibility";
+import { filterAndSortSwapAssets } from "@/lib/swap-picker";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { useNetworkMode } from "@/lib/network-mode-client";
@@ -136,6 +139,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
   const swapApprover = useApproval({ passkeyOnly: onAnotherSite });
   const [preflightNonce, setPreflightNonce] = useState(0);
   const [selector, setSelector] = useState<SelectorSide>(null);
+  const [assetQuery, setAssetQuery] = useState("");
   const [sellSymbol, setSellSymbol] = useState<string | null>(null);
   const [buySymbol, setBuySymbol] = useState<string | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
@@ -154,6 +158,38 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
   const [routeExpanded, setRouteExpanded] = useState(false);
   const [result, setResult] = useState<null | { txHash: string; explorerUrl?: string; sellAmount: string; buyAmount: string; sellToken: string; buyToken: string; provider?: string; routeDisplay?: string; networkFee?: string; fazerFee?: string }>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  // Manage Assets visibility governs the picker list; `assets` stays unfiltered so a draft
+  // carrying an already-selected symbol still resolves it.
+  const { isVisible: isAssetVisible } = useAssetVisibility();
+  const { entries: catalogEntries } = useTokenizedStockCatalog(active);
+  const defaultEnabledBySymbol = useMemo(() => {
+    const map = new Map<string, boolean>();
+    for (const entry of catalogEntries) {
+      if (typeof entry.symbol === "string") map.set(entry.symbol.toUpperCase(), Boolean(entry.defaultEnabled));
+    }
+    return map;
+  }, [catalogEntries]);
+  const pickerAssets = useMemo(
+    () => filterAndSortSwapAssets(assets, { isVisible: isAssetVisible, defaultEnabledBySymbol, query: assetQuery }),
+    [assets, isAssetVisible, defaultEnabledBySymbol, assetQuery],
+  );
+  const closeSelector = useCallback(() => {
+    setSelector(null);
+    setAssetQuery("");
+  }, []);
+  const toggleSelector = useCallback((side: "sell" | "buy") => {
+    setSelector((current) => (current === side ? null : side));
+    setAssetQuery("");
+  }, []);
+  useEffect(() => {
+    if (!selector) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeSelector();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selector, closeSelector]);
   const refreshRef = useRef<number | null>(null);
 
   // Restore an unfinished draft (including a crashed in-flight swap) once, on mount.
@@ -225,6 +261,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       setBuySymbol(symbol);
     }
     setSelector(null);
+    setAssetQuery("");
     setQuote(null);
     setQuoteError(null);
   };
@@ -774,53 +811,98 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
   return (
     <div className="flex flex-1 flex-col pt-1">
       <div className="relative flex shrink-0 items-center justify-between gap-1.5 sm:gap-2">
-        <AssetPill asset={sellAsset} open={selector === "sell"} placeholder="From" onClick={() => setSelector(selector === "sell" ? null : "sell")} />
+        <AssetPill asset={sellAsset} open={selector === "sell"} placeholder="From" onClick={() => toggleSelector("sell")} />
         <button type="button" onClick={flip} aria-label="Flip assets" className="p-1.5 -mx-0.5 rounded-full text-muted-foreground hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-foreground cursor-pointer group active:scale-90 transition-all shrink-0">
           <ArrowRight className="size-4 transition-transform duration-300 ease-in-out group-hover:rotate-180" />
         </button>
-        <AssetPill asset={buyAsset} open={selector === "buy"} placeholder="To" onClick={() => setSelector(selector === "buy" ? null : "buy")} />
-        <AnimatePresence>
-          {selector ? (
-            <div key="swap-dropdown">
-              <div className="fixed inset-0 z-30" onClick={() => setSelector(null)} />
-              <motion.div
-                initial={{ opacity: 0, y: -6, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute top-13 inset-x-0 z-40 rounded-2xl bg-card border border-border shadow-lg p-2"
-              >
-                <div className="max-h-60 overflow-y-auto overscroll-contain space-y-1 thin-scrollbar pr-1">
-                  {assets.map((asset) => {
-                    const activeHere = asset.symbol === (selector === "sell" ? sellSymbol : buySymbol);
-                    return (
-                      <button
-                        key={bareTickerOf(asset.symbol)}
-                        type="button"
-                        onClick={() => chooseAsset(asset.symbol)}
-                        className={cn(
-                          "w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer",
-                          activeHere ? "bg-primary/10 text-foreground" : "hover:bg-muted/60"
-                        )}
-                      >
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={bareTickerOf(asset.symbol)} width={24} height={24} unoptimized loading="eager" decoding="sync" className="size-6 rounded-full object-cover shrink-0" />
-                          <span className="text-[13.5px] font-semibold text-foreground">{bareTickerOf(asset.symbol)}</span>
-                          <span className="text-[12px] text-muted-foreground truncate">{asset.name}</span>
-                        </span>
-                        <span className="shrink-0 text-right">
-                          <span className="block text-[12.5px] font-semibold fazer-num text-foreground">{formatStockAmount(asset.balance)}</span>
-                          <span className="block text-[11px] text-muted-foreground fazer-num">${money(asset.price)}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </motion.div>
-            </div>
-          ) : null}
-        </AnimatePresence>
+        <AssetPill asset={buyAsset} open={selector === "buy"} placeholder="To" onClick={() => toggleSelector("buy")} />
       </div>
+
+      {/* Canonical FAZER_WIZARD asset picker: the only From/To selector surface. */}
+      <DrawerPortal isOpen={selector !== null} onClose={closeSelector}>
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label={selector === "sell" ? "Swap From" : "Swap To"}
+          initial={{ y: "100%" }}
+          animate={{ y: 0 }}
+          exit={{ y: "100%" }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full max-w-lg max-h-[82dvh] rounded-t-[36px] bg-card border-t border-x border-border shadow-xl flex flex-col overflow-hidden"
+        >
+          <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-3 shrink-0" />
+          <div className="relative flex items-center justify-center px-12 pt-3 pb-1 shrink-0">
+            <h2 className="text-[16px] font-semibold tracking-tight text-foreground">
+              {selector === "sell" ? "Swap From" : "Swap To"}
+            </h2>
+            <button
+              type="button"
+              onClick={closeSelector}
+              aria-label="Close"
+              className="absolute right-4 top-1/2 -translate-y-1/2 size-8 rounded-full bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <div className="px-4 sm:px-5 pt-3 pb-2 shrink-0">
+            <div className="flex items-center gap-2 rounded-full bg-muted/60 border border-border/70 px-3.5 py-2">
+              <Search className="size-4 text-muted-foreground shrink-0" />
+              <input
+                type="text"
+                value={assetQuery}
+                onChange={(e) => setAssetQuery(e.target.value)}
+                placeholder="Search assets"
+                aria-label="Search assets"
+                className="flex-1 min-w-0 bg-transparent text-[14px] text-foreground placeholder:text-muted-foreground outline-none"
+              />
+              {assetQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setAssetQuery("")}
+                  aria-label="Clear search"
+                  className="size-5 rounded-full bg-muted hover:bg-muted/80 text-muted-foreground flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="size-3" />
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y no-scrollbar px-3 sm:px-4 pb-[max(24px,env(safe-area-inset-bottom))] space-y-1">
+            {pickerAssets.map((asset) => {
+              const activeHere = asset.symbol === (selector === "sell" ? sellSymbol : buySymbol);
+              return (
+                <button
+                  key={bareTickerOf(asset.symbol)}
+                  type="button"
+                  onClick={() => chooseAsset(asset.symbol)}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer",
+                    activeHere ? "bg-primary/10" : "hover:bg-muted/60",
+                  )}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0 overflow-hidden">
+                    <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={bareTickerOf(asset.symbol)} width={32} height={32} unoptimized loading="eager" decoding="sync" className="size-8 rounded-full object-cover shrink-0" />
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5">
+                        <span className="text-[14px] font-bold text-foreground">{bareTickerOf(asset.symbol)}</span>
+                        {activeHere ? <Check className="size-3.5 text-primary shrink-0" /> : null}
+                      </span>
+                      <span className="block text-[12px] text-muted-foreground truncate">{asset.name}</span>
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="block text-[13px] font-semibold fazer-num text-foreground">{formatStockAmount(asset.balance)} {bareTickerOf(asset.symbol)}</span>
+                    <span className="block text-[11.5px] text-muted-foreground fazer-num">${money(asset.balance > 0 ? asset.balance * asset.price : asset.price)}</span>
+                  </span>
+                </button>
+              );
+            })}
+            {pickerAssets.length === 0 ? (
+              <p className="py-10 text-center text-[13px] text-muted-foreground">No matching assets</p>
+            ) : null}
+          </div>
+        </motion.div>
+      </DrawerPortal>
       <div className="my-auto flex flex-col items-center justify-center py-5 text-center xl:my-0 xl:mt-5 xl:py-0">
         <div className="inline-flex max-w-full items-baseline justify-center gap-1.5 overflow-hidden">
           <span className="truncate text-[54px] font-light leading-none tracking-tight text-foreground sm:text-[62px]">{amount || "0"}</span>

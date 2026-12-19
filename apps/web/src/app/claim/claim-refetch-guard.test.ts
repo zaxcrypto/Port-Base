@@ -43,11 +43,13 @@ describe("claim flow refetch storm guards", () => {
 
 describe("useApi network-mode refetch guard", () => {
   it("ignores same-value mode notifications instead of refetching every consumer", () => {
-    expect(useApi).toContain("if (next === current) return;");
+    expect(useApi).toContain("useSyncExternalStore(subscribeNetworkMode, readNetworkMode, readNetworkMode)");
+    expect(useApi).toContain("if (prevModeRef.current === mode) return;");
   });
 
   it("still refetches when the environment truly switches", () => {
-    const guardIndex = useApi.indexOf("if (next === current) return;");
+    const guardIndex = useApi.indexOf("if (prevModeRef.current === mode) return;");
+    expect(guardIndex).toBeGreaterThan(-1);
     const after = useApi.slice(guardIndex);
     expect(after).toContain("setVersion((v) => v + 1)");
   });

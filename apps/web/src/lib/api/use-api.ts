@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { z } from "zod";
 import { type NetworkMode } from "../network-mode";
 import { readNetworkMode, subscribeNetworkMode } from "../network-mode-client";
@@ -182,7 +182,9 @@ export function useApi<S extends z.ZodType>(
     freshnessOfRef.current = options?.freshnessOf;
   });
   const [version, setVersion] = useState(0);
-  const [mode, setMode] = useState<NetworkMode>(() => readNetworkMode());
+  // The live client store, not a one-shot useState: SSR hydration snaps straight to the real
+  // networkMode on mount instead of staying stuck on the server default until a notify lands.
+  const mode = useSyncExternalStore(subscribeNetworkMode, readNetworkMode, readNetworkMode);
   const modeIsolated = options?.modeIsolated === true;
   const [state, setState] = useState<{ version: number; mode: NetworkMode; remote: Remote<z.infer<S>> }>({
     version: -1,
@@ -256,19 +258,14 @@ export function useApi<S extends z.ZodType>(
     };
   }, [path, schema, version, ttlMs, timeoutMs, enabled, mode, modeIsolated, staleWhileRevalidate]);
 
+  // A true mid-session mode switch invalidates the data with a fresh fetch; same-value
+  // notifications and the initial hydration snap never double-fire it.
+  const prevModeRef = useRef(mode);
   useEffect(() => {
-    // A same-value notification (another tab re-writing the stored mode, a storage echo) must
-    // not refetch every mounted useApi in the tree: only a true environment switch invalidates
-    // the data. Tracked imperatively so the guard never depends on render timing.
-    let current = readNetworkMode();
-    return subscribeNetworkMode(() => {
-      const next = readNetworkMode();
-      if (next === current) return;
-      current = next;
-      setMode(next);
-      setVersion((v) => v + 1);
-    });
-  }, []);
+    if (prevModeRef.current === mode) return;
+    prevModeRef.current = mode;
+    setVersion((v) => v + 1);
+  }, [mode]);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const set = useCallback(
