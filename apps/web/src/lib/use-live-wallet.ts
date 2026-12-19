@@ -33,6 +33,7 @@ import { useTelegramWebApp } from "@/lib/telegram-context";
 import { networkModeHeaders, readNetworkMode, subscribeNetworkMode, useNetworkMode } from "@/lib/network-mode-client";
 import type { NetworkMode } from "@/lib/network-mode";
 import { primaryChainIdForMode } from "@/lib/chain";
+import { cctpChainsForMode, type CctpChainId } from "@/lib/cctp-chains";
 import {
   hasPendingWalletAutoRetry,
   isTransientWalletFailure,
@@ -94,6 +95,17 @@ const CHAIN_DISPLAY_NAME: Record<string, string> = {
   monad: "Monad Testnet",
   solana: "Solana Devnet",
 };
+
+let depositToastSuppressedUntilMs = 0;
+
+/**
+ * Suppresses the client-side "+X USDC received" balance-delta toast briefly right around
+ * in-app inflows (vault borrow, vault withdraw) while still advancing the observed watermark.
+ */
+export function suppressNextDepositToast(durationMs = 15_000): void {
+  const until = Date.now() + Math.max(0, durationMs);
+  if (until > depositToastSuppressedUntilMs) depositToastSuppressedUntilMs = until;
+}
 
 export type NotificationStreamPayload = {
   unreadCount: number;
@@ -1292,7 +1304,8 @@ export function useLiveWallet(options?: {
         const activeMode = readNetworkMode();
         const primaryChain = primaryChainIdForMode(activeMode);
 
-        if (notifyOnDeposit && prevBalance !== null && nextBalance > prevBalance) {
+        const depositToastSuppressed = Date.now() < depositToastSuppressedUntilMs;
+        if (notifyOnDeposit && !depositToastSuppressed && prevBalance !== null && nextBalance > prevBalance) {
           const decision = claimDepositToastEmission({
             userId: walletUserId,
             mode: activeMode,
@@ -1331,7 +1344,9 @@ export function useLiveWallet(options?: {
         const prev = prevMultiChainRef.current;
         const activeMode = readNetworkMode();
         const primaryChain = primaryChainIdForMode(activeMode);
-        if (notifyOnDeposit && prev) {
+        const depositToastSuppressed = Date.now() < depositToastSuppressedUntilMs;
+        if (notifyOnDeposit && !depositToastSuppressed && prev) {
+          const modeChains = cctpChainsForMode(activeMode);
           for (const [chainId, entry] of Object.entries(balances)) {
             if (chainId === primaryChain) continue; // the primary chain notifies via `balance`
             const oldVal = prev[chainId] ?? 0;
@@ -1344,7 +1359,8 @@ export function useLiveWallet(options?: {
                 nextBalance: entry.usdc,
               });
               if (decision.emit) {
-                toast.success(`+${decision.diff} USDC received on ${CHAIN_DISPLAY_NAME[chainId] ?? chainId}!`);
+                const chainLabel = modeChains[chainId as CctpChainId]?.name ?? CHAIN_DISPLAY_NAME[chainId] ?? chainId;
+                toast.success(`+${decision.diff} USDC received on ${chainLabel}!`);
               }
             } else {
               recordObservedBalanceWatermark({

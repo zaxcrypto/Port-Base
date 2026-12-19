@@ -392,7 +392,7 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
               type="button"
               disabled={!valid || !gasPreflight || !gasPreflight.canExecute || confirmBlocked}
               onClick={() => void handleConfirm()}
-              className="h-12 w-full cursor-pointer rounded-full bg-theme-btn text-[15px] font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-12 w-full cursor-pointer rounded-full bg-theme-btn px-6 text-[14.5px] sm:text-[15px] font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
             >
               {valid && !gasPreflight ? "Checking gas..." : "Confirm Borrow"}
               </button>

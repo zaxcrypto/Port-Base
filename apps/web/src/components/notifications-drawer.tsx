@@ -22,7 +22,9 @@ import { CompactPagination } from "@/components/ui/compact-pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useChat } from "@/features/chat/chat-context";
 import { formatNotificationTime, useNotifications } from "@/lib/use-notifications";
-import { CCTP_CHAIN_LIST } from "@/lib/cctp-chains";
+import { cctpChainListForMode } from "@/lib/cctp-chains";
+import type { NetworkMode } from "@/lib/network-mode";
+import { useNetworkMode } from "@/lib/network-mode-client";
 import { swapAssetIcon, swapPairFromNotification } from "@/lib/notification-swap";
 import { notificationAssetLabel, notificationAssetSymbol, notificationChain } from "@/lib/notification-assets";
 import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
@@ -38,11 +40,12 @@ function initials(name?: string) {
   return (parts[0]?.[0] ?? "F") + (parts[1]?.[0] ?? "");
 }
 
-function chainDetails(value?: string | null) {
-  if (!value) return null;
+const EXPLICIT_TESTNET_PATTERN = /\b(sepolia|testnet|amoy|fuji|devnet)\b/i;
+
+function matchChainInList(value: string, list: ReturnType<typeof cctpChainListForMode>) {
   const normalized = value.toLowerCase();
   return (
-    CCTP_CHAIN_LIST.find(
+    list.find(
       (chain) =>
         chain.id === normalized ||
         chain.name.toLowerCase() === normalized ||
@@ -51,6 +54,26 @@ function chainDetails(value?: string | null) {
         normalized.includes(chain.shortName.toLowerCase()),
     ) ?? null
   );
+}
+
+/**
+ * Resolves chain display metadata for a notification row in the active network mode so
+ * Mainnet rows display "Base" instead of "Base Sepolia". Strings that explicitly name a
+ * testnet (e.g. "Base Sepolia") fall back to the testnet registry.
+ */
+export function resolveNotificationChainDetails(value?: string | null, networkMode: NetworkMode = "mainnet") {
+  if (!value) return null;
+  const primaryList = cctpChainListForMode(networkMode);
+  if (networkMode === "mainnet" && EXPLICIT_TESTNET_PATTERN.test(value)) {
+    return matchChainInList(value, cctpChainListForMode("testnet")) ?? matchChainInList(value, primaryList);
+  }
+  const hit = matchChainInList(value, primaryList);
+  if (hit) return hit;
+  return networkMode === "mainnet" ? null : matchChainInList(value, cctpChainListForMode("mainnet"));
+}
+
+function chainDetails(value?: string | null, networkMode: NetworkMode = "mainnet") {
+  return resolveNotificationChainDetails(value, networkMode);
 }
 
 function SenderAvatar({ sender }: { sender?: NotificationMetadataDto["sender"] }) {
@@ -116,9 +139,9 @@ function ChainLogo({ chain, className }: { chain: NonNullable<ReturnType<typeof 
   );
 }
 
-function BridgeVisual({ metadata }: { metadata?: NotificationMetadataDto | null }) {
-  const source = chainDetails(metadata?.sourceChain);
-  const dest = chainDetails(metadata?.destChain);
+function BridgeVisual({ metadata, networkMode }: { metadata?: NotificationMetadataDto | null; networkMode: NetworkMode }) {
+  const source = chainDetails(metadata?.sourceChain, networkMode);
+  const dest = chainDetails(metadata?.destChain, networkMode);
   // Every visual in the list keeps the same 38px footprint so titles line up row to row:
   // a cross-chain transfer reads as the source chain top-left and the destination bottom-right,
   // the halo ring keeping the overlap crisp instead of a wide sprawl of three icons.
@@ -193,19 +216,19 @@ function notificationCategory(item: NotificationItemDto): NonNullable<Notificati
   return "system";
 }
 
-function NotificationIcon({ item }: { item: NotificationItemDto }) {
+function NotificationIcon({ item, networkMode }: { item: NotificationItemDto; networkMode: NetworkMode }) {
   const category = notificationCategory(item);
   if (category === "chat" || category === "call") {
     return <SenderAvatar sender={item.metadata?.sender} />;
   }
   if (category === "bridge" || category === "gateway") {
-    return <BridgeVisual metadata={item.metadata} />;
+    return <BridgeVisual metadata={item.metadata} networkMode={networkMode} />;
   }
   const swapPair = swapPairFromNotification({ title: item.title, body: item.body, metadata: item.metadata });
   if (swapPair) {
     return <SwapVisual from={swapPair.from} to={swapPair.to} />;
   }
-  if (category === "payment") return <UsdcBadge chain={chainDetails(notificationChain({ body: item.body, metadata: item.metadata }))} symbol={notificationAssetSymbol({ title: item.title, body: item.body, metadata: item.metadata })} />;
+  if (category === "payment") return <UsdcBadge chain={chainDetails(notificationChain({ body: item.body, metadata: item.metadata }), networkMode)} symbol={notificationAssetSymbol({ title: item.title, body: item.body, metadata: item.metadata })} />;
   if (category === "security") {
     return (
       <div className="size-9.5 rounded-full bg-muted/70 grid place-items-center shrink-0 text-muted-foreground">
@@ -229,12 +252,12 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
-function expandedDetails(item: NotificationItemDto) {
+function expandedDetails(item: NotificationItemDto, networkMode: NetworkMode) {
   const metadata = item.metadata;
   const category = notificationCategory(item);
-  const source = chainDetails(metadata?.sourceChain);
-  const dest = chainDetails(metadata?.destChain);
-  const chain = chainDetails(metadata?.chain);
+  const source = chainDetails(metadata?.sourceChain, networkMode);
+  const dest = chainDetails(metadata?.destChain, networkMode);
+  const chain = chainDetails(metadata?.chain, networkMode);
   const sender = metadata?.sender;
   const timestamp = new Date(item.createdAt).toLocaleString("en-US", {
     month: "short",
@@ -342,6 +365,7 @@ export function NotificationsDrawer({
   const router = useRouter();
   const { startTransition } = useNavTransition();
   const { setActiveConversationId } = useChat();
+  const [networkMode] = useNetworkMode();
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const [page, setPage] = useState<number>(1);
   const [selectedItem, setSelectedItem] = useState<NotificationItemDto | null>(null);
@@ -531,7 +555,7 @@ export function NotificationsDrawer({
                     className="flex w-full min-h-[64px] items-center justify-between gap-3 px-[18px] py-4 sm:px-5 sm:py-[18px] text-left cursor-pointer select-none transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <NotificationIcon item={item} />
+                      <NotificationIcon item={item} networkMode={networkMode} />
                       <div className="min-w-0">
                         <p
                           className={cn(
@@ -657,13 +681,13 @@ export function NotificationsDrawer({
 
             <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-5 sm:px-6 pt-5 pb-6 space-y-5">
               <div className="flex flex-col items-center text-center">
-                <NotificationIcon item={selectedItem} />
+                <NotificationIcon item={selectedItem} networkMode={networkMode} />
                 <h3 className="mt-3 text-[15px] font-bold tracking-tight text-foreground">{selectedItem.title}</h3>
                 <p className="mt-1 text-[12.5px] text-muted-foreground">{formatNotificationTime(selectedItem.createdAt)}</p>
               </div>
 
               <div className="rounded-[22px] bg-muted/40 dark:bg-muted/20 border border-border/60 px-4 py-3">
-                {expandedDetails(selectedItem)}
+                {expandedDetails(selectedItem, networkMode)}
               </div>
 
               <div className="flex justify-center">

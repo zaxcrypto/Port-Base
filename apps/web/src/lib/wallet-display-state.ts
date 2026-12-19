@@ -69,18 +69,26 @@ export function resolveWalletLiveTotal(input: {
 }
 
 /**
- * The hero portfolio total every surface must agree on: stablecoin rows (primary-chain wallet
- * USDC plus the other chains' USDC) form the base, and on mainnet the tokenized-stock portfolio
- * and the gas ETH position ride on top. Testnet stays pure USDC. Shared between the full wallet
- * overview and the compact extension hero so the two can never drift apart again.
+ * The hero portfolio total every surface must agree on (Rabby Wallet / DeBank formula):
+ * liquid stablecoins + tokenized stocks + gas ETH + DeFi net worth
+ * (Earn Deposits + Pledged Collateral - Borrowed Debt).
+ * Double-count-free: pledging collateral moves value out of liquid stocks into DeFi collateral,
+ * and borrowing USDC moves value into liquid USDC while increasing DeFi debt by the same amount.
+ * Testnet stays pure USDC across Arc + CCTP chains.
  */
 export function portfolioHeroTotal(input: {
   stablecoinTotal: number;
   tokenizedStockTotal: number;
   ethUsdValue: number;
+  defiNetWorthUsd?: number;
   mainnet: boolean;
 }): number {
-  return input.stablecoinTotal + (input.mainnet ? input.tokenizedStockTotal + input.ethUsdValue : 0);
+  if (!input.mainnet) return input.stablecoinTotal;
+  const defi =
+    typeof input.defiNetWorthUsd === "number" && Number.isFinite(input.defiNetWorthUsd)
+      ? input.defiNetWorthUsd
+      : 0;
+  return Math.max(0, input.stablecoinTotal + input.tokenizedStockTotal + input.ethUsdValue + defi);
 }
 
 export type ChainBalanceDisplay = { kind: "loading" } | { kind: "value"; usdc: number };

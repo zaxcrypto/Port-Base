@@ -70,7 +70,7 @@ export function FazerReceiptActions({
         <button
           type="button"
           onClick={secondaryAction.onClick}
-          className="h-10 cursor-pointer rounded-full bg-muted/80 px-6 text-[13.5px] font-semibold tracking-tight text-foreground transition-all hover:bg-muted active:scale-[0.98]"
+          className="h-10 cursor-pointer rounded-full bg-muted/80 px-5 sm:px-6 text-[13px] sm:text-[13.5px] font-semibold tracking-tight text-foreground transition-all hover:bg-muted active:scale-[0.98] whitespace-nowrap"
         >
           {secondaryAction.label}
         </button>
@@ -79,7 +79,7 @@ export function FazerReceiptActions({
         <button
           type="button"
           onClick={onDone}
-          className="h-10 cursor-pointer rounded-full border border-black/10 bg-white px-8 text-[13.5px] font-semibold tracking-tight text-neutral-900 shadow-[0_2px_8px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all hover:bg-neutral-50 active:scale-[0.98] dark:border-white/15 dark:bg-[#12151c] dark:text-white dark:shadow-[0_2px_8px_rgba(0,0,0,0.4)] dark:hover:bg-[#1a1e27]"
+          className="h-10 cursor-pointer rounded-full border border-black/10 bg-white px-6 sm:px-8 text-[13px] sm:text-[13.5px] font-semibold tracking-tight text-neutral-900 shadow-[0_2px_8px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all hover:bg-neutral-50 active:scale-[0.98] dark:border-white/15 dark:bg-[#12151c] dark:text-white dark:shadow-[0_2px_8px_rgba(0,0,0,0.4)] dark:hover:bg-[#1a1e27] whitespace-nowrap"
         >
           {doneLabel}
         </button>

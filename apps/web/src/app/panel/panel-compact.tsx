@@ -2,7 +2,7 @@
 
 import { ArrowDownToLine, Bell, PanelRight, Plus, RotateCcw, Send, Settings, type LucideIcon } from "lucide-react";
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityList } from "@/components/activity";
 import { GlassTabs } from "@/components/glass-tabs";
 import { Amount } from "@/components/amount";
@@ -19,6 +19,7 @@ import { useSelfProfileData } from "@/features/profile/use-self-profile";
 import { errorMessage } from "@/lib/api/messages";
 import { openWalletInSidePanel, useInExtensionFrame } from "@/lib/use-floating-button";
 import { useLiveWallet } from "@/lib/use-live-wallet";
+import { useVaults } from "@/features/vaults/vault-context";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { portfolioHeroTotal, resolveChainBalanceDisplay } from "@/lib/wallet-display-state";
 import { cn } from "@/lib/utils";
@@ -97,11 +98,18 @@ export function PanelCompactHome({
   // persisted per-user snapshot synchronously and shares the TokenChainList fetch through the
   // dedupe cache, so this never flashes low and never costs an extra request.
   const { totalUsdValue: tokenizedStockTotal } = useTokenizedStocks(networkMode === "mainnet", true);
+  const { netWorthUsd: defiNetWorthUsd, requestVaultData } = useVaults();
+  useEffect(() => {
+    if (networkMode === "mainnet" && session.status === "signed-in") {
+      requestVaultData();
+    }
+  }, [networkMode, session.status, requestVaultData]);
   const ethUsdValue = networkMode === "mainnet" ? (wallet?.ethUsdValue ?? 0) : 0;
   const totalPortfolio = portfolioHeroTotal({
     stablecoinTotal: arcBalance + otherChains,
     tokenizedStockTotal,
     ethUsdValue,
+    defiNetWorthUsd,
     mainnet: networkMode === "mainnet",
   });
   const arcDisplay = resolveChainBalanceDisplay({

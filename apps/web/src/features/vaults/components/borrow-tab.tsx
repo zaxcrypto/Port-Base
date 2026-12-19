@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
+import { MarqueeText } from "@/components/marquee-text";
 import { useVaults } from "../vault-context";
 import type { BorrowMarket, UserBorrowPosition } from "../types";
 import { formatStockAmount } from "@/lib/tokenized-stocks";
@@ -79,8 +80,8 @@ export function BorrowTab({ onBorrow, onRepay }: BorrowTabProps) {
             key={market.id}
             className="rounded-[22px] bg-card border border-border/80 p-4 sm:p-5 shadow-xs hover:border-border transition-all"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                 <Image
                   src={market.icon}
                   alt={market.symbol}
@@ -89,38 +90,45 @@ export function BorrowTab({ onBorrow, onRepay }: BorrowTabProps) {
                   unoptimized
                   className="size-10 rounded-full object-cover shrink-0"
                 />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-bold text-[15px] text-foreground">{market.symbol}</span>
-                    <span className="text-[11.5px] font-semibold text-muted-foreground fazer-num">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                    <span className="font-bold text-[14px] sm:text-[15px] text-foreground">{market.symbol}</span>
+                    <span className="text-[11px] sm:text-[11.5px] font-semibold text-muted-foreground fazer-num">
                       {market.priceUsd !== null
                         ? `$${market.priceUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                         : "No issuer price"}
                     </span>
                   </div>
-                  <p className="text-[11.5px] text-muted-foreground truncate mt-0.5">{market.name}</p>
+                  <MarqueeText text={market.name} className="text-[11px] sm:text-[11.5px] text-muted-foreground mt-0.5" />
                 </div>
               </div>
               <div className="text-right shrink-0">
-                <span className="text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground">Borrow APY</span>
-                <p className="text-[15px] font-bold text-foreground fazer-num">{market.borrowApy.toFixed(2)}%</p>
+                <span className="block text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground whitespace-nowrap">Borrow APY</span>
+                <p className="text-[15px] font-bold text-foreground fazer-num whitespace-nowrap">{market.borrowApy.toFixed(2)}%</p>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 py-3 mt-3 border-t fazer-hairline text-xs">
-              <div>
-                <span className="text-muted-foreground text-[11px]">Max LTV</span>
-                <p className="font-semibold text-foreground mt-0.5 fazer-num">{Math.round(market.lltv * 100)}%</p>
+            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 py-3 mt-3 border-t fazer-hairline text-xs">
+              <div className="min-w-0">
+                <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">Max LTV</span>
+                <p className="font-semibold text-[12px] sm:text-[13px] text-foreground mt-0.5 fazer-num whitespace-nowrap">{Math.round(market.lltv * 100)}%</p>
               </div>
-              <div>
-                <span className="text-muted-foreground text-[11px]">Available Liquidity</span>
-                <p className="font-semibold text-foreground mt-0.5 fazer-num">{compactUsd(market.liquidityUsd)}</p>
+              <div className="min-w-0 text-center">
+                <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">
+                  <span className="sm:hidden">Liquidity</span>
+                  <span className="hidden sm:inline">Available Liquidity</span>
+                </span>
+                <p className="font-semibold text-[12px] sm:text-[13px] text-foreground mt-0.5 fazer-num whitespace-nowrap">{compactUsd(market.liquidityUsd)}</p>
               </div>
-              <div>
-                <span className="text-muted-foreground text-[11px]">Your Balance</span>
-                <p className="font-semibold text-foreground mt-0.5 fazer-num truncate">
-                  {formatStockAmount(balance)} {market.symbol}
-                </p>
+              <div className="min-w-0 text-right">
+                <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">
+                  <span className="sm:hidden">Balance</span>
+                  <span className="hidden sm:inline">Your Balance</span>
+                </span>
+                <MarqueeText
+                  text={`${formatStockAmount(balance)} ${market.symbol}`}
+                  className="font-semibold text-[12px] sm:text-[13px] text-foreground mt-0.5 fazer-num"
+                />
               </div>
             </div>
 
@@ -130,14 +138,14 @@ export function BorrowTab({ onBorrow, onRepay }: BorrowTabProps) {
                   type="button"
                   disabled={!hasBalance}
                   onClick={() => onBorrow(market)}
-                  className="h-10 rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="h-10 rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap px-3"
                 >
                   Borrow
                 </button>
                 <button
                   type="button"
                   onClick={() => onRepay(activeBorrow)}
-                  className="h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold transition-all cursor-pointer active:scale-95"
+                  className="h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold transition-all cursor-pointer active:scale-95 whitespace-nowrap px-3"
                 >
                   Repay
                 </button>
@@ -147,7 +155,7 @@ export function BorrowTab({ onBorrow, onRepay }: BorrowTabProps) {
                 type="button"
                 disabled={!hasBalance}
                 onClick={() => onBorrow(market)}
-                className="h-10 w-full rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                className="h-10 w-full rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
               >
                 {hasBalance ? "Borrow USDC" : `No ${market.symbol} to pledge`}
               </button>

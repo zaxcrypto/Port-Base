@@ -11,10 +11,11 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { BlockedUserBadge } from "@/components/blocked-user-badge";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { toast } from "@/components/dynamic-island-toast";
+import { MarqueeText } from "@/components/marquee-text";
 import { PlatformAvatar } from "@/components/platform-avatar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -491,7 +492,7 @@ function PaymentRow({
                   claim window closes, a reclaim action the sender can fire right away instead. */}
               {back && (returnTimeText || refundable) ? (
                 <div className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl bg-muted/80 dark:bg-white/10 px-3.5 py-2.5 text-[12px] font-medium text-foreground dark:text-white">
-                  <MarqueeText text={refundable ? "Claim window ended · Funds come back to you" : `User not claimed yet · Funds return in ${returnTimeText}`} />
+                  <MarqueeText className="flex-1" text={refundable ? "Claim window ended · Funds come back to you" : `User not claimed yet · Funds return in ${returnTimeText}`} />
                   {refundable ? (
                     <button
                       type="button"
@@ -556,40 +557,6 @@ function Empty() {
  * Sent and received payments from `GET /api/payments`, newest first. With `limit`, shows the latest few
  * and links to the full list, in a new tab with `newTab` (from the extension's side panel).
  */
-/**
- * iOS-style marquee for a single-line label that can overflow its row: when the text fits it
- * renders still; when it clips, it glides out and back like a long music-player title, so the
- * action on the right never gets pushed onto a second line.
- */
-function MarqueeText({ text, className }: { text: string; className?: string }) {
-  const outerRef = useRef<HTMLSpanElement>(null);
-  const innerRef = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const outer = outerRef.current;
-    const inner = innerRef.current;
-    if (!outer || !inner) return;
-    const update = () => {
-      const shift = inner.scrollWidth - outer.clientWidth;
-      if (shift > 1) {
-        inner.style.setProperty("--marquee-shift", `${-shift}px`);
-        inner.classList.add("fazer-marquee");
-      } else {
-        inner.classList.remove("fazer-marquee");
-        inner.style.removeProperty("--marquee-shift");
-      }
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(outer);
-    return () => observer.disconnect();
-  }, [text]);
-  return (
-    <span ref={outerRef} className={cn("block min-w-0 flex-1 overflow-hidden whitespace-nowrap", className)}>
-      <span ref={innerRef} className="inline-block whitespace-nowrap">{text}</span>
-    </span>
-  );
-}
-
 export function ActivityList({ limit, newTab = false, inDrawer = false }: { limit?: number; newTab?: boolean; inDrawer?: boolean }) {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = limit ?? PAGE_SIZE;

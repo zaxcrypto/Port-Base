@@ -67,10 +67,10 @@ export function ClaimRewardsTab() {
 
       {/* Summary Header */}
       {availableRewards.length > 0 ? (
-        <div className="rounded-[22px] bg-card border border-border/80 p-4 sm:p-5 flex items-center justify-between shadow-xs">
-          <div>
-            <span className="text-xs text-muted-foreground">Total Claimable Value</span>
-            <p className="text-[22px] sm:text-[24px] font-bold text-foreground mt-0.5">
+        <div className="rounded-[22px] bg-card border border-border/80 p-4 sm:p-5 flex items-center justify-between gap-2.5 shadow-xs">
+          <div className="min-w-0">
+            <span className="block text-[11.5px] sm:text-xs text-muted-foreground whitespace-nowrap">Total Claimable Value</span>
+            <p className="text-[20px] sm:text-[24px] font-bold text-foreground mt-0.5 fazer-num whitespace-nowrap">
               ${totalUsdClaimable.toFixed(2)}{" "}
               <span className="text-xs font-medium text-muted-foreground">USD</span>
             </p>
@@ -80,10 +80,11 @@ export function ClaimRewardsTab() {
             type="button"
             disabled={isClaimingAll}
             onClick={handleClaimAll}
-            className="h-10 px-5 rounded-full bg-theme-btn text-white text-xs font-semibold shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+            className="h-10 px-4 sm:px-5 rounded-full bg-theme-btn text-white text-xs font-semibold shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {isClaimingAll ? <RotateCw className="size-3.5 animate-spin" /> : null}
-            <span>Claim All Rewards</span>
+            <span className="sm:hidden">Claim All</span>
+            <span className="hidden sm:inline">Claim All Rewards</span>
           </button>
         </div>
       ) : null}

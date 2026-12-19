@@ -1709,8 +1709,10 @@ html.fazer-ext-surface body.drawer-open .fixed {
   46%, 54% { transform: translateX(var(--marquee-shift, 0px)); }
   82%, 100% { transform: translateX(0); }
 }
-.fazer-marquee {
-  animation: fazer-marquee 9s ease-in-out infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .fazer-marquee {
+    animation: fazer-marquee 9s ease-in-out infinite;
+  }
 }
 
 /* Android WebView smoothness: Chromium WebView software-composites backdrop-filter, so heavy

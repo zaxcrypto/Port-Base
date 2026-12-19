@@ -21,6 +21,7 @@ import { canAutoReadVaults, createVaultReadGate } from "@/lib/vault-read-gate";
 import { networkModeHeaders } from "@/lib/network-mode-client";
 import { TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
 import { dispatchNotificationsChanged } from "@/lib/use-notifications";
+import { suppressNextDepositToast } from "@/lib/use-live-wallet";
 import {
   getActiveUserId,
   onActiveUserChange,
@@ -127,7 +128,8 @@ function liveStateSignature(state: VaultStateResponse): string {
   return `${earn}|${borrow}`;
 }
 
-function notifyBalancesChanged() {
+function notifyBalancesChanged(opts?: { suppressDepositToast?: boolean }) {
+  if (opts?.suppressDepositToast) suppressNextDepositToast();
   try {
     window.dispatchEvent(new Event(TOKENIZED_STOCKS_CHANGED_EVENT));
   } catch {
@@ -313,6 +315,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const vaultApprover = useApproval({ passkeyOnly: onAnotherSite });
 
   const postAction = useCallback(async (payload: Record<string, unknown>, approval: Approval | null = null): Promise<VaultActionResult> => {
+    suppressNextDepositToast(30_000);
     const res = await fetchWithMfaStepUp(
       "/api/vaults/action",
       {
@@ -349,7 +352,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         if (attempt < 2) await sleep(1_500);
       }
     }
-    notifyBalancesChanged();
+    notifyBalancesChanged({ suppressDepositToast: true });
     dispatchNotificationsChanged();
     return { success: true, demoRef: body.txHash ?? body.demoRef ?? "", txHash: body.txHash, explorerUrl: body.explorerUrl ?? null };
   }, [refreshLiveState, applyLiveState, networkMode]);

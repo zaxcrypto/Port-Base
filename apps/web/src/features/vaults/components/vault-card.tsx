@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import { AlertTriangle } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import { MarqueeText } from "@/components/marquee-text";
 import type { Vault } from "../types";
 import { getTokenLogo } from "@/lib/token-registry";
 import { SafeLogo } from "./safe-logo";
@@ -101,8 +102,8 @@ export function VaultCard({
   return (
     <div className="rounded-[22px] bg-card border border-border/80 p-4 sm:p-5 shadow-xs hover:border-border transition-all select-none">
       {/* Header: Name + Status + APY */}
-      <div className="flex items-start justify-between gap-3 pb-3 border-b border-border/40">
-        <div className="flex items-center gap-3">
+      <div className="flex items-start justify-between gap-2.5 sm:gap-3 pb-3 border-b border-border/40">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           {/* Official USDC Token Logo */}
           <div className="size-10 shrink-0">
             <Image
@@ -114,22 +115,22 @@ export function VaultCard({
             />
           </div>
 
-          <div>
-            <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={() => onViewDetails(vault)}
-                className="text-[15px] sm:text-[16px] font-bold tracking-tight text-foreground cursor-pointer flex items-center gap-1 text-left"
+                className="text-[14.5px] sm:text-[16px] font-bold tracking-tight text-foreground cursor-pointer flex items-center gap-1 text-left max-w-full min-w-0"
               >
-                <span>{vault.name}</span>
+                <MarqueeText text={vault.name} className="min-w-0" />
                 {isHighRisk ? (
                   <AlertTriangle className="size-3.5 text-muted-foreground shrink-0 inline-block ml-0.5" />
                 ) : null}
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <p className="text-[11.5px] text-muted-foreground">
+            <div className="flex items-center gap-1.5 mt-0.5 whitespace-nowrap min-w-0">
+              <p className="text-[11px] sm:text-[11.5px] text-muted-foreground truncate">
                 Curated by <span className="font-medium text-foreground">{vault.curator.name}</span>
               </p>
               <div className="size-3.5 rounded-full overflow-hidden shrink-0 ring-1 ring-border/40">
@@ -145,8 +146,8 @@ export function VaultCard({
 
         {/* APY Display */}
         <div className="text-right shrink-0">
-          <p className="text-[11px] text-muted-foreground">Net APY</p>
-          <p className="text-[18px] sm:text-[20px] font-bold text-sky-600 dark:text-sky-400 leading-tight">
+          <p className="text-[10.5px] sm:text-[11px] text-muted-foreground whitespace-nowrap">Net APY</p>
+          <p className="text-[17px] sm:text-[20px] font-bold text-sky-600 dark:text-sky-400 leading-tight fazer-num whitespace-nowrap">
             {vault.apy.toFixed(2)}%
           </p>
         </div>
@@ -381,7 +382,7 @@ export function VaultCard({
         <button
           type="button"
           onClick={() => onViewDetails(vault)}
-          className="h-11 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13.5px] font-semibold tracking-tight transition-all cursor-pointer flex items-center justify-center"
+          className="h-11 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[12.5px] font-semibold tracking-tight transition-all cursor-pointer flex items-center justify-center px-2 whitespace-nowrap"
         >
           Details
         </button>
@@ -389,7 +390,7 @@ export function VaultCard({
           <button
             type="button"
             onClick={() => onWithdraw(vault)}
-            className="h-11 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13.5px] font-semibold tracking-tight transition-all cursor-pointer flex items-center justify-center"
+            className="h-11 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[12.5px] font-semibold tracking-tight transition-all cursor-pointer flex items-center justify-center px-2 whitespace-nowrap"
           >
             Withdraw
           </button>
@@ -399,8 +400,8 @@ export function VaultCard({
           disabled={atCapacity}
           onClick={() => onDeposit(vault)}
           className={atCapacity
-            ? "h-11 rounded-full bg-muted/60 text-muted-foreground text-[13.5px] font-semibold tracking-tight flex items-center justify-center cursor-not-allowed opacity-70"
-            : "h-11 w-full rounded-full bg-theme-btn text-white text-[13.5px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center"}
+            ? "h-11 rounded-full bg-muted/60 text-muted-foreground text-[12.5px] font-semibold tracking-tight flex items-center justify-center px-2 whitespace-nowrap cursor-not-allowed opacity-70"
+            : "h-11 w-full rounded-full bg-theme-btn text-white text-[12.5px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center px-2 whitespace-nowrap"}
         >
           {atCapacity ? "At Capacity" : "Deposit"}
         </button>
@@ -411,7 +412,7 @@ export function VaultCard({
         <button
           type="button"
           onClick={() => onViewDetails(vault)}
-          className="h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold tracking-tight transition-all cursor-pointer flex items-center justify-center"
+          className="h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold tracking-tight transition-all cursor-pointer flex items-center justify-center whitespace-nowrap"
         >
           Details
         </button>
@@ -420,7 +421,7 @@ export function VaultCard({
           <button
             type="button"
             onClick={() => onWithdraw(vault)}
-            className="h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold tracking-tight transition-all cursor-pointer flex items-center justify-center"
+            className="h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold tracking-tight transition-all cursor-pointer flex items-center justify-center whitespace-nowrap"
           >
             Withdraw
           </button>
@@ -431,8 +432,8 @@ export function VaultCard({
           disabled={atCapacity}
           onClick={() => onDeposit(vault)}
           className={atCapacity
-            ? "h-10 rounded-full bg-muted/60 text-muted-foreground text-[13px] font-semibold tracking-tight flex items-center justify-center cursor-not-allowed opacity-70"
-            : "h-10 rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center"}
+            ? "h-10 rounded-full bg-muted/60 text-muted-foreground text-[13px] font-semibold tracking-tight flex items-center justify-center whitespace-nowrap cursor-not-allowed opacity-70"
+            : "h-10 rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight shadow-none hover:brightness-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center whitespace-nowrap"}
         >
           {atCapacity ? "At Capacity" : "Deposit"}
         </button>
