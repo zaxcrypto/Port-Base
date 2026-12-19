@@ -149,4 +149,36 @@ describe("Android WebView blur fallback scoping", () => {
     expect(profileViewSrc).toContain("useLazyMount(editWizardOpen)");
     expect(profileViewSrc).toContain("useLazyMount(settingsSheetOpen)");
   });
+
+  it("enforces audit catches: action circle SVG filter reset, muted pill contrast, scoped layoutIds, solid blur fallbacks, and lazy portals", () => {
+    expect(css).toContain('html[data-android-webview="true"] [data-action-circle] svg');
+
+    const assetSheetSrc = readFileSync(resolve(process.cwd(), "src/components/asset-detail-sheet.tsx"), "utf8");
+    expect(assetSheetSrc).not.toContain("fazer-android-solid bg-muted/90");
+    expect(assetSheetSrc).toContain("fazer-android-solid bg-card/95");
+
+    const filtersSrc = readFileSync(resolve(process.cwd(), "src/features/vaults/components/vault-filters-bar.tsx"), "utf8");
+    expect(filtersSrc).toContain("active-vault-network-filter-${");
+
+    const appNavSrc = readFileSync(resolve(process.cwd(), "src/components/app-nav.tsx"), "utf8");
+    expect(appNavSrc).toContain("active-bottom-tab-${");
+
+    for (const file of [
+      "src/features/chat/calls/call-island.tsx",
+      "src/components/push-notifications.tsx",
+      "src/features/vaults/components/earn-overview-hero.tsx",
+    ]) {
+      const content = readFileSync(resolve(process.cwd(), file), "utf8");
+      expect(content, file).toContain("fazer-android-solid");
+    }
+
+    const eligibilitySrc = readFileSync(resolve(process.cwd(), "src/app/landing/eligibility-flow.tsx"), "utf8");
+    expect(eligibilitySrc).not.toContain("useLockBodyScroll");
+
+    const bridgeClientSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/bridge/bridge-page-client.tsx"), "utf8");
+    expect(bridgeClientSrc).toContain("useLazyMount(historyOpen)");
+
+    const activitySrc = readFileSync(resolve(process.cwd(), "src/components/activity.tsx"), "utf8");
+    expect(activitySrc).toContain("useLazyMount(open)");
+  });
 });

@@ -1809,3 +1809,8 @@ html[data-android-webview="true"][data-palette="base-blue"] .wallet-hero-map {
   opacity: 0.24;
   mix-blend-mode: normal;
 }
+
+/* Strip per-icon SVG drop-shadow filter on hero action circles (Android only). */
+html[data-android-webview="true"] [data-action-circle] svg {
+  filter: none;
+}

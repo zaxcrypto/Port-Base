@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import { Search, ArrowUpDown, ChevronDown, Check } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "@/lib/utils";
@@ -33,6 +33,7 @@ export function VaultFiltersBar({
   onSortChange,
 }: VaultFiltersBarProps) {
   const [networkMode] = useNetworkMode();
+  const filterLayoutId = useId();
   const isMainnet = networkMode === "mainnet";
   const networks: Array<"All" | VaultNetwork> = ["All", "Arc"];
   const [isSortOpen, setIsSortOpen] = useState(false);
@@ -157,7 +158,7 @@ export function VaultFiltersBar({
                 >
                   {isSelected ? (
                     <motion.div
-                      layoutId="active-vault-network-filter"
+                      layoutId={`active-vault-network-filter-${filterLayoutId}`}
                       className="absolute inset-0 rounded-full bg-card shadow-xs border border-border/80 dark:bg-gradient-to-b dark:from-white/[0.09] dark:via-white/[0.05] dark:to-white/[0.02] dark:border-white/[0.1] dark:shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.1),0_2px_6px_rgba(0,0,0,0.25)]"
                       transition={{ type: "spring", stiffness: 450, damping: 35 }}
                     />

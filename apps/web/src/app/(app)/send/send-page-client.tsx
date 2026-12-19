@@ -2,7 +2,7 @@
 
 import { History, X } from "lucide-react";
 import { motion } from "motion/react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { ActivityList } from "@/components/activity";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { PageHeader } from "@/components/page-header";
@@ -18,6 +18,8 @@ export function SendPageClient({
   initialRecipient?: { platform: Platform; handle: string } | null;
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
+
+  useLayoutEffect(() => () => setHistoryOpen(false), []);
 
   useEffect(() => {
     if (!historyOpen) return;

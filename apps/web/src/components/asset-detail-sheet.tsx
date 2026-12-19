@@ -1309,7 +1309,7 @@ function AssetDetailSheetFrame({
                     onClose();
                     onSend(shown);
                   }}
-                  className="flex-1 h-12 rounded-full fazer-android-solid bg-muted/90 dark:bg-muted/80 hover:bg-muted border border-border/70 text-foreground font-semibold text-[15px] inline-flex items-center justify-center gap-2 shadow-xs backdrop-blur-md active:scale-[0.98] transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed select-none"
+                  className="flex-1 h-12 rounded-full bg-muted/90 dark:bg-muted/80 hover:bg-muted border border-border/70 text-foreground font-semibold text-[15px] inline-flex items-center justify-center gap-2 shadow-xs backdrop-blur-md active:scale-[0.98] transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed select-none"
                 >
                   <Send className="size-4" strokeWidth={2.2} aria-hidden="true" />
                   Send
@@ -1374,7 +1374,7 @@ function AssetDetailSheetFrame({
                     aria-haspopup="menu"
                     onClick={() => setMoreMenuOpen((open) => !open)}
                     className={cn(
-                      "size-12 rounded-full fazer-android-solid bg-muted/90 dark:bg-muted/80 hover:bg-muted border border-border/70 text-foreground inline-flex items-center justify-center shadow-xs backdrop-blur-md active:scale-[0.96] transition-all cursor-pointer select-none",
+                      "size-12 rounded-full bg-muted/90 dark:bg-muted/80 hover:bg-muted border border-border/70 text-foreground inline-flex items-center justify-center shadow-xs backdrop-blur-md active:scale-[0.96] transition-all cursor-pointer select-none",
                       moreMenuOpen && "bg-muted ring-2 ring-border",
                     )}
                   >

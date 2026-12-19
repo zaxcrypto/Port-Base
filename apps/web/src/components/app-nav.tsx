@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@/features/chat/chat-context";
 import { Account } from "@/components/account";
 import { NavTransitionContext, useNavTransition } from "@/components/nav-transition-context";
@@ -333,6 +333,7 @@ function TabBarView({
   rightMobileItems: readonly { href: string; label: string; icon: typeof House }[];
 }) {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const tabLayoutId = useId();
   const [moreEverOpened, setMoreEverOpened] = useState(false);
   if (isMoreOpen && !moreEverOpened) {
     setMoreEverOpened(true);
@@ -496,7 +497,7 @@ function TabBarView({
                   {/* Smooth sliding active background pill */}
                   {current ? (
                     <motion.div
-                      layoutId="active-bottom-tab"
+                      layoutId={`active-bottom-tab-${tabLayoutId}`}
                       initial={false}
                       className="absolute inset-0 rounded-full bg-theme-nav-active shadow-xs"
                       transition={{ type: "spring", stiffness: 480, damping: 36 }}
@@ -564,7 +565,7 @@ function TabBarView({
                   {/* Smooth sliding active background pill */}
                   {current ? (
                     <motion.div
-                      layoutId="active-bottom-tab"
+                      layoutId={`active-bottom-tab-${tabLayoutId}`}
                       initial={false}
                       className="absolute inset-0 rounded-full bg-theme-nav-active shadow-xs"
                       transition={{ type: "spring", stiffness: 480, damping: 36 }}
