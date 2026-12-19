@@ -293,7 +293,7 @@ describeDb("notifications db", () => {
     unsub();
 
     expect(res).toEqual({ deletedCount: 3, unreadCount: 0 });
-    expect(events).toEqual([{ unreadCount: 0, networkMode: expect.any(String) }]);
+    expect(events).toEqual([{ unreadCount: 0, networkMode: expect.any(String), cleared: true }]);
 
     const aPage = await listNotifications(t.db, { userId: userA });
     expect(aPage.totalCount).toBe(0);
