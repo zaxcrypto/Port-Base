@@ -1,3 +1,5 @@
+> **Archived v1 (Historical Dots Pay - Arc Testnet):** This document captures the initial Oct 2026 Arc-testnet-only scope and is kept for historical context only. Do not use it as the current Fazer specification. For current system architecture, see `README.md` and `AGENTS.md`; for active standalone milestone specs, see `docs/specs/README.md`.
+
 # Dots Pay PRD - Arc testnet
 
 Oct 10, 2026 · Vasanth
