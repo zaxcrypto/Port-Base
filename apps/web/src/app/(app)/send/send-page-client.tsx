@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { ActivityList } from "@/components/activity";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { PageHeader } from "@/components/page-header";
-import { RouteLoadingSkeleton } from "@/components/route-loading-skeleton";
+import { RouteSkeleton } from "@/components/route-skeleton";
 import type { Platform } from "@/lib/platforms";
 import { SendForm } from "./send-form";
 
@@ -45,7 +45,7 @@ export function SendPageClient({
       <PageHeader title="Send" rightAction={historyButton} />
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 pb-0 xl:pb-6">
         <div className="pb-28 xl:pb-0">
-          <Suspense fallback={<RouteLoadingSkeleton route="/send" hideHeader />}>
+          <Suspense fallback={<RouteSkeleton variant="cards" hideHeader />}>
             <SendForm passkeyAbove={passkeyAbove} initialRecipient={initialRecipient} />
           </Suspense>
         </div>
