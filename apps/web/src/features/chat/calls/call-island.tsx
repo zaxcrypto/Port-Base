@@ -644,7 +644,7 @@ const IslandSurface = memo(function IslandSurface(props: IslandSurfaceProps) {
       }}
       className={[
         "pointer-events-auto relative overflow-hidden select-none",
-        "backdrop-blur-2xl backdrop-saturate-[180%] bg-white/[0.86] dark:bg-[#121217]/75",
+        "fazer-android-solid backdrop-blur-2xl backdrop-saturate-[180%] bg-white/[0.86] dark:bg-[#121217]/75",
         "border border-black/[0.08] dark:border-white/[0.14] text-neutral-900 dark:text-white/90",
         !expanded && mode !== "incoming" && mode !== "ended"
           ? "cursor-pointer"

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { BlockedUserBadge } from "@/components/blocked-user-badge";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { toast } from "@/components/dynamic-island-toast";
@@ -32,6 +32,7 @@ import { CompactPagination } from "@/components/ui/compact-pagination";
 import { comesBack, describePayment, formatActivitySubtitle, formatDay, refundReady } from "@/lib/payment-labels";
 import { atHandle, handleLabel } from "@/lib/platforms";
 import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
+import { useLazyMount } from "@/lib/use-lazy-mount";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 10;
@@ -129,6 +130,8 @@ function PaymentRow({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [refunding, setRefunding] = useState(false);
   const [open, setOpen] = useState(false);
+  const renderDetails = useLazyMount(open);
+  useLayoutEffect(() => () => setOpen(false), []);
   const [networkMode] = useNetworkMode();
   const primaryChain = primaryChainIdForMode(networkMode);
   const label = describePayment(payment);
@@ -270,6 +273,7 @@ function PaymentRow({
       </button>
     </li>
 
+    {renderDetails ? (
     <DrawerPortal isOpen={open} onClose={() => setOpen(false)}>
       <motion.div
         role="dialog"
@@ -540,6 +544,7 @@ function PaymentRow({
         </div>
       </motion.div>
     </DrawerPortal>
+    ) : null}
     </>
   );
 }

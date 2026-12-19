@@ -109,4 +109,76 @@ describe("Android WebView blur fallback scoping", () => {
     const walletShellSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/wallet/wallet-shell.tsx"), "utf8");
     expect(walletShellSrc).toContain("scheduleWalletDrawerPreload()");
   });
+
+  it("isolates Android drawer paint, disables skeleton pulse layers, and limits Base Blue map filter cost", () => {
+    expect(css).toContain('html[data-android-webview="true"] [data-slot="skeleton"]');
+    expect(css).toContain("animation: none !important;");
+    expect(css).toContain('html[data-android-webview="true"] [data-drawer-portal="true"] [role="dialog"]');
+    expect(css).toContain("isolation: isolate;");
+    expect(css).toContain("contain: layout style;");
+    expect(css).toContain('html[data-android-webview="true"] .wallet-scroll-driven:not([data-hero-motion="true"])');
+    expect(css).toContain('html[data-android-webview="true"][data-palette="base-blue"] .wallet-hero-map');
+
+    const heroCardSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/wallet/wallet-hero-card.tsx"), "utf8");
+    expect(heroCardSrc).toContain('data-hero-motion="true"');
+
+    const drawerShellSrc = readFileSync(resolve(process.cwd(), "src/components/drawer-shell.tsx"), "utf8");
+    expect(drawerShellSrc).toContain('data-drawer-portal="true"');
+  });
+
+  it("prevents idle GPU row layers, first-frame sheet opacity bleed, and Activity route destruction", () => {
+    const swipeSrc = readFileSync(resolve(process.cwd(), "src/components/swipeable-row.tsx"), "utf8");
+    expect(swipeSrc).toContain('dragging ? "transform-gpu" : "transition-transform duration-200 ease-out"');
+    expect(swipeSrc).not.toContain('"relative transform-gpu"');
+
+    const assetSheetSrc = readFileSync(resolve(process.cwd(), "src/components/asset-detail-sheet.tsx"), "utf8");
+    expect(assetSheetSrc).toContain("hasNavigatedView ? { opacity: 0, x:");
+
+    const appNavSrc = readFileSync(resolve(process.cwd(), "src/components/app-nav.tsx"), "utf8");
+    expect(appNavSrc).toContain('className={showPending ? "hidden" : "contents"}');
+
+    const swapViewSrc = readFileSync(resolve(process.cwd(), "src/components/swap-view.tsx"), "utf8");
+    expect(swapViewSrc).not.toContain('decoding="sync"');
+    expect(swapViewSrc).toContain("useLazyMount(receiveOpen)");
+
+    const vaultsViewSrc = readFileSync(resolve(process.cwd(), "src/features/vaults/vaults-view.tsx"), "utf8");
+    expect(vaultsViewSrc).toContain("useLazyMount(Boolean(depositVault))");
+    expect(vaultsViewSrc).toContain("useLazyMount(Boolean(borrowMarket))");
+
+    const profileViewSrc = readFileSync(resolve(process.cwd(), "src/features/profile/profile-view.tsx"), "utf8");
+    expect(profileViewSrc).toContain("useLazyMount(editWizardOpen)");
+    expect(profileViewSrc).toContain("useLazyMount(settingsSheetOpen)");
+  });
+
+  it("enforces audit catches: action circle SVG filter reset, muted pill contrast, scoped layoutIds, solid blur fallbacks, and lazy portals", () => {
+    expect(css).toContain('html[data-android-webview="true"] [data-action-circle] svg');
+
+    const assetSheetSrc = readFileSync(resolve(process.cwd(), "src/components/asset-detail-sheet.tsx"), "utf8");
+    expect(assetSheetSrc).not.toContain("fazer-android-solid bg-muted/90");
+    expect(assetSheetSrc).toContain("fazer-android-solid bg-card/95");
+
+    const filtersSrc = readFileSync(resolve(process.cwd(), "src/features/vaults/components/vault-filters-bar.tsx"), "utf8");
+    expect(filtersSrc).toContain("active-vault-network-filter-${");
+
+    const appNavSrc = readFileSync(resolve(process.cwd(), "src/components/app-nav.tsx"), "utf8");
+    expect(appNavSrc).toContain("active-bottom-tab-${");
+
+    for (const file of [
+      "src/features/chat/calls/call-island.tsx",
+      "src/components/push-notifications.tsx",
+      "src/features/vaults/components/earn-overview-hero.tsx",
+    ]) {
+      const content = readFileSync(resolve(process.cwd(), file), "utf8");
+      expect(content, file).toContain("fazer-android-solid");
+    }
+
+    const eligibilitySrc = readFileSync(resolve(process.cwd(), "src/app/landing/eligibility-flow.tsx"), "utf8");
+    expect(eligibilitySrc).not.toContain("useLockBodyScroll");
+
+    const bridgeClientSrc = readFileSync(resolve(process.cwd(), "src/app/(app)/bridge/bridge-page-client.tsx"), "utf8");
+    expect(bridgeClientSrc).toContain("useLazyMount(historyOpen)");
+
+    const activitySrc = readFileSync(resolve(process.cwd(), "src/components/activity.tsx"), "utf8");
+    expect(activitySrc).toContain("useLazyMount(open)");
+  });
 });

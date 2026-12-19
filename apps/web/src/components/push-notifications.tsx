@@ -342,7 +342,7 @@ export function PushPermissionBanner() {
   const iosTip = push.support === "ios-standalone-required";
   return (
     <div className="fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[9990] flex justify-center px-3 pointer-events-none">
-      <div className="pointer-events-auto flex w-full max-w-[560px] items-center gap-3 rounded-2xl border border-border/60 bg-card/95 px-3.5 py-3 shadow-xl shadow-black/10 backdrop-blur-xl">
+      <div className="pointer-events-auto flex w-full max-w-[560px] items-center gap-3 rounded-2xl border border-border/60 fazer-android-solid bg-card/95 px-3.5 py-3 shadow-xl shadow-black/10 backdrop-blur-xl">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
           <Bell className="size-4 stroke-[2.25]" />
         </div>

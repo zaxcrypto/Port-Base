@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { ChevronDown, ArrowUpRight } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useVaults } from "@/features/vaults/vault-context";
@@ -40,6 +40,11 @@ export function DefiPositionList({
     position: UserVaultPosition;
   } | null>(null);
   const [repayTarget, setRepayTarget] = useState<UserBorrowPosition | null>(null);
+
+  useLayoutEffect(() => () => {
+    setWithdrawTarget(null);
+    setRepayTarget(null);
+  }, []);
 
   // This list only mounts when its tab/section is visible, so mounting is the "actually shown" signal.
   useEffect(() => {

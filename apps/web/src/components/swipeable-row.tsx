@@ -312,7 +312,7 @@ export function SwipeableRow({
       {/* Foreground row: slides horizontally over the reveal layer via translate3d. */}
       <div
         ref={fgRef}
-        className={cn("relative transform-gpu", !dragging && "transition-transform duration-200 ease-out")}
+        className={cn("relative", dragging ? "transform-gpu" : "transition-transform duration-200 ease-out")}
       >
         {children}
       </div>

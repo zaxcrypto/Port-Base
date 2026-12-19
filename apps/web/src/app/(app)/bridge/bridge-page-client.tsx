@@ -2,16 +2,20 @@
 
 import { History } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { BridgeHistoryDrawer } from "@/components/bridge-history-drawer";
 import { CctpBridgeView } from "@/components/cctp-bridge-view";
 import { PageHeader } from "@/components/page-header";
+import { useLazyMount } from "@/lib/use-lazy-mount";
 
 export function BridgePageClient() {
   const router = useRouter();
   const historyRequested = useSearchParams().get("tab") === "history";
   const [historyOpened, setHistoryOpened] = useState(false);
   const historyOpen = historyRequested || historyOpened;
+  const renderHistory = useLazyMount(historyOpen);
+
+  useLayoutEffect(() => () => setHistoryOpened(false), []);
 
   const closeHistory = () => {
     setHistoryOpened(false);
@@ -28,7 +32,9 @@ export function BridgePageClient() {
           <CctpBridgeView />
         </div>
       </div>
-      <BridgeHistoryDrawer isOpen={historyOpen} onClose={closeHistory} />
+      {renderHistory ? (
+        <BridgeHistoryDrawer isOpen={historyOpen} onClose={closeHistory} />
+      ) : null}
     </>
   );
 }

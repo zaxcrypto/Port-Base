@@ -124,6 +124,18 @@ export function WalletOverview({
   const renderNotifications = useLazyMount(isNotificationsOpen);
   const selfProfile = useSelfProfileData(isProfileOpen);
 
+  // Close transient hero drawers when Next.js 16 <Activity> hides /wallet so returning stays clean.
+  useLayoutEffect(() => {
+    return () => {
+      setIsSendOpen(false);
+      setIsClaimOpen(false);
+      setIsReceiveOpen(false);
+      setIsScanOpen(false);
+      setIsProfileOpen(false);
+      setIsNotificationsOpen(false);
+    };
+  }, []);
+
   // Native-feeling pull-to-refresh on the mobile/TMA scroll container (desktop uses the
   // xl-only refresh icon + SSE/fallback auto-sync). Frozen while any sheet is open.
   const pullIndicatorRef = useRef<HTMLDivElement>(null);

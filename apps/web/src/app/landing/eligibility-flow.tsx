@@ -16,7 +16,6 @@ import {
   type JurisdictionChoice,
 } from "@/lib/eligibility-attestation";
 import { useIsMounted } from "@/lib/use-is-mounted";
-import { useLockBodyScroll } from "@/lib/use-lock-body-scroll";
 import { cn } from "@/lib/utils";
 
 const ELIGIBILITY_OPEN_EVENT = "fazer:open-eligibility-wizard";
@@ -92,8 +91,6 @@ export function EligibilityWizard({ isOpen, onClose }: { isOpen: boolean; onClos
   const [step, setStep] = useState<EligibilityStep>(1);
   const [jurisdiction, setJurisdiction] = useState<JurisdictionChoice | null>(null);
   const [agreed, setAgreed] = useState(false);
-
-  useLockBodyScroll(isOpen);
 
   const resetAndClose = () => {
     setStep(1);

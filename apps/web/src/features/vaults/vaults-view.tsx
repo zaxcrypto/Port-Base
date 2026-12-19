@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useLayoutEffect, useState, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { EarnOverviewHero } from "./components/earn-overview-hero";
 import { VaultsTabsNav, type VaultTabKey } from "./components/vaults-tabs-nav";
@@ -17,6 +17,7 @@ import { BorrowTab } from "./components/borrow-tab";
 import { VaultBorrowDrawer } from "./components/vault-borrow-drawer";
 import { VaultRepayDrawer } from "./components/vault-repay-drawer";
 import { useVaults } from "./vault-context";
+import { useLazyMount } from "@/lib/use-lazy-mount";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import type { BorrowMarket, UserBorrowPosition, Vault, UserVaultPosition, VaultNetwork } from "./types";
 import { cn } from "@/lib/utils";
@@ -88,6 +89,24 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
       ) || null
     );
   });
+
+  const renderDeposit = useLazyMount(Boolean(depositVault));
+  const renderWithdraw = useLazyMount(Boolean(withdrawVault && withdrawPosition));
+  const renderBorrow = useLazyMount(Boolean(borrowMarket));
+  const renderRepay = useLazyMount(Boolean(repayPosition));
+  const renderDetails = useLazyMount(Boolean(detailsVault));
+
+  // Clear open vault sheets when Next.js 16 <Activity> hides /vaults so returning never flashes them.
+  useLayoutEffect(() => {
+    return () => {
+      setDepositVault(null);
+      setWithdrawVault(null);
+      setWithdrawPosition(null);
+      setBorrowMarket(null);
+      setRepayPosition(null);
+      setDetailsVault(null);
+    };
+  }, []);
 
   // Filtered & sorted available vaults
   const filteredVaults = useMemo(() => {
@@ -321,36 +340,46 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
       </section>
 
       {/* Interactive Drawers */}
-      <VaultDepositDrawer
-        vault={depositVault}
-        isOpen={Boolean(depositVault)}
-        onClose={() => setDepositVault(null)}
-      />
+      {renderDeposit ? (
+        <VaultDepositDrawer
+          vault={depositVault}
+          isOpen={Boolean(depositVault)}
+          onClose={() => setDepositVault(null)}
+        />
+      ) : null}
 
-      <VaultWithdrawDrawer
-        vault={withdrawVault}
-        position={withdrawPosition}
-        isOpen={Boolean(withdrawVault && withdrawPosition)}
-        onClose={() => {
-          setWithdrawVault(null);
-          setWithdrawPosition(null);
-        }}
-      />
+      {renderWithdraw ? (
+        <VaultWithdrawDrawer
+          vault={withdrawVault}
+          position={withdrawPosition}
+          isOpen={Boolean(withdrawVault && withdrawPosition)}
+          onClose={() => {
+            setWithdrawVault(null);
+            setWithdrawPosition(null);
+          }}
+        />
+      ) : null}
 
       {isMainnet ? (
         <>
-          <VaultBorrowDrawer market={borrowMarket} isOpen={Boolean(borrowMarket)} onClose={() => setBorrowMarket(null)} />
-          <VaultRepayDrawer position={repayPosition} isOpen={Boolean(repayPosition)} onClose={() => setRepayPosition(null)} />
+          {renderBorrow ? (
+            <VaultBorrowDrawer market={borrowMarket} isOpen={Boolean(borrowMarket)} onClose={() => setBorrowMarket(null)} />
+          ) : null}
+          {renderRepay ? (
+            <VaultRepayDrawer position={repayPosition} isOpen={Boolean(repayPosition)} onClose={() => setRepayPosition(null)} />
+          ) : null}
         </>
       ) : null}
 
-      <VaultDetailsDrawer
-        vault={detailsVault}
-        isOpen={Boolean(detailsVault)}
-        onClose={() => setDetailsVault(null)}
-        onDepositClick={handleOpenDeposit}
-        onWithdrawClick={handleOpenWithdraw}
-      />
+      {renderDetails ? (
+        <VaultDetailsDrawer
+          vault={detailsVault}
+          isOpen={Boolean(detailsVault)}
+          onClose={() => setDetailsVault(null)}
+          onDepositClick={handleOpenDeposit}
+          onWithdrawClick={handleOpenWithdraw}
+        />
+      ) : null}
     </div>
   );
 }

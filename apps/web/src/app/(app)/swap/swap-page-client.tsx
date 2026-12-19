@@ -2,7 +2,7 @@
 
 import { History, X } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { ActivityList } from "@/components/activity";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { PageHeader } from "@/components/page-header";
@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 export function SwapPageClient() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [step, setStep] = useState<SwapStep>("entry");
+
+  useLayoutEffect(() => () => setHistoryOpen(false), []);
   const stretchCard = step === "entry" || step === "review";
 
   useEffect(() => {

@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { WalletTabsSection } from "@/components/wallet-tabs-section";
 import type { AssetDetailTarget } from "@/components/asset-detail-sheet";
 import { useVaults } from "@/features/vaults/vault-context";
@@ -56,6 +56,15 @@ export function WalletShell() {
   const renderAssetDetail = useLazyMount(assetDetail !== null);
   const renderSwap = useLazyMount(swapOpen);
   const renderBorrow = useLazyMount(borrowMarket !== null);
+
+  // Close transient shell sheets when Next.js 16 <Activity> hides /wallet so returning never flashes them.
+  useLayoutEffect(() => {
+    return () => {
+      setAssetDetail(null);
+      setSwapOpen(false);
+      setBorrowSymbol(null);
+    };
+  }, []);
 
   return (
     <WalletShellLayout

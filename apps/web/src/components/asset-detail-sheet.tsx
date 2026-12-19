@@ -974,6 +974,7 @@ function AssetDetailSheetFrame({
   const [detailFailed, setDetailFailed] = useState(false);
   // Nested in-sheet navigation: token-info/history swap the body inside the same drawer.
   const [view, setView] = useState<"overview" | "token-info" | "history" | "tx-detail">("overview");
+  const [hasNavigatedView, setHasNavigatedView] = useState(false);
   const [selectedItem, setSelectedItem] = useState<ScopedActivityItem | null>(null);
   // Transaction details nests under whichever surface opened it: the overview preview rows and
   // the paginated history list both route Back correctly.
@@ -1068,10 +1069,12 @@ function AssetDetailSheetFrame({
   const openNested = (next: "token-info" | "history") => {
     savedScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
     setMoreMenuOpen(false);
+    setHasNavigatedView(true);
     setView(next);
     scrollRef.current?.scrollTo({ top: 0 });
   };
   const handleBack = () => {
+    setHasNavigatedView(true);
     if (view === "tx-detail") {
       // Transaction details nests under whichever surface opened it.
       setView(txDetailReturnView);
@@ -1178,7 +1181,7 @@ function AssetDetailSheetFrame({
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto thin-scrollbar">
           <motion.div
             key={view}
-            initial={{ opacity: 0, x: view === "overview" ? -18 : 18 }}
+            initial={hasNavigatedView ? { opacity: 0, x: view === "overview" ? -18 : 18 } : false}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             className={cn("px-5 sm:px-6 pt-5 space-y-5", view === "overview" ? "pb-28" : "pb-6")}
@@ -1204,6 +1207,7 @@ function AssetDetailSheetFrame({
               onSelectItem={(item) => {
                 setTxDetailReturnView("history");
                 setSelectedItem(item);
+                setHasNavigatedView(true);
                 setView("tx-detail");
                 scrollRef.current?.scrollTo({ top: 0 });
               }}
@@ -1232,13 +1236,13 @@ function AssetDetailSheetFrame({
             <div className="relative size-16">
               {shown.tile ? (
                 <div className="size-full rounded-[18px] overflow-hidden drop-shadow-xs bg-muted/40">
-                  <Image src={shown.icon} alt={symbol} width={64} height={64} unoptimized className="size-full object-cover" />
+                  <Image src={shown.icon} alt={symbol} width={64} height={64} unoptimized loading="eager" decoding="async" className="size-full object-cover" />
                 </div>
               ) : (
-                <Image src={shown.icon} alt={symbol} width={64} height={64} unoptimized className="size-full rounded-full object-cover drop-shadow-xs" />
+                <Image src={shown.icon} alt={symbol} width={64} height={64} unoptimized loading="eager" decoding="async" className="size-full rounded-full object-cover drop-shadow-xs" />
               )}
               <div className="absolute -bottom-1 -right-1 size-[22px] rounded-full border-2 border-card bg-card shadow-xs overflow-hidden flex items-center justify-center">
-                <Image src={BASE_BADGE_ICON_DATA_URI} alt="Base" width={22} height={22} unoptimized className="size-full object-cover" />
+                <Image src={BASE_BADGE_ICON_DATA_URI} alt="Base" width={22} height={22} unoptimized loading="eager" decoding="async" className="size-full object-cover" />
               </div>
             </div>
             <div className="mt-3 flex items-baseline gap-1.5">
@@ -1278,6 +1282,7 @@ function AssetDetailSheetFrame({
               savedScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
               setTxDetailReturnView("overview");
               setSelectedItem(item);
+              setHasNavigatedView(true);
               setView("tx-detail");
               scrollRef.current?.scrollTo({ top: 0 });
             }}
@@ -1330,7 +1335,7 @@ function AssetDetailSheetFrame({
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 6, scale: 0.96 }}
                         transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-                        className="absolute bottom-14 right-0 min-w-[168px] rounded-[20px] bg-card/95 backdrop-blur-xl border border-border/80 shadow-xl p-1.5 z-30 origin-bottom-right"
+                        className="absolute bottom-14 right-0 min-w-[168px] rounded-[20px] fazer-android-solid bg-card/95 backdrop-blur-xl border border-border/80 shadow-xl p-1.5 z-30 origin-bottom-right"
                       >
                         <button
                           type="button"

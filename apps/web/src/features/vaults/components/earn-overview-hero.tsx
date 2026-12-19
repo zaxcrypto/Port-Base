@@ -136,7 +136,7 @@ export function EarnOverviewHero({
       </div>
 
       {/* Glassmorphism Quick Action Bar */}
-      <div className={`mt-3 rounded-[22px] bg-card/85 dark:bg-card/75 backdrop-blur-md border border-border/80 p-1.5 shadow-xs grid ${actions.length === 4 ? "grid-cols-4" : "grid-cols-3"} gap-1.5 select-none`}>
+      <div className={`mt-3 rounded-[22px] fazer-android-solid bg-card/85 dark:bg-card/75 backdrop-blur-md border border-border/80 p-1.5 shadow-xs grid ${actions.length === 4 ? "grid-cols-4" : "grid-cols-3"} gap-1.5 select-none`}>
         {actions.map((action) => {
           const Icon = action.icon;
           return (

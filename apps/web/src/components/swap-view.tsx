@@ -27,6 +27,7 @@ import { useLiveWallet } from "@/lib/use-live-wallet";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { useInPlainView } from "@/lib/use-in-plain-view";
+import { useLazyMount } from "@/lib/use-lazy-mount";
 import { useOnAnotherSite } from "@/lib/on-another-site";
 import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { dispatchNotificationsChanged } from "@/lib/use-notifications";
@@ -72,9 +73,9 @@ function compactAmount(value: string, maxDecimals = 6): string {
 function AssetIcon({ asset, size = 42 }: { asset: SwapAsset; size?: number }) {
   return (
     <span className="relative shrink-0" style={{ width: size, height: size }}>
-      <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt="" width={size} height={size} unoptimized loading="eager" decoding="sync" className="size-full rounded-full object-cover shadow-xs" />
+      <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt="" width={size} height={size} unoptimized loading="eager" decoding="async" className="size-full rounded-full object-cover shadow-xs" />
       <span className={cn("absolute -bottom-0.5 -right-0.5 grid place-items-center overflow-hidden rounded-full border-2 border-card bg-card", size <= 30 ? "size-3.5" : "size-4")}>
-        <Image src={BASE_BADGE_ICON_DATA_URI} alt="" width={14} height={14} unoptimized loading="eager" decoding="sync" className="size-full object-cover" />
+        <Image src={BASE_BADGE_ICON_DATA_URI} alt="" width={14} height={14} unoptimized loading="eager" decoding="async" className="size-full object-cover" />
       </span>
     </span>
   );
@@ -94,7 +95,7 @@ function AssetPill({ asset, open, onClick, placeholder }: { asset: SwapAsset | n
     >
       <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
         {asset ? (
-          <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={bareTickerOf(asset.symbol)} width={20} height={20} unoptimized loading="eager" decoding="sync" className="size-5 rounded-full object-cover shrink-0" />
+          <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={bareTickerOf(asset.symbol)} width={20} height={20} unoptimized loading="eager" decoding="async" className="size-5 rounded-full object-cover shrink-0" />
         ) : null}
         <span className="text-[12.5px] sm:text-[13.5px] font-semibold text-foreground truncate">{asset ? asset.symbol : placeholder}</span>
       </div>
@@ -130,6 +131,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
     forQuoteToken: string;
   } | null>(null);
   const [receiveOpen, setReceiveOpen] = useState(false);
+  const renderReceive = useLazyMount(receiveOpen);
   const onAnotherSite = useOnAnotherSite();
   const [confirmEl, setConfirmEl] = useState<HTMLDivElement | null>(null);
   const { plain: confirmPlain } = useInPlainView(confirmEl, onAnotherSite);
@@ -783,14 +785,16 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
             </button>
           )}
         </div>
-        <ReceiveDrawer
-          isOpen={receiveOpen}
-          onClose={() => {
-            setReceiveOpen(false);
-            setPreflightNonce((n) => n + 1);
-          }}
-          zIndex="z-[70]"
-        />
+        {renderReceive ? (
+          <ReceiveDrawer
+            isOpen={receiveOpen}
+            onClose={() => {
+              setReceiveOpen(false);
+              setPreflightNonce((n) => n + 1);
+            }}
+            zIndex="z-[70]"
+          />
+        ) : null}
         {approvalUi}
         <DrawerPortal isOpen={quotePaused} onClose={resumeQuotes} zIndex="z-[120]">
           <motion.div
@@ -899,7 +903,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
                   )}
                 >
                   <span className="flex items-center gap-2.5 min-w-0 overflow-hidden">
-                    <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={bareTickerOf(asset.symbol)} width={32} height={32} unoptimized loading="eager" decoding="sync" className="size-8 rounded-full object-cover shrink-0" />
+                    <Image src={getInlineTokenIcon(asset.symbol, asset.icon)} alt={bareTickerOf(asset.symbol)} width={32} height={32} unoptimized loading="eager" decoding="async" className="size-8 rounded-full object-cover shrink-0" />
                     <span className="min-w-0">
                       <span className="flex items-center gap-1.5">
                         <span className="text-[14px] font-bold text-foreground">{bareTickerOf(asset.symbol)}</span>

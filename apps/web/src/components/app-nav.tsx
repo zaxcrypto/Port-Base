@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@/features/chat/chat-context";
 import { Account } from "@/components/account";
 import { NavTransitionContext, useNavTransition } from "@/components/nav-transition-context";
@@ -194,16 +194,22 @@ export function NavTransitionProvider({ children }: { children: React.ReactNode 
 
 export function MainRouteViewport({ children }: { children: React.ReactNode }) {
   const { pendingHref, showPendingSkeleton } = useNavTransition();
-  // Instant-feedback skeleton while a slow transition streams in: after the short
-  // warm-route grace the middle column swaps to the target route skeleton shape.
-  // The prefetched loading.tsx boundary is the primary instant mechanism in
-  // production; this covers dev and expired-prefetch navigations. Shell chrome
-  // (rails, aside, tab bar) never swaps - only this content column.
-  if (showPendingSkeleton && pendingHref) {
-    const variant = pendingHref.startsWith("/chat") ? "chat" : pendingHref.startsWith("/settings") || pendingHref.startsWith("/profile") || pendingHref.startsWith("/activity") ? "rows" : "cards";
-    return <RouteSkeleton variant={variant} />;
-  }
-  return <>{children}</>;
+  // Keep {children} mounted so Next.js 16 <Activity> route caches stay alive even when a slow
+  // transition crosses PENDING_SKELETON_DELAY_MS. Shell chrome (rails, aside, tab bar) never swaps.
+  const showPending = Boolean(showPendingSkeleton && pendingHref);
+  const variant = pendingHref?.startsWith("/chat")
+    ? "chat"
+    : pendingHref?.startsWith("/settings") ||
+        pendingHref?.startsWith("/profile") ||
+        pendingHref?.startsWith("/activity")
+      ? "rows"
+      : "cards";
+  return (
+    <>
+      {showPending ? <RouteSkeleton variant={variant} /> : null}
+      <div className={showPending ? "hidden" : "contents"}>{children}</div>
+    </>
+  );
 }
 
 type IsCurrent = (href: string) => boolean;
@@ -327,11 +333,17 @@ function TabBarView({
   rightMobileItems: readonly { href: string; label: string; icon: typeof House }[];
 }) {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const tabLayoutId = useId();
   const [moreEverOpened, setMoreEverOpened] = useState(false);
   if (isMoreOpen && !moreEverOpened) {
     setMoreEverOpened(true);
   }
   const pathname = usePathname();
+  const [lastPathname, setLastPathname] = useState(pathname);
+  if (pathname !== lastPathname) {
+    setLastPathname(pathname);
+    if (isMoreOpen) setIsMoreOpen(false);
+  }
   const { activeConversationId } = useChat();
   const { hasMobileBackHeader } = useNavTransition();
   // Reveal is derived per-route, so an opened bar collapses again the moment the page changes.
@@ -485,7 +497,7 @@ function TabBarView({
                   {/* Smooth sliding active background pill */}
                   {current ? (
                     <motion.div
-                      layoutId="active-bottom-tab"
+                      layoutId={`active-bottom-tab-${tabLayoutId}`}
                       initial={false}
                       className="absolute inset-0 rounded-full bg-theme-nav-active shadow-xs"
                       transition={{ type: "spring", stiffness: 480, damping: 36 }}
@@ -553,7 +565,7 @@ function TabBarView({
                   {/* Smooth sliding active background pill */}
                   {current ? (
                     <motion.div
-                      layoutId="active-bottom-tab"
+                      layoutId={`active-bottom-tab-${tabLayoutId}`}
                       initial={false}
                       className="absolute inset-0 rounded-full bg-theme-nav-active shadow-xs"
                       transition={{ type: "spring", stiffness: 480, damping: 36 }}
