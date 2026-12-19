@@ -71,3 +71,65 @@ describe("telegram claim already-claimed handling", () => {
     expect(block.indexOf('setPollOutcome({ kind: "settled" })')).toBeLessThan(400);
   });
 });
+
+describe("claim status authorization", () => {
+  const routeSrc = readFileSync(join(__dirname, "..", "api", "claim", "status", "[id]", "route.ts"), "utf8");
+
+  it("authorizes every Telegram recipient shape through telegramRecipientMatch, not raw id equality", () => {
+    // Username-addressed payments carry a pseudo-id; the verified user's numeric id matches via
+    // boundTelegramUserId or the username lock, so a signed-in or Mini App caller never gets a
+    // 401 after a successful claim.
+    expect(routeSrc).toContain('from "@/lib/telegram-claim"');
+    const matches = routeSrc.match(/telegramRecipientMatch\(initial,/g) ?? [];
+    expect(matches.length).toBe(3);
+    expect(routeSrc).toContain("oauth.platform === \"telegram\"");
+    expect(routeSrc).toContain("a.platform === \"telegram\"");
+    expect(routeSrc).toContain("verifyTelegramInitData(initData, { botToken: telegramBotToken() })");
+    expect(routeSrc).toContain("initData.length <= 8192");
+    expect(routeSrc).not.toContain("miniAppTelegramUserId");
+  });
+});
+
+describe("telegram claim done screen", () => {
+  it("stops polling once settled or claimed", () => {
+    expect(src).toContain('if (step !== "done" || !payment?.id || settlement.settled || payment.status === "claimed") return;');
+    expect(src).toContain("payment?.status, settlement.settled");
+    // A new claim resets poll state so an earlier settled/failed round can never bleed through.
+    const claimBlock = src.slice(src.indexOf("const claim = async"));
+    expect(claimBlock).toContain('setPollOutcome({ kind: "pending" });');
+    expect(claimBlock).toContain('setSettlement({ settled: false, txHash: null, explorerUrl: null });');
+    expect(claimBlock).toContain('setStep("done");');
+  });
+
+  it("renders the failure banner and the receipt mutually exclusively", () => {
+    expect(src).toContain("const showReceipt = Boolean(");
+    expect(src).toContain('pollOutcome.kind !== "failed" && pollOutcome.kind !== "timed_out"');
+    expect(src).toContain("const showPollFailure = !showReceipt && step === \"done\"");
+    expect(src).toContain("{showPollFailure && (");
+    expect(src).toContain("{showReceipt && payment && (");
+  });
+
+  it("gates Claim to Fazer Wallet behind preview.canClaimToFazer", () => {
+    expect(src).toContain("{preview?.canClaimToFazer ? (");
+    expect(src).toContain("{!preview?.canClaimToFazer ? (");
+    // Unlinked recipients get the external wallet path as primary plus a sign-in escape hatch.
+    expect(src).toContain('variant={preview?.canClaimToFazer ? "secondary" : undefined}');
+    expect(src).toContain("onClick={() => void signIn()}");
+    expect(src).toContain("or sign in to Fazer to claim to a Fazer wallet");
+  });
+
+  it("offers Link Telegram in Fazer to a signed-in but unlinked recipient", () => {
+    // canClaimToFazer is strictly the identities link - a bare Fazer session must never unlock
+    // the wallet claim, but signed-in users get a direct link to Settings instead of sign-in.
+    const previewRoute = readFileSync(join(__dirname, "../api/claim/telegram/preview/route.ts"), "utf8");
+    expect(previewRoute).toContain("canClaimToFazer: Boolean(linked),");
+    expect(previewRoute).not.toContain("canClaimToFazer: Boolean(linked) || Boolean(user)");
+    expect(previewRoute).toContain("signedIn: Boolean(user)");
+    const claimRoute = readFileSync(join(__dirname, "../api/claim/telegram/route.ts"), "utf8");
+    expect(claimRoute).not.toContain("currentUser");
+    expect(claimRoute).toContain("This Telegram account isn't linked to a Fazer wallet yet.");
+    expect(src).toContain('preview?.signedIn ? "Link Telegram in Fazer" : "Sign in to Fazer"');
+    expect(src).toContain("openFazerSettings");
+    expect(src).toContain("or link this Telegram account in Fazer to claim to your Fazer wallet");
+  });
+});

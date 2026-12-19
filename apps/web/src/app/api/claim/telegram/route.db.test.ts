@@ -285,6 +285,29 @@ describeDb("claim/telegram mini app routes", () => {
     expect(id).not.toBe(token2);
   });
 
+  it("denies a signed-in but unlinked Telegram user a Fazer wallet claim", async () => {
+    // Regression: an ambient Fazer session used to satisfy the wallet claim even when the
+    // Telegram account was linked to nobody, claiming into a stranger's signed-in wallet.
+    const { token } = await seedEscrow({ accountId: "777005", handle: "stray_tg" });
+    const initData = makeInitData({ id: 777005, first_name: "Stray" });
+
+    sessionUserId = senderId;
+    try {
+      const prev = await preview({ token, initData });
+      expect(prev.status).toBe(200);
+      const prevBody = (await prev.json()) as { canClaimToFazer?: boolean; signedIn?: boolean };
+      expect(prevBody.canClaimToFazer).toBe(false);
+      expect(prevBody.signedIn).toBe(true);
+
+      const denied = await claim({ token, initData });
+      expect(denied.status).toBe(403);
+      const deniedBody = (await denied.json()) as { error?: { code?: string } };
+      expect(deniedBody.error?.code).toBe("FAZER_ACCOUNT_REQUIRED");
+    } finally {
+      sessionUserId = null;
+    }
+  });
+
   it("never gates on the request network header - the payment row's own mode drives the claim", async () => {
     // Regression: the Mini App used to 403 whenever the header said mainnet, which also blocked
     // mainnet rows entirely. Now the row drives everything, so even a mismatched header (a user whose
