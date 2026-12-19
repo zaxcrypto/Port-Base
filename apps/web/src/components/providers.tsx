@@ -2,7 +2,7 @@
 
 import { ThemeProvider } from "next-themes";
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useLayoutEffect, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState } from "react";
 import { BridgeProvider } from "@/lib/bridge-context";
 import { PersonalizationProvider } from "@/lib/personalization";
 import { VaultProvider } from "@/features/vaults/vault-context";
@@ -19,6 +19,7 @@ import { NetworkModeOverlay } from "@/components/network-mode-overlay";
 import { DynamicIslandToastProvider } from "@/components/dynamic-island-toast";
 import { QuickSettingsProvider } from "@/components/quick-settings-drawer";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { isAndroidUserAgent } from "@/lib/android-webview";
 
 type Theme = "light" | "dark";
 
@@ -46,6 +47,13 @@ function AppPushPermissionBanner() {
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [forcedTheme, setForcedTheme] = useState<Theme>();
+  // Android Chromium WebViews software-composite backdrop-filter: stamp the attribute globals.css
+  // scopes its crisp opaque fallback to, leaving iOS WKWebView and desktop glass untouched.
+  useEffect(() => {
+    if (isAndroidUserAgent(navigator.userAgent)) {
+      document.documentElement.setAttribute("data-android-webview", "true");
+    }
+  }, []);
   return (
     // Porcelain (light) is the house look; the toggle switches to Midnight.
     <ThemeProvider

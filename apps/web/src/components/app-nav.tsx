@@ -413,7 +413,7 @@ function TabBarView({
               : { type: "spring", stiffness: 360, damping: 30, mass: 0.8 }
           }
           style={{ transformOrigin: "bottom center" }}
-          className="pointer-events-auto relative flex items-center py-1.5 rounded-full bg-gradient-to-b from-white/55 via-white/35 to-white/25 dark:from-white/[0.12] dark:via-white/[0.06] dark:to-white/[0.03] backdrop-blur-2xl backdrop-saturate-150 border border-white/50 dark:border-white/[0.12] shadow-[0_8px_24px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] transform-gpu will-change-transform"
+          className="pointer-events-auto relative flex items-center py-1.5 rounded-full fazer-android-solid bg-gradient-to-b from-white/55 via-white/35 to-white/25 dark:from-white/[0.12] dark:via-white/[0.06] dark:to-white/[0.03] backdrop-blur-2xl backdrop-saturate-150 border border-white/50 dark:border-white/[0.12] shadow-[0_8px_24px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] transform-gpu will-change-transform"
         >
           {/* Five equal-width slots: the center More control is dead-center by construction. */}
           {/* Slot 1-2: Home & Send */}

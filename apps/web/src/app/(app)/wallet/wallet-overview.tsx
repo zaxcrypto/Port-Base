@@ -365,7 +365,7 @@ export function WalletOverview({
               "translate3d(0, calc(var(--p, 0) * -1 * var(--notice-space, 0px)), 0)",
           }}
         >
-          <div className="flex items-center justify-between gap-3 rounded-full bg-white/75 dark:bg-white/[0.05] backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-xs px-4 py-2 text-[12.5px]">
+          <div className="flex items-center justify-between gap-3 rounded-full fazer-android-solid bg-white/75 dark:bg-white/[0.05] backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-xs px-4 py-2 text-[12.5px]">
             <p className="min-w-0 truncate text-muted-foreground">
               <span className="font-semibold text-foreground">Wallet empty.</span>{" "}
               <span>{networkMode === "mainnet" ? "Deposit USDC on Base to get started." : "Claim free test USDC."}</span>
@@ -374,7 +374,7 @@ export function WalletOverview({
               <button
                 type="button"
                 onClick={() => setIsReceiveOpen(true)}
-                className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white/85 hover:bg-white text-foreground border border-black/[0.08] shadow-2xs dark:bg-white/[0.08] dark:hover:bg-white/[0.14] dark:text-white dark:border-white/[0.12] backdrop-blur-md px-3.5 py-1 text-[12px] font-semibold transition-all active:scale-95 cursor-pointer"
+                className="shrink-0 inline-flex items-center gap-1 rounded-full fazer-android-solid bg-white/85 hover:bg-white text-foreground border border-black/[0.08] shadow-2xs dark:bg-white/[0.08] dark:hover:bg-white/[0.14] dark:text-white dark:border-white/[0.12] backdrop-blur-md px-3.5 py-1 text-[12px] font-semibold transition-all active:scale-95 cursor-pointer"
               >
                 Deposit
               </button>
@@ -383,7 +383,7 @@ export function WalletOverview({
               href={FAUCET_URL}
               target="_blank"
               rel="noreferrer"
-              className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white/85 hover:bg-white text-foreground border border-black/[0.08] shadow-2xs dark:bg-white/[0.08] dark:hover:bg-white/[0.14] dark:text-white dark:border-white/[0.12] backdrop-blur-md px-3.5 py-1 text-[12px] font-semibold transition-all active:scale-95"
+              className="shrink-0 inline-flex items-center gap-1 rounded-full fazer-android-solid bg-white/85 hover:bg-white text-foreground border border-black/[0.08] shadow-2xs dark:bg-white/[0.08] dark:hover:bg-white/[0.14] dark:text-white dark:border-white/[0.12] backdrop-blur-md px-3.5 py-1 text-[12px] font-semibold transition-all active:scale-95"
             >
               Get test USDC
               <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
