@@ -164,6 +164,13 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     }
 
     await database.insert(chatMessageDeletions).values({ messageId, userId: user.id }).onConflictDoNothing();
+    await publishChatEvent(database, [user.id], {
+      type: "message:delete",
+      conversationId,
+      messageId,
+      userId: user.id,
+      data: { scope: "me" },
+    });
     return Response.json({ ok: true, scope: "me" });
   });
 }

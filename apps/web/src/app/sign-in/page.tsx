@@ -50,24 +50,23 @@ export default function SignInPage() {
             </Suspense>
           </div>
 
-          <div className="mt-5 text-center md:mt-auto md:pt-6 md:pb-2">
-            <p className="text-[12.5px] leading-5 text-muted-foreground">
+          <div className="mt-7 pt-4 border-t fazer-hairline text-center space-y-2 md:mt-auto md:pt-6 md:border-t-0 md:pb-2">
+            <p className="text-[11px] sm:text-[12px] leading-4 text-muted-foreground/85 whitespace-nowrap">
               By continuing, you agree to our{" "}
-              <Link href="/terms" prefetch={false} className="underline underline-offset-4 hover:text-foreground">
-                Terms of Use
+              <Link href="/terms" prefetch={false} className="font-medium text-foreground/80 hover:text-foreground underline-offset-4 hover:underline">
+                Terms
               </Link>{" "}
-              and{" "}
-              <Link href="/privacy" prefetch={false} className="underline underline-offset-4 hover:text-foreground">
-                Privacy Policy
+              &amp;{" "}
+              <Link href="/privacy" prefetch={false} className="font-medium text-foreground/80 hover:text-foreground underline-offset-4 hover:underline">
+                Privacy
               </Link>
-              .
             </p>
-            <p className="mt-3 text-[13px] text-muted-foreground">
+            <p className="text-[12px] sm:text-[13px] text-muted-foreground whitespace-nowrap">
               Got paid already?{" "}
               <Link
                 prefetch={false}
                 href="/instantclaim"
-                className="font-semibold text-[#5b4bd6] dark:text-[#8b7cf6] underline-offset-4 hover:underline"
+                className="font-semibold text-[#2563eb] dark:text-[#3b82f6] underline-offset-4 hover:underline"
               >
                 Claim here
               </Link>

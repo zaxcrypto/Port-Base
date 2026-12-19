@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Payment } from "./api/contract";
-import { comesBack, describePayment, formatDay, refundReady } from "./payment-labels";
+import { comesBack, describePayment, formatActivitySubtitle, formatDay, refundReady } from "./payment-labels";
 
 const base = {
   id: "pay_1",
@@ -80,6 +80,22 @@ describe("describePayment", () => {
     expect(
       describePayment(direct({ direction: "received", counterparty: null, peer: { username: "mia", avatarUrl: null } })).who,
     ).toBe("@mia");
+  });
+});
+
+describe("formatActivitySubtitle", () => {
+  it("deduplicates matching Sent and Received labels and appends the day", () => {
+    expect(formatActivitySubtitle("Sent", "Sent", "Dec 19")).toBe("Sent · Dec 19");
+    expect(formatActivitySubtitle("Received", "Received", "Dec 19")).toBe("Received · Dec 19");
+    expect(formatActivitySubtitle("Received", " received ")).toBe(" received ");
+  });
+
+  it("keeps distinct swap and escrow statuses readable", () => {
+    expect(formatActivitySubtitle("Swap", "Completed")).toBe("Swap · Completed");
+    expect(formatActivitySubtitle("Swap", "Swapping")).toBe("Swap · Swapping");
+    expect(formatActivitySubtitle("Sent", "Waiting to be claimed")).toBe("Sent · Waiting to be claimed");
+    expect(formatActivitySubtitle("Received", "Claimed")).toBe("Received · Claimed");
+    expect(formatActivitySubtitle("Sent", "Came back to you")).toBe("Sent · Came back to you");
   });
 });
 

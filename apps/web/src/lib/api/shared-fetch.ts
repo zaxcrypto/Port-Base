@@ -30,7 +30,8 @@ function share<T extends JsonResult>(
   timeoutMs?: number,
   opts?: { authProbe?: boolean },
 ): Promise<T> {
-  const key = sharedFetchKey(url);
+  const mode = readNetworkMode();
+  const key = `${mode}:${url}`;
   if (ttlMs > 0) {
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < ttlMs) {
@@ -44,10 +45,10 @@ function share<T extends JsonResult>(
   const fetchPromise = extensionFetch(url, {
     cache: "no-store",
     credentials: "include",
-    headers: {
-      ...networkModeHeaders(),
-      ...(opts?.authProbe ? { [AUTH_PROBE_HEADER]: "1" } : {}),
-    },
+    headers: networkModeHeaders(
+      opts?.authProbe ? { [AUTH_PROBE_HEADER]: "1" } : undefined,
+      mode,
+    ),
     ...(controller ? { signal: controller.signal } : {}),
   })
     .then(async (res) => {

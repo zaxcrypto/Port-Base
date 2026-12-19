@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NETWORK_MODE_HEADER } from "@/lib/network-mode";
+import { NETWORK_MODE_STORAGE_KEY } from "@/lib/network-mode-client";
 import {
   dedupedJson,
   dedupedJsonMeta,
@@ -79,6 +81,24 @@ describe("dedupedJson", () => {
     const good = await dedupedJson("/api/b");
     expect(good).toEqual({ ok: true });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends x-fazer-network-mode header matching active mode (mainnet and testnet)", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    for (const mode of ["mainnet", "testnet"] as const) {
+      store.set(NETWORK_MODE_STORAGE_KEY, mode);
+      await dedupedJson(`/api/wallet?check=${mode}`);
+      const lastCall = fetchSpy.mock.calls.at(-1);
+      const init = lastCall?.[1] as RequestInit | undefined;
+      expect(new Headers(init?.headers).get(NETWORK_MODE_HEADER)).toBe(mode);
+    }
   });
 });
 

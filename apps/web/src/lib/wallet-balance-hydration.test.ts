@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { seedMultichainFromPersisted } from "./use-live-wallet";
+import { isWalletPayloadForMode, seedMultichainFromPersisted } from "./use-live-wallet";
 import {
   clearWalletBalanceCacheForTests,
   getWalletBalanceSnapshot,
@@ -173,6 +173,47 @@ describe("balance hydration regression pins", () => {
   it("the empty-wallet notice never renders while the live total is unresolved", () => {
     const overview = readFileSync(join(SRC, "app/(app)/wallet/wallet-overview.tsx"), "utf8");
     expect(overview).toContain("liveTotal !== null && totalPortfolio === 0");
+  });
+});
+
+describe("isWalletPayloadForMode", () => {
+  it("rejects testnet payloads in mainnet mode and mainnet payloads in testnet mode", () => {
+    expect(
+      isWalletPayloadForMode(
+        { wallet: { address: "0x1", blockchain: "BASE", balance: "10" }, networkMode: "mainnet" },
+        "mainnet",
+      ),
+    ).toBe(true);
+    expect(
+      isWalletPayloadForMode(
+        { wallet: { address: "0x1", blockchain: "ARC-TESTNET", balance: "3004.94" }, networkMode: "testnet" },
+        "mainnet",
+      ),
+    ).toBe(false);
+    expect(
+      isWalletPayloadForMode(
+        { wallet: { address: "0x1", blockchain: "ARC-TESTNET", balance: "3004.94" } },
+        "mainnet",
+      ),
+    ).toBe(false);
+    expect(
+      isWalletPayloadForMode(
+        { wallet: { address: "0x1", blockchain: "BASE", balance: "10" }, networkMode: "mainnet" },
+        "testnet",
+      ),
+    ).toBe(false);
+    expect(
+      isWalletPayloadForMode(
+        { wallet: { address: "0x1", blockchain: "BASE", balance: "10" } },
+        "testnet",
+      ),
+    ).toBe(false);
+    expect(
+      isWalletPayloadForMode(
+        { wallet: { address: "0x1", blockchain: "ARC-TESTNET", balance: "3004.94" }, networkMode: "testnet" },
+        "testnet",
+      ),
+    ).toBe(true);
   });
 });
 

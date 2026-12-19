@@ -142,15 +142,21 @@ describe("cross-account client state isolation", () => {
     expect(loadScopedBridgeState("user-b")).toBeNull();
   });
 
-  it("preserves both explicit logout flags across client-state wipes", () => {
+  it("preserves both explicit logout flags and device personalization preferences across client-state wipes", () => {
     ls.setItem(TMA_SIGNED_OUT_KEY, "1");
     ls.setItem(EXPLICIT_LOGOUT_KEY, "1");
+    ls.setItem("fazer-palette-mainnet-v1", "purple");
+    ls.setItem("fazer-palette-testnet-v1", "green");
+    ls.setItem("fazer-toast-position", "top-middle");
     ls.setItem("fazer_quick_actions_order_0xabc", '["send"]');
 
     clearAllUserClientState();
 
     expect(ls.getItem(TMA_SIGNED_OUT_KEY)).toBe("1");
     expect(ls.getItem(EXPLICIT_LOGOUT_KEY)).toBe("1");
+    expect(ls.getItem("fazer-palette-mainnet-v1")).toBe("purple");
+    expect(ls.getItem("fazer-palette-testnet-v1")).toBe("green");
+    expect(ls.getItem("fazer-toast-position")).toBe("top-middle");
     expect(ls.getItem("fazer_quick_actions_order_0xabc")).toBeNull();
   });
 

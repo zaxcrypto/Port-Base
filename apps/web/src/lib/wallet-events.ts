@@ -28,6 +28,8 @@ export interface WalletNotificationEvent {
   notificationId?: string;
   createdAt?: string;
   category?: string;
+  /** True when the user permanently cleared all notifications in this network mode. */
+  cleared?: boolean;
   /** The network the unread count belongs to; absent means the stream's own mode may accept it. */
   networkMode?: NetworkMode;
 }

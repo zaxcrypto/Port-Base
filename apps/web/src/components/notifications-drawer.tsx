@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useExtensionSurface, withSurface } from "@/lib/extension-surface";
 import { DrawerPortal } from "@/components/drawer-shell";
+import { toast } from "@/components/dynamic-island-toast";
 import { useNavTransition } from "@/components/nav-transition-context";
 import { CompactPagination } from "@/components/ui/compact-pagination";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -411,6 +412,8 @@ export function NotificationsDrawer({
       setPage(1);
       setSelectedItem(null);
       setConfirmClearOpen(false);
+    } else {
+      toast.error("Couldn't delete notifications. Try again.");
     }
   };
 

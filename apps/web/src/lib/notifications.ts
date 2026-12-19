@@ -935,7 +935,7 @@ export async function deleteAllNotifications(
     .where(and(eq(notifications.userId, userId), eq(notifications.networkMode, mode)))
     .returning({ id: notifications.id });
 
-  emitWalletNotificationEvent(userId, { unreadCount: 0, networkMode: mode });
+  await emitWalletNotificationEvent(userId, { unreadCount: 0, networkMode: mode, cleared: true });
   return { deletedCount: deleted.length, unreadCount: 0 };
 }
 

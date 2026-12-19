@@ -31,7 +31,7 @@ import { isLandingDemoPath } from "@/features/landing-demo/paths";
 import { useShellBootstrap } from "@/lib/shell-bootstrap-context";
 import { useTelegramWebApp } from "@/lib/telegram-context";
 import { networkModeHeaders, readNetworkMode, subscribeNetworkMode, useNetworkMode } from "@/lib/network-mode-client";
-import type { NetworkMode } from "@/lib/network-mode";
+import { isCircleBlockchainAllowed, type NetworkMode } from "@/lib/network-mode";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { cctpChainsForMode, type CctpChainId } from "@/lib/cctp-chains";
 import {
@@ -112,6 +112,7 @@ export type NotificationStreamPayload = {
   notificationId?: string;
   createdAt?: string;
   category?: string;
+  cleared?: boolean;
   /** The network this unread count belongs to; cross-mode payloads are ignored downstream. */
   networkMode?: NetworkMode;
 };
@@ -122,6 +123,14 @@ export type NotificationStreamPayload = {
  */
 export function walletFreshnessOf(data: WalletData): number | null {
   return typeof data.wallet?.balanceReadAt === "number" ? data.wallet.balanceReadAt : null;
+}
+
+/** Rejects any wallet payload whose declared mode or blockchain belongs to the other network. */
+export function isWalletPayloadForMode(data: WalletData, mode: NetworkMode): boolean {
+  if (data.networkMode && data.networkMode !== mode) return false;
+  if (data.wallet?.networkMode && data.wallet.networkMode !== mode) return false;
+  if (data.wallet?.blockchain && !isCircleBlockchainAllowed(mode, data.wallet.blockchain)) return false;
+  return true;
 }
 
 // --- Persisted last-known-good display snapshot -------------------------------------------
@@ -430,6 +439,7 @@ function handleLeaderBroadcast(msg: WalletTabBroadcast): void {
   if (msg.kind === "balance") {
     const parsed = walletResponse.safeParse(msg.data);
     if (!parsed.success) return;
+    if (!isWalletPayloadForMode(parsed.data, readNetworkMode())) return;
     for (const sub of subscribers) sub.onBalance(parsed.data);
     return;
   }
@@ -503,6 +513,7 @@ async function runFallbackPoll() {
   // on every call, so during an SSE outage every visible tab would become a multichain RPC
   // poller. Multichain balances still refresh on mount, on tab-visible `reloadAll`, on manual
   // refresh, and through the bridge view's own 30s `loadBalances` interval.
+  const pollMode = readNetworkMode();
   const [wallet, notif] = await Promise.all([
     dedupedJson<WalletData>("/api/wallet", { timeoutMs: WALLET_FETCH_TIMEOUT_MS }),
     fetchUnreadProbe(),
@@ -531,7 +542,7 @@ async function runFallbackPoll() {
   }
   if (wallet) {
     const parsed = walletResponse.safeParse(wallet);
-    if (parsed.success) {
+    if (parsed.success && readNetworkMode() === pollMode && isWalletPayloadForMode(parsed.data, pollMode)) {
       lastGoodSnapshotAt = Date.now();
       // No direct cache write here: subscriber `set()` writes through only when the freshness
       // high-water accepts the read, so a poll that started before a deposit can never seed
@@ -540,8 +551,8 @@ async function runFallbackPoll() {
       broadcastWalletUpdate({ kind: "balance", data: parsed.data });
     }
   }
-  if (typeof notif?.unreadCount === "number") {
-    setSharedUnreadNotifications(notif.unreadCount, { networkMode: readNetworkMode() });
+  if (typeof notif?.unreadCount === "number" && readNetworkMode() === pollMode) {
+    setSharedUnreadNotifications(notif.unreadCount, { networkMode: pollMode });
   }
 }
 
@@ -664,6 +675,7 @@ function openSharedStream() {
       if (typeof raw.networkMode === "string" && raw.networkMode !== readNetworkMode()) return;
       const parsed = walletResponse.safeParse(raw);
       if (!parsed.success) return;
+      if (!isWalletPayloadForMode(parsed.data, readNetworkMode())) return;
       lastGoodSnapshotAt = Date.now();
       for (const sub of subscribers) {
         sub.onBalance(parsed.data);
@@ -713,6 +725,7 @@ function openSharedStream() {
         notificationId?: unknown;
         createdAt?: unknown;
         category?: unknown;
+        cleared?: unknown;
         networkMode?: unknown;
       };
       // The event is stamped with the mode it was written in: the other mode's unread count must
@@ -728,6 +741,7 @@ function openSharedStream() {
           : {}),
         ...(typeof parsed.createdAt === "string" ? { createdAt: parsed.createdAt } : {}),
         ...(typeof parsed.category === "string" ? { category: parsed.category } : {}),
+        ...(parsed.cleared === true ? { cleared: true } : {}),
       };
       lastUnreadNotificationsSnapshot[eventMode ?? readNetworkMode()] = payload.unreadCount;
       for (const sub of subscribers) {
@@ -1238,6 +1252,7 @@ export function useLiveWallet(options?: {
           return "up-to-date";
         }
         const data = (await res.json().catch(() => null)) as {
+          networkMode?: NetworkMode;
           wallet?: WalletData["wallet"];
           balances?: MultiChainBalances;
         } | null;
@@ -1251,8 +1266,11 @@ export function useLiveWallet(options?: {
           // mode, and the mode switch already triggered a fresh fetch for the active one.
           return "up-to-date";
         }
+        const walletPayload: WalletData = { wallet: data.wallet, networkMode: data.networkMode ?? refreshMode };
+        if (!isWalletPayloadForMode(walletPayload, refreshMode)) {
+          return "up-to-date";
+        }
         lastGoodSnapshotAt = Date.now();
-        const walletPayload: WalletData = { wallet: data.wallet };
         const mergedBalances = data.balances
           ? mergeMultiChainBalances(lastMultiChainSnapshot, data.balances)
           : null;
@@ -1289,7 +1307,7 @@ export function useLiveWallet(options?: {
     return subscribeToWalletStream({
       onBalance: (data) => {
         // A late event from the previous mode's closing stream must never apply here.
-        if (data.networkMode && data.networkMode !== readNetworkMode()) return;
+        if (!isWalletPayloadForMode(data, readNetworkMode())) return;
         // Freshness gate first: a stale snapshot or slow pre-deposit response must never
         // reach the diff baseline, the popup logic, or the screen - this is the client-side
         // half of the "101 -> 102 -> 101" revert fix. `set()` applies the same high-water
@@ -1498,7 +1516,7 @@ export function useLiveWallet(options?: {
         }
         const raw: unknown = await res.json().catch(() => null);
         const parsed = walletResponse.safeParse(raw);
-        if (parsed.success && (!parsed.data.networkMode || parsed.data.networkMode === readNetworkMode())) {
+        if (parsed.success && isWalletPayloadForMode(parsed.data, readNetworkMode())) {
           acceptApiDataFresh("/api/wallet", walletFreshnessOf, parsed.data);
           set(parsed.data);
         } else {

@@ -34,6 +34,10 @@ export const LEGACY_UNSCOPED_KEYS = [
  */
 const PRESERVED_LOCAL_STORAGE_KEYS = new Set<string>([
   "theme",
+  "fazer-palette-mainnet-v1",
+  "fazer-palette-testnet-v1",
+  "fazer-palette-v3",
+  "fazer-toast-position",
   TMA_SIGNED_OUT_KEY,
   EXPLICIT_LOGOUT_KEY,
 ]);

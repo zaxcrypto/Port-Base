@@ -205,6 +205,25 @@ export function useNotifications(options?: {
     return subscribeToNotificationEvents((payload) => {
       // Cross-mode events are never this hook's count: only the matching mode may bump the bell.
       if (payload.networkMode && payload.networkMode !== networkMode) return;
+      if (payload.cleared === true) {
+        clearNotificationsClientCache();
+        const emptyPage: NotificationsResponse = {
+          items: [],
+          notifications: [],
+          unreadCount: 0,
+          page: 1,
+          pageSize: PAGE_SIZE,
+          totalCount: 0,
+          totalPages: 0,
+          hasPrevious: false,
+          hasNext: false,
+        };
+        setPages({ [`${networkMode}:all:1`]: emptyPage, [activeKey]: emptyPage });
+        setHasAnyNotifications(false);
+        setUnreadCount(0);
+        setSharedUnreadNotifications(0, { networkMode });
+        return;
+      }
       setUnreadCount(payload.unreadCount);
       if (
         payload.notificationId &&
@@ -216,7 +235,7 @@ export function useNotifications(options?: {
         }
       }
     });
-  }, [enabled, networkMode]);
+  }, [activeKey, enabled, networkMode]);
 
   const currentData = pages[activeKey] ?? null;
   const items: NotificationItemDto[] = useMemo(() => currentData?.items ?? [], [currentData]);

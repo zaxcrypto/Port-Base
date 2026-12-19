@@ -320,7 +320,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       "/api/vaults/action",
       {
         method: "POST",
-        headers: { "content-type": "application/json", ...networkModeHeaders(undefined, networkMode) },
+        headers: networkModeHeaders({ "content-type": "application/json" }, networkMode),
         body: JSON.stringify({ ...payload, ...(approval ?? {}) }),
       },
       "vault",

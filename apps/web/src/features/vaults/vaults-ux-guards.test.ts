@@ -232,8 +232,9 @@ describe("vault context network mode hydration", () => {
     expect(context).toContain("prevNetworkModeRef.current = networkMode");
     expect(context).toContain("vaultReadGate.reset()");
     expect(context).toContain("setReadEpoch((n) => n + 1)");
-    // Actions always send the mode explicitly, never a stale ambient read.
-    expect(context).toContain("networkModeHeaders(undefined, networkMode)");
+    // Actions always send the mode explicitly via Headers helper, never object-spread.
+    expect(context).toContain('networkModeHeaders({ "content-type": "application/json" }, networkMode)');
+    expect(context).not.toContain("...networkModeHeaders");
   });
 });
 

@@ -211,7 +211,7 @@ async function wallet(request: Request) {
       source: data.wallet.source ?? "live",
       stale: Boolean(data.wallet.stale),
     });
-    return respondWithEtag(request, data, { mode, wallet: data.wallet });
+    return respondWithEtag(request, { ...data, networkMode: mode }, { mode, wallet: data.wallet });
   } catch (error) {
     const latencyMs = Date.now() - startedAt;
     if (error instanceof LegacyScaWalletError) {
@@ -244,6 +244,7 @@ async function getMockWallet(request: Request) {
   return mockResponse({
     status: 200,
     body: {
+      networkMode: mode,
       wallet: {
         address: walletAddr,
         blockchain: mode === "mainnet" ? "BASE" : "ARC-TESTNET",

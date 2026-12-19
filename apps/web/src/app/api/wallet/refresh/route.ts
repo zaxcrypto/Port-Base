@@ -3,6 +3,8 @@ export const maxDuration = 10;
 import { connection } from "next/server";
 import type { Address } from "viem";
 import { db } from "@/db/client";
+import { readBasePortfolioBalances } from "@/lib/base-balances";
+import { getCachedEthUsdPrice } from "@/lib/tokenized-stock-feed";
 import { cctpChainListForMode, readChainBalancesCached, type CctpChainId } from "@/lib/cctp";
 import { circleWalletProvider } from "@/lib/circle";
 import { guarded } from "@/lib/http";
@@ -35,6 +37,51 @@ export async function POST(request: Request) {
     if (burst) return burst;
     const limited = await limitRequest(`wallet-refresh:${user.id}`, 12);
     if (limited) return limited;
+
+    if (mode === "mainnet") {
+      // Mainnet is a Base CDP Smart Account: skip testnet-only Solana lookup and enrich with
+      // live Base ETH balance/price plus { base: { usdc, gas } } so manual refresh never drops ETH.
+      const walletRes = await walletResponseFor(db(), user.id, circleWalletProvider, usdcReader(mode), {
+        freshBalance: true,
+        networkMode: mode,
+      });
+      const [basePortfolioSettled, ethPriceSettled] = await Promise.allSettled([
+        readBasePortfolioBalances(walletRes.wallet.address as Address, { fresh: true }),
+        getCachedEthUsdPrice(),
+      ]);
+      const ethNumber = basePortfolioSettled.status === "fulfilled" ? basePortfolioSettled.value.ethNumber : 0;
+      if (basePortfolioSettled.status === "fulfilled" && ethPriceSettled.status === "fulfilled") {
+        walletRes.wallet.ethBalance = basePortfolioSettled.value.eth;
+        walletRes.wallet.ethPrice = ethPriceSettled.value;
+        walletRes.wallet.ethUsdValue = basePortfolioSettled.value.ethNumber * ethPriceSettled.value;
+      } else {
+        log.warn("wallet/refresh base portfolio enrichment failed", {
+          userId: user.id,
+          mode,
+          portfolioError:
+            basePortfolioSettled.status === "rejected"
+              ? basePortfolioSettled.reason instanceof Error
+                ? basePortfolioSettled.reason.message
+                : String(basePortfolioSettled.reason)
+              : undefined,
+          ethPriceError:
+            ethPriceSettled.status === "rejected"
+              ? ethPriceSettled.reason instanceof Error
+                ? ethPriceSettled.reason.message
+                : String(ethPriceSettled.reason)
+              : undefined,
+        });
+      }
+      const balances: Partial<Record<CctpChainId, { usdc: number; gas: number }>> = {
+        base: { usdc: Number(walletRes.wallet.balance) || 0, gas: ethNumber },
+      };
+      emitWalletBalanceEvent(user.id);
+      return Response.json({
+        networkMode: mode,
+        wallet: walletRes.wallet,
+        balances,
+      });
+    }
 
     const [walletRes, solWallet] = await Promise.all([
       walletResponseFor(db(), user.id, circleWalletProvider, usdcReader(mode), { freshBalance: true, networkMode: mode }),
@@ -73,6 +120,7 @@ export async function POST(request: Request) {
     emitWalletBalanceEvent(user.id);
 
     return Response.json({
+      networkMode: mode,
       wallet: walletRes.wallet,
       balances,
     });

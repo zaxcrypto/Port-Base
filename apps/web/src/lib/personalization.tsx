@@ -240,7 +240,7 @@ export function PersonalizationProvider({ children }: { children: React.ReactNod
   const [networkMode] = useNetworkMode();
   const [palette, setPaletteState] = useState<ColorPalette>(() => {
     if (typeof window === "undefined") return defaultPaletteForMode("mainnet");
-    return resolveStoredPaletteForMode(networkMode);
+    return resolveStoredPaletteForMode(readNetworkMode());
   });
 
   // A forced palette is mode-scoped: the extension shell stamps it from whatever palette the sync
@@ -290,7 +290,9 @@ export function PersonalizationProvider({ children }: { children: React.ReactNod
   const extensionBootstrap = useExtensionBootstrapState();
   const [mirrorCheckedForMode, setMirrorCheckedForMode] = useState<NetworkMode | null>(null);
   const [mirrorAdoption, setMirrorAdoption] = useState<{ mode: NetworkMode; palette: ColorPalette } | null>(null);
+  const inIframe = typeof window !== "undefined" && window.top !== window.self;
   if (
+    inIframe &&
     extensionBootstrap &&
     extensionBootstrap.networkMode === networkMode &&
     mirrorCheckedForMode !== networkMode
