@@ -1,3 +1,5 @@
+> **Archived v1 (Historical Dots Pay - Arc Testnet):** This file tracks the historical v1 `dots-pay` milestones (M1-M8) and is kept for reference only. Do not use it as the active Fazer task queue. For current parallel milestone specs, see `docs/specs/README.md`.
+
 # Roadmap and work split
 
 Frontend is owned by [@Vasanthdev2004](https://github.com/Vasanthdev2004) and backend by [@gnanam1990](https://github.com/gnanam1990); both are developers. [@zaxcrypto](https://github.com/zaxcrypto) is the planner: the roadmap, product decisions and beta coordination, with no code issues. Scope is Arc testnet only ([PRD](PRD.md)). The live tracker is the [milestones page](https://github.com/Vasanthdev2004/dots-pay/milestones); this file is the one-page overview.

@@ -1,0 +1,5 @@
+# Protect high-blast-radius infrastructure, database, CSRF proxy, and smart contracts.
+/apps/web/vercel.json @zaxcrypto
+/apps/web/src/db/ @zaxcrypto
+/apps/web/src/proxy.ts @zaxcrypto
+/contracts/ @zaxcrypto
