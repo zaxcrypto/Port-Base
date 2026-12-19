@@ -72,3 +72,13 @@ describe("profile scroll viewport", () => {
     expect(src).toContain("pb-32 xl:pb-12");
   });
 });
+
+describe("profile duplicate wallet tabs removal", () => {
+  it("removes Tokens, DeFi, and Activity tabs and their dead code from profile-view", () => {
+    expect(src).not.toContain("DefiPositionList");
+    expect(src).not.toContain("ActivityList");
+    expect(src).not.toContain("activeProfileTab");
+    expect(src).not.toContain("Total Available");
+    expect(src).not.toContain("MAINNET_DEFAULT_PORTFOLIO");
+  });
+});

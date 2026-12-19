@@ -8,23 +8,6 @@ import { useLiveWallet } from "@/lib/use-live-wallet";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import type { FazerUserProfileData } from "./profile-view";
 
-/** The Base Mainnet rail holds USDC on Base only. */
-const MAINNET_PORTFOLIO_CHAINS: Array<{ id: string; name: string; badge: string }> = [
-  { id: "base", name: "Base", badge: "/brand/base.svg" },
-];
-
-const PORTFOLIO_CHAINS: Array<{ id: string; name: string; badge: string }> = [
-  { id: "arc", name: "Arc Testnet", badge: "/brand/arc-network.svg" },
-  { id: "base", name: "Base Sepolia", badge: "/brand/base.svg" },
-  { id: "arbitrum", name: "Arbitrum Sepolia", badge: "/brand/arbitrum.svg" },
-  { id: "optimism", name: "OP Sepolia", badge: "/brand/optimism.svg" },
-  { id: "polygon", name: "Polygon Amoy", badge: "/brand/polygon.svg" },
-  { id: "avalanche", name: "Avalanche Fuji", badge: "/brand/avalanche.svg" },
-  { id: "unichain", name: "Unichain Sepolia", badge: "/brand/unichain.svg" },
-  { id: "monad", name: "Monad Testnet", badge: "/brand/monad.svg" },
-  { id: "solana", name: "Solana Devnet", badge: "/brand/solana.svg" },
-];
-
 /**
  * The signed-in user's profile as FazerUserProfileData, built from the shared caches
  * (`/api/me`, `/api/wallet` + live stream, `/api/accounts/*`), identical data in the wallet drawer,
@@ -32,8 +15,9 @@ const PORTFOLIO_CHAINS: Array<{ id: string; name: string; badge: string }> = [
  */
 export function useSelfProfileData(enabled = true): FazerUserProfileData | null {
   const { session } = useSession();
-  const { remote: liveRemote, multiChainBalances } = useLiveWallet({
+  const { remote: liveRemote } = useLiveWallet({
     enabled: enabled && session.status === "signed-in",
+    includeMultiChain: false,
   });
   const [networkMode] = useNetworkMode();
   const isMainnet = networkMode === "mainnet";
@@ -69,13 +53,6 @@ export function useSelfProfileData(enabled = true): FazerUserProfileData | null 
     telegram: linked?.telegram?.username,
   };
 
-  const homeChain = isMainnet ? "base" : "arc";
-  const portfolio = (isMainnet ? MAINNET_PORTFOLIO_CHAINS : PORTFOLIO_CHAINS).map((chain) => {
-    const balance = chain.id === homeChain ? tokenBalance : (multiChainBalances[chain.id]?.usdc ?? 0);
-    return { ...chain, symbol: "USDC", balance, usd: balance };
-  });
-  const totalUsdc = portfolio.reduce((sum, item) => sum + item.balance, 0);
-
   return {
     handle,
     name,
@@ -86,10 +63,9 @@ export function useSelfProfileData(enabled = true): FazerUserProfileData | null 
     discoverable: profile?.discoverable,
     isPrivate: profile?.isPrivate,
     walletAddress: wallet?.address ?? "",
-    balanceUsdc: totalUsdc.toFixed(2),
+    balanceUsdc: tokenBalance.toFixed(2),
     chain: isMainnet ? "Base" : "Arc Testnet",
     isSelf: true,
     socials,
-    portfolio,
   };
 }

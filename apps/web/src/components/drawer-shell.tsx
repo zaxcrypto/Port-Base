@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, AnimatePresence } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { computePortalZ, registerPortalZ } from "@/lib/portal-z";
@@ -34,8 +34,12 @@ export function DrawerPortal({
     setPortal({ isOpen, z: isOpen ? computePortalZ(zIndex) : portal.z });
   }
   const effectiveZ = portal.z;
+  const openedAtRef = useRef(0);
+  const backdropPointerDownRef = useRef(false);
   useEffect(() => {
+    backdropPointerDownRef.current = false;
     if (!isOpen) return;
+    openedAtRef.current = Date.now();
     return registerPortalZ(portal.z);
   }, [isOpen, portal.z]);
 
@@ -60,7 +64,17 @@ export function DrawerPortal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            onClick={onClose}
+            onPointerDown={() => {
+              backdropPointerDownRef.current = true;
+            }}
+            onClick={() => {
+              const hadPointerDown = backdropPointerDownRef.current;
+              backdropPointerDownRef.current = false;
+              // Ignore Android synthetic ghost-clicks that land on a freshly mounted backdrop
+              // right after a touch pointerup opened the drawer.
+              if (!hadPointerDown && Date.now() - openedAtRef.current < 450) return;
+              onClose();
+            }}
             onWheel={(e) => e.stopPropagation()}
             onTouchMove={(e) => e.stopPropagation()}
             data-drawer-backdrop

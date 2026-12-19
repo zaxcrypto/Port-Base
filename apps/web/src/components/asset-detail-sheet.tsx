@@ -1135,7 +1135,6 @@ function AssetDetailSheetFrame({
 
   return (
       <motion.div
-        layout
         role="dialog"
         aria-modal="true"
         aria-label={`${shown.name} details`}
@@ -1144,7 +1143,6 @@ function AssetDetailSheetFrame({
         exit={{ y: "100%" }}
         transition={{
           y: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-          layout: { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
         }}
         className="relative z-10 w-full max-w-lg bg-card border-t border-border shadow-2xl rounded-t-[36px] overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[90dvh] transform-gpu"
       >
