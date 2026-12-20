@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { QrCode } from "@/components/qr-code";
+import { copyTextReliable } from "@/components/receive-drawer";
 import { UsdcCoin } from "@/components/usdc";
 import { FazerMark } from "@/components/wordmark";
 import { configuredWalletOrNull, walletResponse } from "@/lib/api/contract";
@@ -20,6 +21,7 @@ export default function ReceivePage() {
   const { remote } = useApi("/api/wallet", walletResponse, { ttlMs: 30_000, modeIsolated: true });
   const [selectedNetwork, setSelectedNetwork] = useState<ReceiveNetwork | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyPulseKey, setCopyPulseKey] = useState(0);
 
   const wallet = remote.status === "ready" ? configuredWalletOrNull(remote.data.wallet) : null;
   const activeAddress = selectedNetwork === "solana" ? wallet?.solanaAddress : wallet?.address;
@@ -32,12 +34,10 @@ export default function ReceivePage() {
 
   const handleCopy = async () => {
     if (!activeAddress) return;
-    try {
-      await navigator.clipboard.writeText(activeAddress);
-      setCopied(true);
-    } catch {
-      // ignore
-    }
+    const copyPromise = copyTextReliable(activeAddress);
+    setCopied(true);
+    setCopyPulseKey((k) => k + 1);
+    await copyPromise;
   };
 
   return (
@@ -137,6 +137,7 @@ export default function ReceivePage() {
                   onClick={() => {
                     setSelectedNetwork(null);
                     setCopied(false);
+                    setCopyPulseKey(0);
                   }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
                 >
@@ -188,7 +189,7 @@ export default function ReceivePage() {
               <div className="relative mt-4 p-3.5 sm:p-4 rounded-[26px] bg-white shadow-sm border border-slate-200/80 dark:border-white/10">
                 {activeAddress ? (
                   <div className="relative size-[164px] sm:size-[196px] flex items-center justify-center">
-                    <QrCode value={activeAddress} label="Wallet QR Code" className="size-full rounded-xl" />
+                    <QrCode value={activeAddress} label="Wallet QR Code" className="size-full rounded-xl" active={copied} pulseKey={copyPulseKey} />
                     <div className="absolute inset-0 m-auto size-10 sm:size-11 rounded-xl bg-theme-badge p-2 flex items-center justify-center shadow-lg border-2 border-white">
                       <FazerMark className="size-full text-white" />
                     </div>

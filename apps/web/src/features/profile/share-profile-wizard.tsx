@@ -4,6 +4,7 @@ import { Check, Copy, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "@/components/dynamic-island-toast";
 import { QrCode } from "@/components/qr-code";
+import { copyTextReliable } from "@/components/receive-drawer";
 import { useSyncExternalStore } from "react";
 import { buildPayLink } from "./pay-link";
 import { ProfileWizardSheet } from "./profile-wizard-sheet";
@@ -21,6 +22,15 @@ export function ShareProfileWizard({
   username: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const [copyPulseKey, setCopyPulseKey] = useState(0);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (!isOpen) {
+      setCopied(false);
+      setCopyPulseKey(0);
+    }
+  }
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
 
   const link = mounted && typeof window !== "undefined" ? buildPayLink(window.location.origin, username) : "";
@@ -33,10 +43,12 @@ export function ShareProfileWizard({
   }, [copied]);
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
+    if (!link) return;
+    const ok = await copyTextReliable(link);
+    if (ok) {
       setCopied(true);
-    } catch {
+      setCopyPulseKey((k) => k + 1);
+    } else {
       toast.error("Couldn't copy link");
     }
   };
@@ -52,9 +64,16 @@ export function ShareProfileWizard({
   return (
     <ProfileWizardSheet isOpen={isOpen} onClose={onClose} title="Share Profile">
       <div className="flex flex-col items-center">
-        <div className="rounded-[24px] border border-border/70 bg-white p-4 shadow-xs">
-          {link ? <QrCode value={link} label="Public profile link" className="size-52 rounded-xl" /> : null}
-        </div>
+        <button
+          type="button"
+          onClick={copyLink}
+          disabled={!link}
+          aria-label="Copy profile link"
+          title="Copy link"
+          className="rounded-[24px] border border-border/70 bg-white p-4 shadow-xs cursor-pointer active:scale-[0.98] transition-transform disabled:cursor-default"
+        >
+          {link ? <QrCode value={link} label="Public profile link" className="size-52 rounded-xl" active={copied} pulseKey={copyPulseKey} /> : null}
+        </button>
         <p className="mt-3 text-[15px] font-semibold tracking-tight text-foreground">@{username}</p>
       </div>
 

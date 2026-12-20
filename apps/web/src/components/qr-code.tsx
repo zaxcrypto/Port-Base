@@ -2,25 +2,111 @@ import { useMemo, useState } from "react";
 import { encode } from "uqr";
 import { cn } from "@/lib/utils";
 
+const RING_COUNT = 12;
+const MAX_RING_DELAY_MS = 360;
+const WAVE_DURATION_MS = 900;
+
+interface QrRing {
+  d: string;
+  delay: number;
+}
+
+function useQrWaveId(active?: boolean, pulseKey?: number): number {
+  const [waveId, setWaveId] = useState(0);
+  const [prevPulseKey, setPrevPulseKey] = useState(pulseKey);
+  const [prevActive, setPrevActive] = useState(active);
+  if (pulseKey !== undefined) {
+    if (pulseKey !== prevPulseKey) {
+      setPrevPulseKey(pulseKey);
+      setWaveId(pulseKey > 0 ? pulseKey : 0);
+    }
+  } else if (active !== prevActive) {
+    setPrevActive(active);
+    if (active) setWaveId((k) => k + 1);
+  }
+  return waveId;
+}
+
+function waveOverlayStyle(delayMs: number) {
+  return {
+    opacity: 0,
+    animationName: "fazer-qr-dot-wave",
+    animationDuration: `${WAVE_DURATION_MS}ms`,
+    animationDelay: `${delayMs}ms`,
+    animationTimingFunction: "ease-in-out",
+    animationFillMode: "both",
+  } as const;
+}
+
+function circleSubpath(cx: number, cy: number, r: number): string {
+  const d = r * 2;
+  return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${d} 0a${r} ${r} 0 1 0 ${-d} 0`;
+}
+
+function ringDelay(bucket: number): number {
+  return Math.round((bucket / (RING_COUNT - 1)) * MAX_RING_DELAY_MS);
+}
+
 /**
  * A QR code, drawn as one SVG path. Always dark on white, with a quiet zone around it, so phone cameras
- * read it in either theme.
+ * read it in either theme. Supports a GPU-composited center-out theme-color copy wave via `pulseKey`
+ * (or a rising edge on `active`).
  */
-export function QrCode({ value, label, className }: { value: string; label: string; className?: string }) {
-  const { size, path } = useMemo(() => {
+export function QrCode({
+  value,
+  label,
+  className,
+  active,
+  pulseKey,
+}: {
+  value: string;
+  label: string;
+  className?: string;
+  active?: boolean;
+  pulseKey?: number;
+}) {
+  const { size, path, rings } = useMemo(() => {
     const qr = encode(value, { ecc: "M", border: 2 });
+    const size = qr.size;
+    const center = size / 2 - 0.5;
+    const maxDist = Math.hypot(center, center) || 1;
+    const buckets = Array.from({ length: RING_COUNT }, () => "");
     let d = "";
     qr.data.forEach((row, y) =>
       row.forEach((dark, x) => {
-        if (dark) d += `M${x} ${y}h1v1h-1z`;
+        if (!dark) return;
+        const cmd = `M${x} ${y}h1v1h-1z`;
+        d += cmd;
+        const bucket = Math.min(RING_COUNT - 1, Math.floor((Math.hypot(x - center, y - center) / maxDist) * RING_COUNT));
+        buckets[bucket] += cmd;
       }),
     );
-    return { size: qr.size, path: d };
+    const rings: QrRing[] = [];
+    buckets.forEach((ringPath, bucket) => {
+      if (ringPath) rings.push({ d: ringPath, delay: ringDelay(bucket) });
+    });
+    return { size, path: d, rings };
   }, [value]);
 
+  const waveId = useQrWaveId(active, pulseKey);
+
   return (
-    <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className={cn("rounded-2xl bg-white", className)}>
+    <svg
+      role="img"
+      aria-label={label}
+      data-qr-wave={waveId > 0 ? "active" : "idle"}
+      viewBox={`0 0 ${size} ${size}`}
+      shapeRendering="crispEdges"
+      className={cn("rounded-2xl bg-white", className)}
+    >
       <path d={path} fill="#0f1419" />
+      {waveId > 0 ? (
+        <g key={waveId}>
+          {rings.map((ring) => (
+            <path key={ring.delay} d={ring.d} fill="var(--dot)" style={waveOverlayStyle(ring.delay)} />
+          ))}
+        </g>
+      ) : null}
     </svg>
   );
 }
@@ -32,11 +118,9 @@ function roundedRectPath(x: number, y: number, w: number, h: number, r: number) 
 /**
  * A premium dotted QR code: circular modules with rounded finder patterns, drawn with
  * `currentColor` so the surrounding card controls the ink. Uses the highest error
- * correction level since a brand emblem overlaps the center. When `active` is set (copy
- * feedback), each dot ripples to the theme color with a delay proportional to its distance
- * from the center, so the tint travels as an even wave out to all four corners and back.
- * The color lives strictly inside the dots - no glow filters, since hundreds of overlapping
- * dot shadows merge into a wash that tints the empty space, which must stay black-on-white.
+ * correction level since a brand emblem overlaps the center. Copy feedback groups dots
+ * into concentric ring paths and fades a vivid theme-color overlay from center to corners
+ * and back via GPU-composited opacity - zero per-dot remounts, zero oklab fill bugs.
  */
 export function DottedQrCode({
   value,
@@ -51,7 +135,7 @@ export function DottedQrCode({
   active?: boolean;
   pulseKey?: number;
 }) {
-  const { size, dots, finderPath } = useMemo(() => {
+  const { size, baseDotsPath, rings, finderPath } = useMemo(() => {
     const border = 2;
     const qr = encode(value, { ecc: "H", border });
     const size = qr.size;
@@ -64,15 +148,25 @@ export function DottedQrCode({
       finders.some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7);
 
     const center = size / 2 - 0.5;
-    const maxDist = Math.hypot(center, center);
-    const dots: Array<{ cx: number; cy: number; delay: number }> = [];
+    const maxDist = Math.hypot(center, center) || 1;
+    const buckets = Array.from({ length: RING_COUNT }, () => "");
+    let baseDotsPath = "";
     qr.data.forEach((row, y) =>
       row.forEach((dark, x) => {
         if (!dark || inFinder(x, y)) return;
-        const delay = Math.round((Math.hypot(x - center, y - center) / maxDist) * 250);
-        dots.push({ cx: x + 0.5, cy: y + 0.5, delay });
+        const cx = x + 0.5;
+        const cy = y + 0.5;
+        baseDotsPath += circleSubpath(cx, cy, 0.5);
+        const bucket = Math.min(RING_COUNT - 1, Math.floor((Math.hypot(x - center, y - center) / maxDist) * RING_COUNT));
+        // Slightly larger overlay radius (0.515) cleanly covers anti-aliased edge pixels at peak opacity.
+        buckets[bucket] += circleSubpath(cx, cy, 0.515);
       }),
     );
+
+    const rings: QrRing[] = [];
+    buckets.forEach((d, bucket) => {
+      if (d) rings.push({ d, delay: ringDelay(bucket) });
+    });
 
     // One path per full finder: outer ring + inner cutout + center square, combined with
     // evenodd so the ring annulus and center fill while the gap between them stays empty.
@@ -82,50 +176,29 @@ export function DottedQrCode({
       finder += roundedRectPath(fx + 1, fy + 1, 5, 5, 1.3);
       finder += roundedRectPath(fx + 2, fy + 2, 3, 3, 0.8);
     }
-    return { size, dots, finderPath: finder };
+    return { size, baseDotsPath, rings, finderPath: finder };
   }, [value]);
 
-  // Copy pulse wave: incrementing `pulseKey` (or a rising edge on `active` when `pulseKey` is
-  // omitted) remounts the dot group with a fresh CSS keyframe wave from center to corners and
-  // back to `currentColor`, so every tap plays reliably on iOS WebKit and repeated taps replay.
-  const [waveId, setWaveId] = useState(0);
-  const [prevPulseKey, setPrevPulseKey] = useState(pulseKey);
-  const [prevActive, setPrevActive] = useState(active);
-  if (pulseKey !== undefined) {
-    if (pulseKey !== prevPulseKey) {
-      setPrevPulseKey(pulseKey);
-      setWaveId(pulseKey > 0 ? pulseKey : 0);
-    }
-  } else if (active !== prevActive) {
-    setPrevActive(active);
-    if (active) setWaveId((k) => k + 1);
-  }
+  const waveId = useQrWaveId(active, pulseKey);
 
   return (
-    <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} className={className}>
-      <g key={waveId}>
-        {dots.map((dot, i) => (
-          <circle
-            key={i}
-            cx={dot.cx}
-            cy={dot.cy}
-            r={0.5}
-            style={
-              waveId > 0
-                ? {
-                    fill: "currentColor",
-                    animationName: "fazer-qr-dot-wave",
-                    animationDuration: "680ms",
-                    animationDelay: `${dot.delay}ms`,
-                    animationTimingFunction: "ease-in-out",
-                    animationFillMode: "both",
-                  }
-                : { fill: "currentColor" }
-            }
-          />
-        ))}
-      </g>
+    <svg
+      role="img"
+      aria-label={label}
+      data-qr-wave={waveId > 0 ? "active" : "idle"}
+      viewBox={`0 0 ${size} ${size}`}
+      className={className}
+    >
+      <path d={baseDotsPath} fill="currentColor" />
       <path d={finderPath} fill="currentColor" fillRule="evenodd" />
+      {waveId > 0 ? (
+        <g key={waveId}>
+          {rings.map((ring) => (
+            <path key={ring.delay} d={ring.d} fill="var(--qr-wave-color)" style={waveOverlayStyle(ring.delay)} />
+          ))}
+          <path d={finderPath} fill="var(--qr-wave-color)" fillRule="evenodd" style={waveOverlayStyle(MAX_RING_DELAY_MS)} />
+        </g>
+      ) : null}
     </svg>
   );
 }

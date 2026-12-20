@@ -4,6 +4,7 @@ import { Check, Copy, Eye, EyeOff, Loader2, Send } from "lucide-react";
 import { useCallback, useState } from "react";
 import { toast } from "@/components/dynamic-island-toast";
 import { QrCode } from "@/components/qr-code";
+import { copyTextReliable } from "@/components/receive-drawer";
 import { ApprovalPrompt } from "@/components/approval-prompt";
 import { ApiError } from "@/lib/api/client";
 import { fetchWithMfaStepUp } from "@/lib/mfa-step-up-bus";
@@ -54,6 +55,7 @@ export function TwoStepWizard({
   const [otp, setOtp] = useState("");
   const [linkPurpose, setLinkPurpose] = useState<"setup" | "relink">("setup");
   const [resending, setResending] = useState(false);
+  const [qrPulseKey, setQrPulseKey] = useState(0);
 
   // Backup code step
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
@@ -75,6 +77,7 @@ export function TwoStepWizard({
     setHint("");
     setShowPassword(false);
     setDeepLink(null);
+    setQrPulseKey(0);
     setOtp("");
     setLinkPurpose("setup");
     setRecoveryCode(null);
@@ -492,7 +495,19 @@ export function TwoStepWizard({
               </a>
               {/* Desktop recovery path: scan with the phone when Telegram Desktop isn't installed */}
               <div className="hidden sm:flex flex-col items-center gap-2 rounded-2xl border border-border/70 bg-muted/30 p-4">
-                <QrCode value={deepLink} label="Telegram setup link QR code" className="size-40 rounded-xl" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const copyPromise = copyTextReliable(deepLink);
+                    setQrPulseKey((k) => k + 1);
+                    void copyPromise;
+                  }}
+                  aria-label="Copy Telegram setup link"
+                  title="Copy link"
+                  className="rounded-xl cursor-pointer active:scale-[0.98] transition-transform"
+                >
+                  <QrCode value={deepLink} label="Telegram setup link QR code" className="size-40 rounded-xl" pulseKey={qrPulseKey} />
+                </button>
                 <p className="text-[12px] text-muted-foreground text-center leading-snug">
                   No Telegram on this device? Scan with your phone.
                 </p>

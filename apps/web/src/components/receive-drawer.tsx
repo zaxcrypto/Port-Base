@@ -22,7 +22,7 @@ function shortWalletAddress(value: string) {
   return value.length > 12 ? `${value.slice(0, 4)}...${value.slice(-4)}` : value;
 }
 
-async function copyTextReliable(text: string): Promise<boolean> {
+export async function copyTextReliable(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
@@ -222,9 +222,10 @@ export function ReceiveDrawer({
 
   const handleCopy = async () => {
     if (!activeAddress) return;
-    await copyTextReliable(activeAddress);
+    const copyPromise = copyTextReliable(activeAddress);
     setCopied(true);
     setCopyPulseKey((k) => k + 1);
+    await copyPromise;
   };
 
   if (!mounted) return null;

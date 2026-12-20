@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 import { ApprovalPrompt } from "@/components/approval-prompt";
 import { toast } from "@/components/dynamic-island-toast";
+import { QrCode } from "@/components/qr-code";
+import { copyTextReliable } from "@/components/receive-drawer";
 import { Switch } from "@/components/ui/switch";
 import { ApiError, apiRequest } from "@/lib/api/client";
 import { fetchWithMfaStepUp } from "@/lib/mfa-step-up-bus";
@@ -57,9 +59,11 @@ export function TwoFactorWizard({
 
   // Step 1: TOTP
   const [qrSvg, setQrSvg] = useState<string | null>(null);
+  const [otpauthUri, setOtpauthUri] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState("");
   const [copiedSecret, setCopiedSecret] = useState(false);
+  const [secretPulseKey, setSecretPulseKey] = useState(0);
 
   // Step 2: Fast unlock (Passkey or Security Password)
   const [secondMode, setSecondMode] = useState<"passkey" | "password">("passkey");
@@ -83,6 +87,9 @@ export function TwoFactorWizard({
     setWasOpen(isOpen);
     if (isOpen) {
       setLoading(true);
+      setOtpauthUri(null);
+      setSecretPulseKey(0);
+      setCopiedSecret(false);
       setTotpCode("");
       setSecPassword("");
       setSecPasswordConfirm("");
@@ -103,8 +110,9 @@ export function TwoFactorWizard({
         setStep("totp");
         const startRes = await fetch("/api/auth/2fa/enroll/totp/start", { method: "POST" });
         if (startRes.ok) {
-          const started = (await startRes.json()) as { secret: string; qrSvg: string };
+          const started = (await startRes.json()) as { secret: string; otpauthUri?: string; qrSvg: string };
           setSecret(started.secret);
+          setOtpauthUri(started.otpauthUri ?? null);
           setQrSvg(started.qrSvg);
         }
       }
@@ -551,9 +559,19 @@ export function TwoFactorWizard({
             <span>Google Authenticator</span>
           </div>
 
-          {qrSvg ? (
+          {otpauthUri || qrSvg ? (
             <div className="mx-auto w-44 h-44 rounded-2xl bg-white p-2.5 shadow-sm border border-black/10 flex items-center justify-center">
-              <div className="w-full h-full [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: qrSvg }} />
+              {otpauthUri ? (
+                <QrCode
+                  value={otpauthUri}
+                  label="Authenticator QR code"
+                  className="size-full rounded-xl"
+                  active={copiedSecret}
+                  pulseKey={secretPulseKey}
+                />
+              ) : (
+                <div className="w-full h-full [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: qrSvg ?? "" }} />
+              )}
             </div>
           ) : null}
 
@@ -563,9 +581,11 @@ export function TwoFactorWizard({
               <button
                 type="button"
                 onClick={() => {
-                  void navigator.clipboard.writeText(secret);
+                  const copyPromise = copyTextReliable(secret);
                   setCopiedSecret(true);
+                  setSecretPulseKey((k) => k + 1);
                   setTimeout(() => setCopiedSecret(false), 1800);
+                  void copyPromise;
                 }}
                 className="shrink-0 inline-flex items-center gap-1 text-[12px] font-semibold text-primary cursor-pointer"
               >
