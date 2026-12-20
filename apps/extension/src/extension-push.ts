@@ -18,6 +18,8 @@ export interface ExtensionPushPayload {
   notificationId?: string;
   createdAt?: string;
   category?: string;
+  assetSymbol?: string;
+  chain?: string;
   callerHandle?: string | null;
   suppressWhenVisible?: boolean;
 }

@@ -1,8 +1,16 @@
 import { createHmac } from "node:crypto";
+import { getTableName } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const emitWalletBalanceEventMock = vi.fn().mockResolvedValue(undefined);
 const notifyUserEmailMock = vi.fn();
+const notifySafeMock = vi.fn().mockResolvedValue(undefined);
+const syncBaseUsdcWatermarkSilentMock = vi.fn().mockResolvedValue(undefined);
+
+const { coveredTables, STOCK_CONTRACT } = vi.hoisted(() => ({
+  coveredTables: new Set<string>(),
+  STOCK_CONTRACT: "0x3333333333333333333333333333333333333333",
+}));
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
 
@@ -10,8 +18,14 @@ vi.mock("@/db/client", () => ({
   ensureDbWarm: async () => true,
   db: () => ({
     select: () => ({
-      from: () => ({
-        where: () => ({ limit: async () => [{ userId: "user-1" }] }),
+      from: (table: Parameters<typeof getTableName>[0]) => ({
+        where: () => ({
+          limit: async () => {
+            const name = getTableName(table);
+            if (name === "wallets") return [{ userId: "user-1" }];
+            return coveredTables.has(name) ? [{ id: "existing-row" }] : [];
+          },
+        }),
       }),
     }),
   }),
@@ -19,6 +33,23 @@ vi.mock("@/db/client", () => ({
 
 vi.mock("@/lib/wallet-events", () => ({
   emitWalletBalanceEvent: (...args: unknown[]) => emitWalletBalanceEventMock(...args),
+}));
+
+vi.mock("@/lib/notifications", () => ({
+  notifySafe: (...args: unknown[]) => notifySafeMock(...args),
+}));
+
+vi.mock("@/lib/incoming-deposit", () => ({
+  syncBaseUsdcWatermarkSilent: (...args: unknown[]) => syncBaseUsdcWatermarkSilentMock(...args),
+}));
+
+vi.mock("@/lib/tokenized-stock-catalog-server", () => ({
+  getTokenizedStockCatalogSync: () => [{ contractAddress: STOCK_CONTRACT, bareTicker: "NVDA", decimals: 8 }],
+}));
+
+vi.mock("@/lib/tokenized-stock-registry", () => ({
+  registryEntryByContract: (contract: string) =>
+    contract.toLowerCase() === STOCK_CONTRACT.toLowerCase() ? { bareTicker: "NVDA", decimals: 8 } : null,
 }));
 
 vi.mock("@/lib/transactional-emails", () => ({
@@ -53,17 +84,93 @@ const request = (text: string, signature?: string) =>
 describe("/api/webhooks/cdp POST", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    coveredTables.clear();
     vi.stubEnv("CDP_WEBHOOK_SECRET", SECRET);
   });
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("accepts a properly signed v0 delivery", async () => {
+  it("accepts a properly signed v0 delivery, notifies immediately, and advances watermark", async () => {
     const res = await POST(request(body, v0Header(body)));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, matched: 1 });
     expect(emitWalletBalanceEventMock).toHaveBeenCalledWith("user-1");
+    expect(notifySafeMock).toHaveBeenCalledTimes(1);
+    expect(notifySafeMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        userId: "user-1",
+        networkMode: "mainnet",
+        type: "payment",
+        title: "Deposit Received",
+        body: "+1 USDC received on Base",
+        dedupeKey: `cdp-deposit:0x${"ab".repeat(32)}:0:user-1`,
+        metadata: expect.objectContaining({
+          assetSymbol: "USDC",
+          chain: "Base",
+          amountUsdc: "1",
+          txHash: "0x" + "ab".repeat(32),
+        }),
+      }),
+    );
+    expect(syncBaseUsdcWatermarkSilentMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        userId: "user-1",
+        walletAddress: "0x2222222222222222222222222222222222222222",
+        expectedDeltaUnits: 1000000n,
+      }),
+    );
+  });
+
+  it("skips duplicate deposit notification for an already-covered internal transfer", async () => {
+    coveredTables.add("payments");
+    const internalBody = JSON.stringify({
+      contract_address: USDC,
+      parameters: { from: "0x1111111111111111111111111111111111111111", to: "0x2222222222222222222222222222222222222222", value: "2500000" },
+      transaction_hash: "0x" + "cd".repeat(32),
+      log_index: 1,
+    });
+    const res = await POST(request(internalBody, v0Header(internalBody)));
+    expect(res.status).toBe(200);
+    expect(emitWalletBalanceEventMock).toHaveBeenCalledWith("user-1");
+    expect(notifySafeMock).not.toHaveBeenCalled();
+    expect(syncBaseUsdcWatermarkSilentMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        userId: "user-1",
+        expectedDeltaUnits: 2500000n,
+      }),
+    );
+  });
+
+  it("notifies for tokenized stock deposits without moving the USDC watermark", async () => {
+    const stockBody = JSON.stringify({
+      contract_address: STOCK_CONTRACT,
+      parameters: { from: "0x1111111111111111111111111111111111111111", to: "0x2222222222222222222222222222222222222222", value: "150000000" },
+      transaction_hash: "0x" + "ef".repeat(32),
+      log_index: 2,
+    });
+    const res = await POST(request(stockBody, v0Header(stockBody)));
+    expect(res.status).toBe(200);
+    expect(notifySafeMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        userId: "user-1",
+        networkMode: "mainnet",
+        type: "payment",
+        title: "NVDA Received",
+        body: "+1.5 NVDA received on Base",
+        dedupeKey: `cdp-deposit:0x${"ef".repeat(32)}:2:user-1`,
+        metadata: expect.objectContaining({
+          assetSymbol: "NVDA",
+          chain: "Base",
+          txHash: "0x" + "ef".repeat(32),
+        }),
+      }),
+    );
+    expect(syncBaseUsdcWatermarkSilentMock).not.toHaveBeenCalled();
   });
 
   it("rejects an unsigned or forged delivery with 401", async () => {
@@ -71,5 +178,6 @@ describe("/api/webhooks/cdp POST", () => {
     expect((await POST(request(body, "t=1,v0=deadbeef"))).status).toBe(401);
     expect((await POST(request(body + "tampered", v0Header(body)))).status).toBe(401);
     expect(emitWalletBalanceEventMock).not.toHaveBeenCalled();
+    expect(notifySafeMock).not.toHaveBeenCalled();
   });
 });

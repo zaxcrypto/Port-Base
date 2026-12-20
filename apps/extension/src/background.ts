@@ -19,6 +19,7 @@ import {
   hasRealOrbPeerIdentity,
   isIncomingCallNotification,
   isTestOrbNotifyTrigger,
+  MAX_SEEN_IDS,
   ORB_ACCEPT_CALL_MESSAGE,
   ORB_CALL_ENDED_MESSAGE,
   ORB_CALL_MAX_DURATION_MS,
@@ -799,6 +800,8 @@ function orbItemFromPushPayload(payload: ExtensionPushPayload): OrbNotificationI
     summary: payload.body || payload.title || "Fazer notification",
     createdAt: payload.createdAt ?? new Date().toISOString(),
     url: payload.url ?? "/notifications",
+    ...(payload.assetSymbol ? { assetSymbol: payload.assetSymbol } : {}),
+    ...(payload.chain ? { chain: payload.chain } : {}),
     ...(payload.callerHandle ? { handle: payload.callerHandle } : {}),
     ...(payload.callId ? { callId: payload.callId } : {}),
   };
@@ -896,13 +899,38 @@ async function hasFocusedFazerTab(): Promise<boolean> {
   return isFazerTabFocused(tabs, WEB_ORIGIN);
 }
 
+async function recordOrbNotificationSeen(item: OrbNotificationItem): Promise<void> {
+  if (!item.id || !item.createdAt) return;
+  const key = `${item.id}:${item.createdAt}`;
+  try {
+    const stored = await chrome.storage.local.get(ORB_NOTIFY_STATE_KEY);
+    const current = asOrbNotifyState(stored[ORB_NOTIFY_STATE_KEY]);
+    if (current.seenIds.includes(key)) return;
+    const seenIds = [...current.seenIds, key].slice(-MAX_SEEN_IDS);
+    await chrome.storage.local.set({ [ORB_NOTIFY_STATE_KEY]: { ...current, seenIds } });
+  } catch {
+    // Best-effort ledger write must never block push delivery.
+  }
+}
+
 async function handleNotificationPush(payload: ExtensionPushPayload): Promise<void> {
-  void orbWatcher.poll({ force: true });
+  const orbItem = orbItemFromPushPayload(payload);
   // A focused fazer.pro tab renders notifications live in the page - an orb pill or OS toast on
   // top of it would just be the same alert twice. Calls are never suppressed (handled upstream).
-  if (payload.kind !== "call" && (await hasFocusedFazerTab())) return;
-  const delivered = await deliverPushPayloadToOrb(payload);
-  if (!delivered) await showPushFallbackNotification(payload);
+  if (payload.kind !== "call" && (await hasFocusedFazerTab())) {
+    if (payload.notificationId) await recordOrbNotificationSeen(orbItem);
+    return;
+  }
+  const delivered = await deliverOrbItems(null, [orbItem]).catch(() => ({ ok: false, tabId: null }));
+  if (delivered.ok) {
+    // Record the occurrence key so a later notifications check never replays this push alert.
+    if (payload.notificationId) await recordOrbNotificationSeen(orbItem);
+    else void orbWatcher.poll({ force: true });
+    return;
+  }
+  const shownOs = await showPushFallbackNotification(payload);
+  if (payload.notificationId && shownOs) await recordOrbNotificationSeen(orbItem);
+  if (!payload.notificationId) void orbWatcher.poll({ force: true });
 }
 
 async function handleCallEndedPush(payload: ExtensionPushPayload): Promise<void> {

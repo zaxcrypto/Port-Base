@@ -174,3 +174,31 @@ test("handleExtensionPushPayload routes fresh payloads and drops stale replays",
   assert.equal(stale, "stale");
   assert.equal(events.length, 3);
 });
+
+test("handleExtensionPushPayload preserves assetSymbol and chain on notification wakeups", async () => {
+  const received: ExtensionPushPayload[] = [];
+  const now = Date.parse("2026-01-01T00:00:30.000Z");
+  await handleExtensionPushPayload(
+    {
+      kind: "notification",
+      notificationId: "dep-1",
+      title: "Deposit Received",
+      body: "+10 USDC received on Base",
+      category: "payment",
+      assetSymbol: "USDC",
+      chain: "Base",
+      createdAt: new Date(now - 1_000).toISOString(),
+    },
+    {
+      now: () => now,
+      onIncomingCallWake: () => {},
+      onCallEnded: () => {},
+      onNotificationWake: (payload) => {
+        received.push(payload);
+      },
+    },
+  );
+  assert.equal(received.length, 1);
+  assert.equal(received[0]?.assetSymbol, "USDC");
+  assert.equal(received[0]?.chain, "Base");
+});

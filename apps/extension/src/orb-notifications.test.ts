@@ -2700,3 +2700,21 @@ test("notification polls are mode-scoped and a mode switch drops the stale curso
   assert.ok(!testPoll.url.includes("since="));
   assert.deepEqual((testPoll.headers as Record<string, string>)["x-fazer-network-mode"], "testnet");
 });
+
+test("push-sourced deposit item preserves assetSymbol and chain for orb pill parity", () => {
+  const presentation = describeOrbPillPresentation("+10 USDC received on Base", {
+    id: "notif-1",
+    type: "payment",
+    category: "payment",
+    title: "Deposit Received",
+    body: "+10 USDC received on Base",
+    summary: "+10 USDC received on Base",
+    createdAt: new Date().toISOString(),
+    url: "/activity",
+    assetSymbol: "USDC",
+    chain: "Base",
+  });
+  assert.equal(presentation.visualKind, "usdc");
+  assert.equal(presentation.chainBadge, "Base");
+  assert.equal(presentation.assetSymbol, "USDC");
+});
