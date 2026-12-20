@@ -103,11 +103,11 @@ describe("landing demo documents are sealed static previews", () => {
 });
 
 describe("production mock-mode lockdown", () => {
-  it("centralizes DOTS_API_MOCKS behind the production-aware gate", () => {
+  it("centralizes FAZER_API_MOCKS and legacy DOTS_API_MOCKS behind the production-aware gate", () => {
     const offenders = walkSourceFiles(SRC)
       .filter((file) => !file.rel.endsWith(".test.ts") && !file.rel.endsWith(".test.tsx"))
       .filter((file) => file.rel !== "lib/mock-mode.ts")
-      .filter((file) => file.src.includes("process.env.DOTS_API_MOCKS"))
+      .filter((file) => file.src.includes("process.env.FAZER_API_MOCKS") || file.src.includes("process.env.DOTS_API_MOCKS"))
       .map((file) => file.rel);
     expect(offenders).toEqual([]);
   });

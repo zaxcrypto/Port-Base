@@ -1,21 +1,21 @@
 {
-  "name": "dots-pay",
+  "name": "fazerpay",
   "private": true,
   "packageManager": "pnpm@12.3.4",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --filter @dots-pay/web dev",
+    "dev": "pnpm --filter @fazer/web dev",
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "contracts:build": "cd contracts && forge build",
     "contracts:test": "cd contracts && forge test",
-    "db:migrate": "pnpm --filter @dots-pay/web db:migrate",
-    "db:seed": "pnpm --filter @dots-pay/web db:seed",
-    "test:e2e": "pnpm --filter @dots-pay/web test:e2e",
+    "db:migrate": "pnpm --filter @fazer/web db:migrate",
+    "db:seed": "pnpm --filter @fazer/web db:seed",
+    "test:e2e": "pnpm --filter @fazer/web test:e2e",
     "verify:all": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
   }
 }

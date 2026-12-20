@@ -40,7 +40,7 @@ describe("lookupGitHubUser", () => {
       },
     });
     expect(calls[0].headers.get("authorization")).toBe("Bearer t0k");
-    expect(calls[0].headers.get("user-agent")).toBe("dots-pay");
+    expect(calls[0].headers.get("user-agent")).toBe("fazerpay");
   });
 
   it("says not found for nobody, for an organisation (it can't sign in to claim), and for what isn't a username", async () => {

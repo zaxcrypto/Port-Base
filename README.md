@@ -195,7 +195,7 @@ Every secret is an environment variable documented in `apps/web/.env.example` (a
 
 Highlights of what lives server-side only: Circle API key + entity secret (sign every user transaction), the claim-signer private key (testnet; moves to a KMS before mainnet), relayer keys, OAuth client secrets, bot tokens, `BETTER_AUTH_SECRET`, `CLAIM_LINK_SECRET`, `CRON_SECRET`, QStash signing keys.
 
-For local development without any real credentials, `DOTS_API_MOCKS=1` serves fixture responses for the whole app.
+For local development without any real credentials, `FAZER_API_MOCKS=1` (legacy `DOTS_API_MOCKS=1` also works) serves fixture responses for the whole app.
 
 ## Testing and CI
 
@@ -249,7 +249,7 @@ Prerequisites: Node 22+, pnpm 12 (`corepack enable`), Foundry.
 git clone --recurse-submodules https://github.com/zaxcrypto/Port-Base.git
 cd Port-Base
 pnpm install
-cp apps/web/.env.example apps/web/.env.local   # fill in, or use DOTS_API_MOCKS=1
+cp apps/web/.env.example apps/web/.env.local   # fill in, or use FAZER_API_MOCKS=1
 createdb dots && pnpm db:migrate && pnpm db:seed
 pnpm dev                                       # http://localhost:3000
 ```

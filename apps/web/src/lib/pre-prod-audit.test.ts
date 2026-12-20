@@ -21,7 +21,7 @@ describe("mock/dev endpoint production lockdown", () => {
     const src = read("lib/mock-mode.ts");
     expect(src).toContain('env.NODE_ENV === "production" || env.VERCEL_ENV === "production"');
     expect(src).toContain("if (productionRuntime(env)) return false");
-    expect(src).toContain('return env.DOTS_API_MOCKS === "1"');
+    expect(src).toContain('return env.FAZER_API_MOCKS === "1" || env.DOTS_API_MOCKS === "1"');
     expect(src).not.toContain("throw new Error");
   });
 });

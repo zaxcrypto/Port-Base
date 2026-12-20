@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { usdcAmount, usdcBalance } from "./api/contract";
 import { formatUsdc, parseUsdc } from "./chain";
-import { dotsFee, FEE_BPS } from "./fees";
+import { fazerFee, FEE_BPS } from "./fees";
 
 /**
  * Turns what someone typed into the exact decimal string the API takes ("12.5"), or null if it isn't
@@ -39,7 +39,7 @@ function normalize(raw: string, schema: z.ZodType<string>): string | null {
 /** How a payment splits: the Fazer fee, and what the recipient gets. `amount` is the API's decimal string. */
 export function feeSplit(amount: string): { fee: string; net: string } {
   const total = parseUsdc(amount);
-  const fee = dotsFee(total);
+  const fee = fazerFee(total);
   return { fee: formatUsdc(fee), net: formatUsdc(total - fee) };
 }
 

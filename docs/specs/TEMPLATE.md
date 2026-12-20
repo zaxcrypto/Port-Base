@@ -32,7 +32,7 @@ Declare file ownership explicitly before starting work so parallel Devin and Ant
 - **Zod Schemas:** Reference or define exact request/response schemas in `apps/web/src/lib/api/contract.ts`.
 - **Database Schema & Migrations:**
   - `[ ]` No schema change required.
-  - `[ ]` If `apps/web/src/db/schema.ts` changes: run `pnpm --filter @dots-pay/web db:generate` and `pnpm --filter @dots-pay/web db:check`, and commit the generated files in `apps/web/drizzle/` in the same PR. Never hand-edit migrations without running `db:check`.
+  - `[ ]` If `apps/web/src/db/schema.ts` changes: run `pnpm --filter @fazer/web db:generate` and `pnpm --filter @fazer/web db:check`, and commit the generated files in `apps/web/drizzle/` in the same PR. Never hand-edit migrations without running `db:check`.
 - **Network Mode Scoping:** Specify how Base Mainnet (`mainnet`) and Arc Testnet (`testnet`) are isolated via `apps/web/src/lib/network-mode.ts`, `x-fazer-network-mode` headers (`networkModeHeaders` / `networkModeFromRequest`), SSE `networkMode` query parameter, and user+mode scoped caches.
 
 ## Canonical UI Components
@@ -73,8 +73,8 @@ pnpm verify:all
 If `apps/web/src/db/schema.ts` was modified:
 
 ```bash
-pnpm --filter @dots-pay/web db:generate
-pnpm --filter @dots-pay/web db:check
+pnpm --filter @fazer/web db:generate
+pnpm --filter @fazer/web db:check
 git status --porcelain apps/web/drizzle
 ```
 

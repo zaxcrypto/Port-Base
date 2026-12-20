@@ -11,7 +11,7 @@
 //    app's Instagram Login with instagram_business_basic: App Dashboard > Instagram > API setup with
 //    Instagram login > Generate token.
 //
-// Run it in a terminal: pnpm --filter @dots-pay/web instagram:id-check
+// Run it in a terminal: pnpm --filter @fazer/web instagram:id-check
 // Both tokens are asked for without being shown, go only to Meta, and are never printed.
 
 const VERSION = process.env.META_GRAPH_VERSION ?? "v23.0";

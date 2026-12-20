@@ -79,7 +79,7 @@ jobs:
       - name: Install Chromium for Playwright
         working-directory: apps/web
         run: pnpm exec playwright install --with-deps chromium
-      # Starts `next dev` with the API fixtures (DOTS_API_MOCKS=1), so no database or secrets are needed.
+      # Starts `next dev` with the API fixtures (FAZER_API_MOCKS=1), so no database or secrets are needed.
       - name: End-to-end tests
         run: pnpm test:e2e
       - uses: actions/upload-artifact@v4

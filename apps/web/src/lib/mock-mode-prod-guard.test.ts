@@ -21,15 +21,19 @@ describe("mockMode production guard", () => {
     vi.unstubAllEnvs();
   });
 
-  it("answers false under NODE_ENV=production even with DOTS_API_MOCKS=1 set", () => {
+  it("answers false under NODE_ENV=production even with FAZER_API_MOCKS=1 or legacy DOTS_API_MOCKS=1 set", () => {
+    expect(mockMode({ NODE_ENV: "production", FAZER_API_MOCKS: "1" })).toBe(false);
     expect(mockMode({ NODE_ENV: "production", DOTS_API_MOCKS: "1" })).toBe(false);
   });
 
-  it("answers false under VERCEL_ENV=production even with DOTS_API_MOCKS=1 set", () => {
+  it("answers false under VERCEL_ENV=production even with FAZER_API_MOCKS=1 or legacy DOTS_API_MOCKS=1 set", () => {
+    expect(mockMode({ NODE_ENV: "development", VERCEL_ENV: "production", FAZER_API_MOCKS: "1" })).toBe(false);
     expect(mockMode({ NODE_ENV: "development", VERCEL_ENV: "production", DOTS_API_MOCKS: "1" })).toBe(false);
   });
 
   it("answers true only in non-production with the explicit flag", () => {
+    expect(mockMode({ NODE_ENV: "development", FAZER_API_MOCKS: "1" })).toBe(true);
+    expect(mockMode({ NODE_ENV: "test", FAZER_API_MOCKS: "1" })).toBe(true);
     expect(mockMode({ NODE_ENV: "development", DOTS_API_MOCKS: "1" })).toBe(true);
     expect(mockMode({ NODE_ENV: "test", DOTS_API_MOCKS: "1" })).toBe(true);
   });
@@ -52,6 +56,7 @@ describe("hoisted routes under production env with mocks flagged", () => {
 
   function prodEnv() {
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("FAZER_API_MOCKS", "1");
     vi.stubEnv("DOTS_API_MOCKS", "1");
   }
 

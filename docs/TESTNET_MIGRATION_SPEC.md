@@ -28,7 +28,7 @@ Strict handoff rules:
 
 - **Package manager:** `pnpm@12.3.4` (`Node >= 22`)
 - **Workspaces (`package.json`):**
-  - `apps/web` (`@dots-pay/web`): Next.js web app and REST/SSE backend API
+  - `apps/web` (`@fazer/web`): Next.js web app and REST/SSE backend API
   - `apps/extension`: Chrome extension (`dist/` / `release/`) that frames `apps/web/src/app/panel` inside x.com (never holds secrets or signing keys)
 - **Smart contracts:** Foundry in `contracts/` (`solc 0.8.30`, EVM `cancun`)
 
@@ -309,7 +309,7 @@ All remaining simulated or hardcoded UI data lives cleanly inside the modules be
 
 - **Public Landing Previews:** `apps/web/src/app/send-demo.tsx` and `apps/web/src/app/extension-demo.tsx` render interactive previews for logged-out visitors on `/` and `/terms` / landing sections. Keep untouched.
 - **Unreferenced Legacy Modal:** `apps/web/src/components/demo-feature-modal.tsx` has no active callers; verify before removing or leave unused.
-- **Dev/Test Harness:** `apps/web/src/lib/api/mocks.ts` (and `mocks.test.ts`) only activates when `DOTS_API_MOCKS=1` in non-production environments and throws in production. Keep for local/unit testing.
+- **Dev/Test Harness:** `apps/web/src/lib/api/mocks.ts` (and `mocks.test.ts`) only activates when `FAZER_API_MOCKS=1` (or legacy `DOTS_API_MOCKS=1`) in non-production environments and returns false in production. Keep for local/unit testing.
 
 ---
 
@@ -367,7 +367,7 @@ All remaining simulated or hardcoded UI data lives cleanly inside the modules be
 | | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_CLIENT_ID`, `TELEGRAM_CLIENT_SECRET` | Telegram `/pay` bot webhook + Login OIDC verification |
 | **Cron, Alerts & Dev/Test** | `CRON_SECRET` | Bearer token guarding `/api/cron/*` endpoints |
 | | `ALERT_WEBHOOK_URL` | Optional Slack/Discord webhook for stuck payment / escrow alerts |
-| | `DOTS_API_MOCKS`, `DOTS_DEMO` | Dev-only flags (`DOTS_API_MOCKS=1` throws in prod) |
+| | `FAZER_API_MOCKS`, `FAZER_DEMO` | Dev-only flags (legacy `DOTS_API_MOCKS` / `DOTS_DEMO` still accepted; mocks disabled in prod) |
 | | `TEST_DATABASE_URL`, `REQUIRE_DB_TESTS`, `RUN_LIVE_E2E` | Integration DB / Playwright test controls |
 
 #### Foundry Contracts (`contracts/.env`, reference `contracts/.env.example`)

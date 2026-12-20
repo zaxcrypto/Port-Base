@@ -7,7 +7,7 @@ import { authEnv } from "@/lib/auth";
 import { encodeErc20Transfer, getBaseMainnetClient, getOrCreateCdpSmartAccount, isCdpConfigured, sendCdpSponsoredCalls } from "@/lib/cdp";
 import { findCryptoTransfer, insertPendingCryptoTransfer, markCryptoTransferCompleted, markCryptoTransferFailed } from "@/lib/crypto-transfers";
 import { formatFeeUnitsExact } from "@/lib/fee-display";
-import { dotsFee, fazerSendFeeBps, splitSendAmount } from "@/lib/fees";
+import { fazerFee, fazerSendFeeBps, splitSendAmount } from "@/lib/fees";
 import { BASE_MAINNET_USDC_ADDRESS } from "@/lib/chain";
 import { computeLiveGasPreflight, reportGasEstimateDrift } from "@/lib/gas-preflight";
 import { apiError } from "@/lib/http";
@@ -166,7 +166,7 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
   // The Fazer fee (fazerSendFeeBps) is taken in the asset sent and goes to the treasury in the same
   // sponsored batch: on top of the amount when the balance covers it, otherwise deducted from it.
   // An unconfigured treasury fails closed - the send is rejected before any transaction is sent.
-  const platformFeeUnits = dotsFee(amountUnits, params.networkMode, "base");
+  const platformFeeUnits = fazerFee(amountUnits, params.networkMode, "base");
   let recipientUnits = amountUnits;
   let debitUnits = amountUnits;
   let feeMode: "added_on_top" | "deducted_from_amount" = "added_on_top";

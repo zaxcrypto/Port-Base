@@ -8,7 +8,7 @@ import { releaseArcDailySlot, reserveArcDailySlot } from "@/lib/arc-quota";
 import { authEnv } from "@/lib/auth";
 import { primaryChainIdForMode, parseUsdc } from "@/lib/chain";
 import { processAndSyncPayment } from "@/lib/claim-bridge";
-import { dotsFee } from "@/lib/fees";
+import { fazerFee } from "@/lib/fees";
 import { txUrl } from "@/lib/explorer";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
@@ -136,7 +136,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ int
         extraGasFeeUnits = BigInt(evaluated.totalFeeUnits) - platformFeeUnits;
         quote = evaluated;
       } else {
-        const fee = dotsFee(totalUnits, mode);
+        const fee = fazerFee(totalUnits, mode);
         platformFeeUnits = fee;
         quote = {
           canExecute: true,

@@ -18,7 +18,7 @@ import { claimToken, isMultiEscrow, recipientKey, refundDelaySeconds } from "./e
 import { escrowTokenAllowed as escrowTokenAllowedOnchain } from "./escrow-allowlist";
 import { catalogEntryFor, liveTransferPausedEntry } from "./tokenized-stock-catalog-server";
 import { DEFAULT_REFUND_DAYS } from "./refund-days";
-import { computeClaimFee, dotsFee, feeWithinContractCap } from "./fees";
+import { computeClaimFee, fazerFee, feeWithinContractCap } from "./fees";
 import { sha256 } from "./hash";
 import { deterministicUuid } from "./ids";
 import { log } from "./log";
@@ -126,7 +126,7 @@ export interface SendInput {
   /**
    * The exact Fazer platform fee already quoted to the user, in `totalUnits`' asset units (it is
    * part of `totalUnits`: the recipient gets `totalUnits - fee`). Absent means
-   * `dotsFee(totalUnits, mode)`, the mode-aware rate applied to the total.
+   * `fazerFee(totalUnits, mode)`, the mode-aware rate applied to the total.
    */
   platformFeeUnits?: bigint;
   /**
@@ -270,7 +270,7 @@ export async function createPayment(db: Database, deps: PaymentDeps, input: Send
   if (replay) return replay;
 
   // The deposit fee is capped on-chain at 1% of the total, so refuse a platform fee it would reject.
-  const platformFeeUnits = input.platformFeeUnits ?? dotsFee(input.totalUnits, mode);
+  const platformFeeUnits = input.platformFeeUnits ?? fazerFee(input.totalUnits, mode);
   if (mode === "mainnet" && !feeWithinContractCap(input.totalUnits, platformFeeUnits)) {
     return { ok: false, reason: "non_positive_amount" };
   }

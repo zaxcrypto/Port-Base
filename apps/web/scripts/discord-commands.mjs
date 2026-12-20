@@ -1,6 +1,6 @@
 // Registers the Fazer bot's slash commands with Discord. Run it once, and again whenever they change:
 //   DISCORD_APPLICATION_ID=... DISCORD_BOT_TOKEN=... pnpm discord:commands
-// or, against Railway's variables: railway run -s dots-web pnpm --filter @dots-pay/web discord:commands
+// or, against Railway's variables: railway run -s dots-web pnpm --filter @fazer/web discord:commands
 //
 // Registering replaces the application's global commands with exactly these. It prints the command names
 // Discord answers with, never the token.

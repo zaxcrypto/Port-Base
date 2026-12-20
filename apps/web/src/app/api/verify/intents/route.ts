@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { wallets } from "@/db/schema";
 import { evaluateSendQuote } from "@/lib/send-quote";
 import { sendDeps } from "@/lib/send-deps";
-import { dotsFee } from "@/lib/fees";
+import { fazerFee } from "@/lib/fees";
 import { badRequest, apiError, guarded } from "@/lib/http";
 import { parseAssetUnits } from "@/lib/parse-asset-units";
 import { primaryChainIdForMode, parseUsdc } from "@/lib/chain";
@@ -123,7 +123,7 @@ export async function POST(request: Request) {
       if (balance === null || balance === undefined || balance < amountUnits) {
         return apiError(409, "QUOTE_UNAVAILABLE", `Insufficient ${asset.symbol} balance. Check your balance and try again.`);
       }
-      const fee = dotsFee(amountUnits, mode);
+      const fee = fazerFee(amountUnits, mode);
       quotedFeeUnits = fee.toString();
       quotedDebitUnits = amountUnits.toString();
       quotedReceiveUnits = (amountUnits - fee).toString();
