@@ -1,3 +1,6 @@
+import { TOKEN_ICON_DATA_URIS } from "@/lib/token-icons";
+import { bareTickerOf } from "@/lib/tokenized-stock-catalog";
+
 export interface TokenMetadata {
   symbol: string;
   name: string;
@@ -8,6 +11,13 @@ export interface TokenMetadata {
 }
 
 export const TOKEN_REGISTRY: Record<string, TokenMetadata> = {
+  ETH: {
+    symbol: "ETH",
+    name: "Ethereum",
+    decimals: 18,
+    logo: TOKEN_ICON_DATA_URIS.ETH,
+    chain: "Base",
+  },
   USDC: {
     symbol: "USDC",
     name: "USD Coin",
@@ -92,7 +102,16 @@ export function getTokenLogo(symbol: string): string {
   if (norm === "susdai") return "/brand/tokens/susdai.svg";
   if (norm === "pst") return "/brand/tokens/pst.svg";
   if (norm === "morpho") return "/brand/tokens/morpho.svg";
+  if (norm === "cbbtc") return "/brand/tokens/cbbtc.svg";
+  if (norm === "wbtc") return "/brand/tokens/wbtc.svg";
+  if (norm === "wsteth") return "/brand/tokens/wsteth.svg";
+  if (norm === "tbtc") return "/brand/tokens/tbtc.svg";
+  if (norm === "usde") return "/brand/tokens/usde.svg";
+  if (norm === "susde") return "/brand/tokens/susde.svg";
   if (norm === "arc") return "/brand/arc-network.svg";
   if (norm === "usdc") return "/brand/usdc-token.svg";
+  const upper = symbol.toUpperCase();
+  const inlined = TOKEN_ICON_DATA_URIS[upper] ?? TOKEN_ICON_DATA_URIS[bareTickerOf(symbol).toUpperCase()];
+  if (inlined) return inlined;
   return TOKEN_REGISTRY[symbol]?.logo || `/brand/tokens/${norm}.svg`;
 }

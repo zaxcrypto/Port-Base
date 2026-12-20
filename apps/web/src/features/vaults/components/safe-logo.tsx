@@ -14,9 +14,15 @@ interface SafeLogoProps {
 }
 
 export function SafeLogo({ src, symbol, size = 20 }: SafeLogoProps) {
+  const resolvedSrc = src || getTokenLogo(symbol);
   const [failed, setFailed] = useState(false);
+  const [prevSrc, setPrevSrc] = useState(resolvedSrc);
+  if (resolvedSrc !== prevSrc) {
+    setPrevSrc(resolvedSrc);
+    if (failed) setFailed(false);
+  }
 
-  if (!src || failed) {
+  if (!resolvedSrc || failed) {
     return (
       <span className="size-full flex items-center justify-center bg-muted text-muted-foreground text-[8px] font-bold leading-none select-none">
         {symbol.slice(0, 2).toUpperCase()}
@@ -26,7 +32,7 @@ export function SafeLogo({ src, symbol, size = 20 }: SafeLogoProps) {
 
   return (
     <Image
-      src={src}
+      src={resolvedSrc}
       alt={symbol}
       width={size}
       height={size}
