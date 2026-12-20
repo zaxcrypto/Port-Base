@@ -36,6 +36,13 @@ export const ORB_SITES_SYNC_MESSAGE = "fazer/orb-sites/sync";
 /** From any extension surface to the worker: open the Orb Websites settings page. */
 export const ORB_OPEN_OPTIONS_MESSAGE = "fazer/orb-sites/open-options";
 
+/** Framed Settings <-> panel.html bridge messages for managing Orb Websites in-app. */
+export const ORB_SITES_GET_MESSAGE = "fazer/orb-sites/get";
+export const ORB_SITES_STATE_MESSAGE = "fazer/orb-sites/state";
+export const ORB_SITES_ADD_MESSAGE = "fazer/orb-sites/add";
+export const ORB_SITES_REMOVE_MESSAGE = "fazer/orb-sites/remove";
+export const ORB_SITES_SET_ALL_MESSAGE = "fazer/orb-sites/set-all";
+
 export interface OrbSitesPrefs {
   customDomains: string[];
   allSites: boolean;

@@ -71,7 +71,7 @@ describe("Extension startup latency optimizations", () => {
     const panel = readExt("src/panel.ts");
     assert.match(
       panel,
-      /Promise\.all\(\[\s*chrome\.storage\.local\.get\(SYNC_KEY\),\s*chrome\.storage\.session\.get\(\[OPEN_KEY, OPEN_CONSUMED_KEY\]\),?\s*\]\)/,
+      /Promise\.all\(\[\s*chrome\.storage\.local\.get\(\[SYNC_KEY, UNIFIED_STATE_KEY\]\),\s*chrome\.storage\.session\.get\(\[OPEN_KEY, OPEN_CONSUMED_KEY\]\),?\s*\]\)/,
     );
   });
 

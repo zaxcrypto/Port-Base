@@ -95,6 +95,10 @@ import { mirrorAppLockSyncHintToServerTruth } from "./app-lock-mirror.ts";
 import {
   isOpenSidePanelMessage,
 } from "./extension-mode.ts";
+import {
+  buildInstallOnboardingUrl,
+  shouldOpenInstallOnboarding,
+} from "./install-onboarding.ts";
 import { assertRuntimeWebOrigin, purgeLocalOriginsFromStorage } from "./origin.ts";
 import {
   asUnifiedState,
@@ -3007,10 +3011,14 @@ async function resyncOrbSites(): Promise<void> {
   await syncDynamicOrbScripts(asOrbSitesPrefs(stored[ORB_SITES_KEY]), chrome.scripting, WEB_ORIGIN);
 }
 
-chrome.runtime.onInstalled?.addListener(() => {
+chrome.runtime.onInstalled?.addListener((details) => {
   void purgeLocalOriginsFromStorage(chrome.storage.local, WEB_ORIGIN);
   void chrome.alarms?.clear(ORB_POLL_ALARM);
   void resyncOrbSites();
+  if (shouldOpenInstallOnboarding(details)) {
+    void syncUnifiedFromServer({ force: true });
+    void chrome.tabs?.create({ url: buildInstallOnboardingUrl(WEB_ORIGIN), active: true }).catch(() => undefined);
+  }
 });
 chrome.runtime.onStartup?.addListener(() => {
   void purgeLocalOriginsFromStorage(chrome.storage.local, WEB_ORIGIN);

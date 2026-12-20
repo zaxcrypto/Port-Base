@@ -5,7 +5,21 @@ import {
   isOpenSidePanelMessage,
   OPEN_SIDE_PANEL_MESSAGE,
 } from "./extension-mode.ts";
-import { ORB_OPEN_OPTIONS_MESSAGE } from "./orb-sites.ts";
+import {
+  ALL_SITES_ORIGINS,
+  asOrbSitesPrefs,
+  domainToMatchPatterns,
+  normalizeCustomDomain,
+  ORB_OPEN_OPTIONS_MESSAGE,
+  ORB_SITES_ADD_MESSAGE,
+  ORB_SITES_GET_MESSAGE,
+  ORB_SITES_KEY,
+  ORB_SITES_REMOVE_MESSAGE,
+  ORB_SITES_SET_ALL_MESSAGE,
+  ORB_SITES_STATE_MESSAGE,
+  ORB_SITES_SYNC_MESSAGE,
+  type OrbSitesPrefs,
+} from "./orb-sites.ts";
 import {
   asFloatingPrefs,
   asSyncHint,
@@ -18,14 +32,148 @@ import {
   SYNC_KEY,
 } from "./messages.ts";
 
+let activePermissionSheet: HTMLElement | null = null;
+
+function showPermissionConfirmSheet(origins: string[], label: string): Promise<boolean> {
+  if (typeof document === "undefined" || !document.body) return Promise.resolve(false);
+  activePermissionSheet?.remove();
+  activePermissionSheet = null;
+
+  return new Promise((resolve) => {
+    const isDark = document.documentElement.dataset.theme === "dark";
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--fazer-brand").trim() || "#33b7dd";
+
+    const host = document.createElement("div");
+    host.setAttribute("data-fazer-orb-permission", "true");
+    host.style.cssText = [
+      "position:fixed",
+      "inset:0",
+      "z-index:2147483647",
+      "display:flex",
+      "flex-direction:column",
+      "justify-content:flex-end",
+      "align-items:center",
+      "backdrop-filter:blur(12px)",
+      "-webkit-backdrop-filter:blur(12px)",
+      "background:transparent",
+      "font-family:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif",
+    ].join(";");
+
+    const sheet = document.createElement("div");
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-modal", "true");
+    sheet.style.cssText = [
+      "width:100%",
+      "max-width:480px",
+      "border-radius:36px 36px 0 0",
+      `background:${isDark ? "#0d0d11" : "#ffffff"}`,
+      `color:${isDark ? "#f4f2f8" : "#0d1017"}`,
+      `border-top:1px solid ${isDark ? "#202327" : "#e3e6eb"}`,
+      "box-shadow:0 -12px 40px rgba(0,0,0,0.18)",
+      "padding:12px 20px 24px",
+      "display:flex",
+      "flex-direction:column",
+      "gap:16px",
+      "box-sizing:border-box",
+    ].join(";");
+
+    const handle = document.createElement("div");
+    handle.style.cssText = [
+      "width:48px",
+      "height:6px",
+      "border-radius:9999px",
+      `background:${isDark ? "#334155" : "#cbd5e1"}`,
+      "margin:0 auto",
+    ].join(";");
+
+    const title = document.createElement("h2");
+    title.textContent = `Allow ${label}`;
+    title.style.cssText = [
+      "margin:0",
+      "text-align:center",
+      "font-size:17px",
+      "font-weight:700",
+      "letter-spacing:-0.02em",
+      "overflow:hidden",
+      "text-overflow:ellipsis",
+      "white-space:nowrap",
+    ].join(";");
+
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:10px;";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.style.cssText = [
+      "height:42px",
+      "border-radius:9999px",
+      `border:1px solid ${isDark ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.1)"}`,
+      `background:${isDark ? "#12151c" : "#ffffff"}`,
+      `color:${isDark ? "#ffffff" : "#0d1017"}`,
+      "font:600 14px/1 inherit",
+      "cursor:pointer",
+    ].join(";");
+
+    const allowBtn = document.createElement("button");
+    allowBtn.type = "button";
+    allowBtn.textContent = "Allow";
+    allowBtn.style.cssText = [
+      "height:42px",
+      "border-radius:9999px",
+      "border:0",
+      `background:${accent}`,
+      "color:#ffffff",
+      "font:600 14px/1 inherit",
+      "cursor:pointer",
+    ].join(";");
+
+    let settled = false;
+    const finish = (granted: boolean): void => {
+      if (settled) return;
+      settled = true;
+      host.remove();
+      if (activePermissionSheet === host) activePermissionSheet = null;
+      resolve(granted);
+    };
+
+    host.addEventListener("click", (event) => {
+      if (event.target === host) finish(false);
+    });
+    cancelBtn.addEventListener("click", () => finish(false));
+    allowBtn.addEventListener("click", () => {
+      void chrome.permissions
+        .request({ origins })
+        .then((granted) => finish(granted))
+        .catch(() => finish(false));
+    });
+
+    actions.append(cancelBtn, allowBtn);
+    sheet.append(handle, title, actions);
+    host.append(sheet);
+    document.body.append(host);
+    activePermissionSheet = host;
+  });
+}
+
+async function requestHostPermissionWithFallback(origins: string[], label: string): Promise<boolean> {
+  if (!chrome.permissions?.request) return false;
+  const already = await chrome.permissions.contains?.({ origins }).catch(() => false);
+  if (already) return true;
+  try {
+    return await chrome.permissions.request({ origins });
+  } catch {
+    return await showPermissionConfirmSheet(origins, label);
+  }
+}
+
 /**
- * The website's settings, in the side panel, can show and change the floating orb toggle that
- * belongs to the extension. Only messages from this page's own frame, at the Fazer site's origin,
- * count.
+ * The website's settings, in the side panel, can show and change the floating orb toggle and
+ * Orb Websites allowlist that belong to the extension. Only messages from this page's own frame,
+ * at the Fazer site's origin, count.
  *
- * It also relays the website's one navigation request - open the wallet in the browser's side
- * panel - to the worker. The message carries nothing but its type, so there is nothing to
- * validate beyond the exact shape.
+ * It also relays the website's navigation requests - open the wallet in the browser's side
+ * panel, or open the Orb Websites options tab - to the worker.
  */
 export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): void {
   function applySyncHint(): void {
@@ -40,6 +188,22 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
     const stored = await readLocalStorage(FLOATING_KEY);
     const state: FloatingState = { type: "fazer/floating", visible: !asFloatingPrefs(stored[FLOATING_KEY]).hidden };
     postToFrame(frame, webOrigin, state);
+  }
+
+  async function readOrbSites(): Promise<OrbSitesPrefs> {
+    const stored = await readLocalStorage(ORB_SITES_KEY);
+    return asOrbSitesPrefs(stored[ORB_SITES_KEY]);
+  }
+
+  async function tellOrbSites(error: string | null = null): Promise<void> {
+    const prefs = await readOrbSites();
+    postToFrame(frame, webOrigin, { type: ORB_SITES_STATE_MESSAGE, prefs, error });
+  }
+
+  async function saveOrbSites(next: OrbSitesPrefs): Promise<void> {
+    await writeLocalStorage({ [ORB_SITES_KEY]: next });
+    void sendRuntimeMessage({ type: ORB_SITES_SYNC_MESSAGE });
+    await tellOrbSites(null);
   }
 
   window.addEventListener("message", (event) => {
@@ -73,13 +237,65 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
       })();
     } else if (isOpenSidePanelMessage(message)) {
       void sendRuntimeMessage({ type: OPEN_SIDE_PANEL_MESSAGE });
-    } else if (
-      typeof message === "object" &&
-      message !== null &&
-      Object.keys(message).length === 1 &&
-      (message as Record<string, unknown>).type === ORB_OPEN_OPTIONS_MESSAGE
-    ) {
-      void sendRuntimeMessage({ type: ORB_OPEN_OPTIONS_MESSAGE });
+    } else if (typeof message === "object" && message !== null) {
+      const data = message as Record<string, unknown>;
+      const keys = Object.keys(data);
+      if (keys.length === 1 && data.type === ORB_OPEN_OPTIONS_MESSAGE) {
+        void sendRuntimeMessage({ type: ORB_OPEN_OPTIONS_MESSAGE });
+      } else if (keys.length === 1 && data.type === ORB_SITES_GET_MESSAGE) {
+        void tellOrbSites(null);
+      } else if (data.type === ORB_SITES_ADD_MESSAGE && typeof data.domain === "string") {
+        void (async () => {
+          const clean = normalizeCustomDomain(data.domain as string);
+          if (!clean) {
+            await tellOrbSites("Enter a valid domain like tradingview.com.");
+            return;
+          }
+          const prefs = await readOrbSites();
+          if (prefs.customDomains.includes(clean)) {
+            await tellOrbSites("Already added.");
+            return;
+          }
+          const granted = await requestHostPermissionWithFallback(domainToMatchPatterns(clean), clean);
+          if (!granted) {
+            await tellOrbSites("Permission not granted.");
+            return;
+          }
+          await saveOrbSites({ ...prefs, customDomains: [...prefs.customDomains, clean] });
+        })();
+      } else if (data.type === ORB_SITES_REMOVE_MESSAGE && typeof data.domain === "string") {
+        void (async () => {
+          const clean = normalizeCustomDomain(data.domain as string);
+          if (!clean) {
+            await tellOrbSites(null);
+            return;
+          }
+          const prefs = await readOrbSites();
+          const next: OrbSitesPrefs = {
+            ...prefs,
+            customDomains: prefs.customDomains.filter((entry) => entry !== clean),
+          };
+          await saveOrbSites(next);
+          if (!next.allSites) {
+            void chrome.permissions?.remove?.({ origins: domainToMatchPatterns(clean) }).catch(() => {});
+          }
+        })();
+      } else if (data.type === ORB_SITES_SET_ALL_MESSAGE && typeof data.allSites === "boolean") {
+        const nextAllSites = data.allSites;
+        void (async () => {
+          const prefs = await readOrbSites();
+          if (nextAllSites) {
+            const granted = await requestHostPermissionWithFallback([...ALL_SITES_ORIGINS], "All Websites");
+            if (!granted) {
+              await tellOrbSites("Permission not granted.");
+              return;
+            }
+          } else {
+            await chrome.permissions?.remove?.({ origins: [...ALL_SITES_ORIGINS] }).catch(() => {});
+          }
+          await saveOrbSites({ ...prefs, allSites: nextAllSites });
+        })();
+      }
     }
   });
 
@@ -90,6 +306,9 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
       document.documentElement.dataset.theme = sync.theme;
       document.documentElement.style.setProperty("--fazer-brand", BRAND_PALETTES[sync.palette].base);
       postToFrame(frame, webOrigin, { type: FAZER_THEME, theme: sync.theme, palette: sync.palette });
+    }
+    if (ORB_SITES_KEY in changes) {
+      void tellOrbSites(null);
     }
   });
 

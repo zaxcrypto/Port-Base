@@ -15,6 +15,7 @@ import {
 } from "./messages.ts";
 import { connectUnifiedIframeBridge } from "./iframe-bridge.ts";
 import { connectSettings } from "./settings-bridge.ts";
+import { asUnifiedState, UNIFIED_STATE_KEY } from "./sync-store.ts";
 
 /** Website origin, injected at build time (FAZER_WEB_ORIGIN). */
 declare const WEB_ORIGIN: string;
@@ -28,6 +29,7 @@ declare const WEB_ORIGIN: string;
 const frame = document.getElementById("site") as HTMLIFrameElement;
 const load = revealWhenReady(frame, WEB_ORIGIN);
 let sync: SyncHint = DEFAULT_SYNC_HINT;
+let unifiedSignedIn = false;
 
 function applySync(): void {
   document.documentElement.dataset.theme = sync.theme;
@@ -36,10 +38,11 @@ function applySync(): void {
 
 function show(view: PanelView): void {
   applySync();
+  const signedInHint = sync.signedIn || unifiedSignedIn;
   load(
     sync.updatedAt > 0
-      ? panelUrl(WEB_ORIGIN, view, sync.theme, { surface: "sidepanel", palette: sync.palette })
-      : panelUrl(WEB_ORIGIN, view, undefined, { surface: "sidepanel" }),
+      ? panelUrl(WEB_ORIGIN, view, sync.theme, { surface: "sidepanel", palette: sync.palette, signedInHint })
+      : panelUrl(WEB_ORIGIN, view, undefined, { surface: "sidepanel", signedInHint }),
   );
 }
 
@@ -68,9 +71,14 @@ connectSettings(frame, WEB_ORIGIN);
 connectUnifiedIframeBridge(frame, WEB_ORIGIN);
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !(SYNC_KEY in changes)) return;
-  sync = asSyncHint(changes[SYNC_KEY].newValue);
-  applySync();
+  if (area !== "local") return;
+  if (UNIFIED_STATE_KEY in changes) {
+    unifiedSignedIn = asUnifiedState(changes[UNIFIED_STATE_KEY].newValue).auth.authenticated;
+  }
+  if (SYNC_KEY in changes) {
+    sync = asSyncHint(changes[SYNC_KEY].newValue);
+    applySync();
+  }
 });
 
 // A press of Pay or of the wallet button while the panel is open moves it there.
@@ -84,11 +92,12 @@ chrome.storage.session.onChanged.addListener((changes) => {
 // Merely opening the panel always lands on the wallet - never on a profile payment screen, and no
 // profile is ever probed just because the tab beside the panel happens to be on one.
 void (async () => {
-  const [storedSync, stored] = await Promise.all([
-    chrome.storage.local.get(SYNC_KEY),
+  const [storedLocal, stored] = await Promise.all([
+    chrome.storage.local.get([SYNC_KEY, UNIFIED_STATE_KEY]),
     chrome.storage.session.get([OPEN_KEY, OPEN_CONSUMED_KEY]),
   ]);
-  sync = asSyncHint(storedSync[SYNC_KEY]);
+  sync = asSyncHint(storedLocal[SYNC_KEY]);
+  unifiedSignedIn = asUnifiedState(storedLocal[UNIFIED_STATE_KEY]).auth.authenticated;
   applySync();
   consumedAt = asConsumedAt(stored[OPEN_CONSUMED_KEY]);
   const request: unknown = stored[OPEN_KEY];

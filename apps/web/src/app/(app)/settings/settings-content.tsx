@@ -22,7 +22,6 @@ import { toast } from "@/components/dynamic-island-toast";
 import { Switch } from "@/components/ui/switch";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import {
-  openExtensionOrbWebsites,
   useFloatingButton,
   useInExtensionFrame,
 } from "@/lib/use-floating-button";
@@ -30,6 +29,7 @@ import { useLiveWallet } from "@/lib/use-live-wallet";
 import { DangerZoneSection } from "./delete-account-wizard";
 import { GoogleAccountRow } from "./google-account";
 import { NetworkModeSection } from "./network-mode-section";
+import { OrbWebsitesDrawer } from "./orb-websites-drawer";
 import { PersonalizationSettings } from "./personalization-settings";
 import { PlatformAccountRows } from "./platform-accounts";
 import { Group, Row, RowIcon, Value } from "./rows";
@@ -149,6 +149,7 @@ function WalletKeysRows() {
 
 function ExtensionSettingsRows() {
   const floating = useFloatingButton();
+  const [orbOpen, setOrbOpen] = useState(false);
   return (
     <>
       {floating.visible !== null ? (
@@ -166,7 +167,7 @@ function ExtensionSettingsRows() {
       ) : null}
       <button
         type="button"
-        onClick={openExtensionOrbWebsites}
+        onClick={() => setOrbOpen(true)}
         className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/40 active:bg-muted/60 transition-colors cursor-pointer select-none"
       >
         <span className="flex items-center gap-3 min-w-0">
@@ -175,6 +176,7 @@ function ExtensionSettingsRows() {
         </span>
         <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" aria-hidden="true" />
       </button>
+      <OrbWebsitesDrawer isOpen={orbOpen} onClose={() => setOrbOpen(false)} />
     </>
   );
 }
