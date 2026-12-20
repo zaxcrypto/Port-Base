@@ -338,9 +338,9 @@ test("background wiring: service answers widget messages with no credentials", (
   assert.ok(backgroundSrc.includes("chrome.storage.session"), "session cache backing");
 });
 
-test("manifest permissions are unchanged from the 0.2.4 store set", () => {
+test("manifest permissions stay minimal without unused activeTab", () => {
   const manifest = JSON.parse(manifestSrc) as { permissions: string[]; host_permissions?: string[] };
-  assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "idle", "notifications", "offscreen", "scripting", "sidePanel", "storage"]);
+  assert.deepEqual([...manifest.permissions].sort(), ["idle", "notifications", "offscreen", "scripting", "sidePanel", "storage"]);
   assert.equal(manifest.host_permissions, undefined, "host permissions come from the build, never the source manifest");
 });
 

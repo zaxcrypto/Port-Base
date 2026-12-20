@@ -25,7 +25,6 @@
     "idle",
     "offscreen",
     "notifications",
-    "activeTab",
     "scripting"
   ],
   "background": {
