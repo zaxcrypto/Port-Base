@@ -216,7 +216,7 @@ export function WalletOverview({
   const { netWorthUsd: defiNetWorthUsd, requestVaultData } = useVaults();
   const { isHidden: isAssetHidden } = useAssetVisibility();
   useEffect(() => {
-    if (networkMode === "mainnet" && session.status === "signed-in") {
+    if (networkMode === "mainnet" && (session.status === "signed-in" || session.status === "loading")) {
       requestVaultData();
     }
   }, [networkMode, session.status, requestVaultData]);
@@ -284,7 +284,13 @@ export function WalletOverview({
         chainId === primaryChain || !allowedChains.has(chainId) ? sum : sum + (entry?.usdc ?? 0),
       0,
     );
-    return arc + others;
+    return portfolioHeroTotal({
+      stablecoinTotal: arc + others,
+      tokenizedStockTotal,
+      ethUsdValue,
+      defiNetWorthUsd,
+      mainnet: networkMode === "mainnet",
+    });
   })();
   const display = resolveWalletDisplay({
     liveTotal,

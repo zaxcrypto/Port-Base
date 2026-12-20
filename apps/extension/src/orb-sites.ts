@@ -36,6 +36,9 @@ export const ORB_SITES_SYNC_MESSAGE = "fazer/orb-sites/sync";
 /** From any extension surface to the worker: open the Orb Websites settings page. */
 export const ORB_OPEN_OPTIONS_MESSAGE = "fazer/orb-sites/open-options";
 
+/** Maximum number of custom domains allowed in the Orb Websites list. */
+export const MAX_CUSTOM_ORB_DOMAINS = 50;
+
 /** Framed Settings <-> panel.html bridge messages for managing Orb Websites in-app. */
 export const ORB_SITES_GET_MESSAGE = "fazer/orb-sites/get";
 export const ORB_SITES_STATE_MESSAGE = "fazer/orb-sites/state";
@@ -54,6 +57,7 @@ export function asOrbSitesPrefs(raw: unknown): OrbSitesPrefs {
   const { customDomains, allSites } = raw as Record<string, unknown>;
   if (Array.isArray(customDomains)) {
     for (const entry of customDomains) {
+      if (prefs.customDomains.length >= MAX_CUSTOM_ORB_DOMAINS) break;
       const domain = typeof entry === "string" ? normalizeCustomDomain(entry) : null;
       if (domain && !prefs.customDomains.includes(domain)) prefs.customDomains.push(domain);
     }

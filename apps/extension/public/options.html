@@ -16,8 +16,14 @@
         --edge: #e3e6eb;
         --hairline: rgba(13, 16, 23, 0.08);
         --fazer-brand: #33b7dd;
+        --fazer-sphere: radial-gradient(circle at 32% 28%, #e0f7fe 0%, #67d0ee 24%, #33b7dd 52%, #16708b 100%);
         --danger: #dc2626;
         --switch-track: #d5d9e0;
+        --btn-bg: #ffffff;
+        --btn-ink: #0d1017;
+        --btn-edge: rgba(0, 0, 0, 0.1);
+        --btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        --btn-hover: #f9fafb;
       }
       :root[data-theme="dark"] {
         color-scheme: dark;
@@ -30,6 +36,11 @@
         --hairline: rgba(255, 255, 255, 0.08);
         --danger: #dc2626;
         --switch-track: #2a2d35;
+        --btn-bg: #12151c;
+        --btn-ink: #ffffff;
+        --btn-edge: rgba(255, 255, 255, 0.15);
+        --btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+        --btn-hover: #1a1e27;
       }
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme="light"]) {
@@ -42,6 +53,11 @@
           --edge: #202327;
           --hairline: rgba(255, 255, 255, 0.08);
           --switch-track: #2a2d35;
+          --btn-bg: #12151c;
+          --btn-ink: #ffffff;
+          --btn-edge: rgba(255, 255, 255, 0.15);
+          --btn-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+          --btn-hover: #1a1e27;
         }
       }
       * { box-sizing: border-box; }
@@ -62,7 +78,50 @@
         margin-bottom: 28px;
         text-align: center;
       }
-      header img { width: 44px; height: 44px; border-radius: 12px; }
+      .orb-preview {
+        position: relative;
+        width: 52px;
+        height: 52px;
+      }
+      .orb {
+        position: absolute;
+        inset: 2px;
+        border-radius: 50%;
+        background: var(--fazer-sphere);
+        box-shadow:
+          inset 0 -3px 8px rgb(0 0 0 / 0.24),
+          inset 0 2px 4px rgb(255 255 255 / 0.34),
+          0 6px 18px -4px rgb(13 16 23 / 0.32);
+        animation: dots-float 3.6s ease-in-out infinite;
+      }
+      .eyes {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 17%;
+      }
+      .eye {
+        width: 13%;
+        height: 26%;
+        border-radius: 9999px;
+        background: #ffffff;
+        box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.22);
+        transform-origin: center;
+        animation: orb-blink 4.2s ease-in-out infinite;
+      }
+      @keyframes dots-float {
+        0%, 100% { transform: translateY(1.5px); }
+        50% { transform: translateY(-1.5px); }
+      }
+      @keyframes orb-blink {
+        0%, 92%, 100% { transform: scaleY(1); }
+        95%, 97% { transform: scaleY(0.12); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .orb, .eye { animation: none !important; }
+      }
       h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.03em; }
       .group { margin-top: 24px; }
       .group-title {
@@ -153,19 +212,20 @@
       button[type="submit"] {
         height: 40px;
         padding: 0 22px;
-        border: 0;
+        border: 1px solid var(--btn-edge);
         border-radius: 9999px;
-        background: var(--fazer-brand);
-        color: #ffffff;
+        background: var(--btn-bg);
+        color: var(--btn-ink);
         font: inherit;
         font-size: 13.5px;
         font-weight: 600;
         cursor: pointer;
         flex-shrink: 0;
-        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 2px 6px rgba(0, 0, 0, 0.18);
+        box-shadow: var(--btn-shadow);
+        transition: background 0.15s ease, transform 0.12s ease;
       }
-      button[type="submit"]:hover { opacity: 0.92; }
-      button[type="submit"]:active { transform: scale(0.97); }
+      button[type="submit"]:hover { background: var(--btn-hover); }
+      button[type="submit"]:active { transform: scale(0.96); }
       .error {
         margin: 0;
         padding: 0 18px 12px;
@@ -236,7 +296,14 @@
   <body>
     <main>
       <header>
-        <img src="fazer-icon-3d.svg" alt="Fazer" />
+        <div class="orb-preview" aria-hidden="true">
+          <div class="orb">
+            <span class="eyes">
+              <span class="eye"></span>
+              <span class="eye"></span>
+            </span>
+          </div>
+        </div>
         <h1>Orb Websites</h1>
       </header>
 

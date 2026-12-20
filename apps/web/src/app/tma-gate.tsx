@@ -58,7 +58,10 @@ export function TmaGate({ children }: { children: React.ReactNode }) {
     <>
       <div
         data-tma-splash
-        className={cn("min-h-dvh place-items-center bg-background", showSplash && !splashTimedOut ? "grid" : "hidden")}
+        className={cn(
+          "fixed inset-0 z-[220] place-items-center bg-white dark:bg-[#080a0f] [--shimmer-veil:#ffffff] dark:[--shimmer-veil:#080a0f]",
+          showSplash && !splashTimedOut ? "grid" : "hidden",
+        )}
       >
         {/* Mounted only while it can show (server HTML + hydration, then while the splash is up), so
             its shimmer starts at the shared boot phase instead of animating invisibly while hidden. */}

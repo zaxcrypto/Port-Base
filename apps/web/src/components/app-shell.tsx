@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { MainRouteViewport, NavTransitionProvider, RailNav, TabBar } from "@/components/app-nav";
 import { AsideQuickStart } from "@/components/aside-quick-start";
+import { FazerBootScreen } from "@/components/fazer-boot";
 import { RequireSession } from "@/components/session";
 import { ShellAppLockGate } from "@/components/shell-app-lock-gate";
 import { WalletPromoBanner } from "@/components/wallet-promo-banner";
@@ -48,7 +49,7 @@ export function AppShell({
 
   if (!protect) return shell;
   return (
-    <RequireSession fallback={null}>
+    <RequireSession fallback={<FazerBootScreen />}>
       <ShellAppLockGate>{shell}</ShellAppLockGate>
     </RequireSession>
   );

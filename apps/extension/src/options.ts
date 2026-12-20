@@ -1,10 +1,11 @@
-import { BRAND_PALETTES } from "./brand.ts";
+import { BRAND_PALETTES, sphereGradient } from "./brand.ts";
 import { asSyncHint, SYNC_KEY } from "./messages.ts";
 import {
   ALL_SITES_ORIGINS,
   asOrbSitesPrefs,
   DEFAULT_ORB_MATCHES,
   domainToMatchPatterns,
+  MAX_CUSTOM_ORB_DOMAINS,
   normalizeCustomDomain,
   ORB_SITES_KEY,
   ORB_SITES_SYNC_MESSAGE,
@@ -45,6 +46,7 @@ function applySyncTheme(raw: unknown): void {
   const sync = asSyncHint(raw);
   document.documentElement.dataset.theme = sync.theme;
   document.documentElement.style.setProperty("--fazer-brand", BRAND_PALETTES[sync.palette].base);
+  document.documentElement.style.setProperty("--fazer-sphere", sphereGradient(sync.palette));
 }
 
 function renderDefaults(): void {
@@ -95,6 +97,10 @@ async function addDomain(input: string): Promise<void> {
   }
   if (prefs.customDomains.includes(domain)) {
     showError("Already added.");
+    return;
+  }
+  if (prefs.customDomains.length >= MAX_CUSTOM_ORB_DOMAINS) {
+    showError(`You can add up to ${MAX_CUSTOM_ORB_DOMAINS} websites.`);
     return;
   }
   showError("");

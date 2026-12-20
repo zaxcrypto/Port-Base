@@ -9,6 +9,7 @@ import {
   ALL_SITES_ORIGINS,
   asOrbSitesPrefs,
   domainToMatchPatterns,
+  MAX_CUSTOM_ORB_DOMAINS,
   normalizeCustomDomain,
   ORB_OPEN_OPTIONS_MESSAGE,
   ORB_SITES_ADD_MESSAGE,
@@ -254,6 +255,10 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
           const prefs = await readOrbSites();
           if (prefs.customDomains.includes(clean)) {
             await tellOrbSites("Already added.");
+            return;
+          }
+          if (prefs.customDomains.length >= MAX_CUSTOM_ORB_DOMAINS) {
+            await tellOrbSites(`You can add up to ${MAX_CUSTOM_ORB_DOMAINS} websites.`);
             return;
           }
           const granted = await requestHostPermissionWithFallback(domainToMatchPatterns(clean), clean);

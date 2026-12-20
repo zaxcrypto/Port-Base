@@ -1824,3 +1824,38 @@ html[data-android-webview="true"] [data-action-circle] svg {
     fill: var(--hero-grad-from);
   }
 }
+
+/* Floating Fazer Orb preview icon animations (settings & Orb Websites). */
+@keyframes fazer-orb-float {
+  0%, 100% {
+    transform: translateY(1.5px);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes fazer-orb-blink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  95%, 97% {
+    transform: scaleY(0.12);
+  }
+}
+
+.fazer-orb-float {
+  animation: fazer-orb-float 3.6s ease-in-out infinite;
+}
+
+.fazer-orb-eye-blink {
+  transform-origin: center;
+  animation: fazer-orb-blink 4.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fazer-orb-float,
+  .fazer-orb-eye-blink {
+    animation: none !important;
+  }
+}
