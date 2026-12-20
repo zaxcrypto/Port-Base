@@ -35,7 +35,7 @@ const headers = (token?: string): Record<string, string> => ({
   accept: "application/vnd.github+json",
   "x-github-api-version": "2022-11-28",
   // GitHub refuses requests without one.
-  "user-agent": "dots-pay",
+  "user-agent": "fazerpay",
   ...(token ? { authorization: `Bearer ${token}` } : {}),
 });
 

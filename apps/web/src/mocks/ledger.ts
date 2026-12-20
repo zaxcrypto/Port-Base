@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
  * so repeated mock calls stay consistent within a dev server process.
  */
 const mockUsdcBalance: { value: number } = ((globalThis as { __fazerMockLedgerUsdc?: { value: number } }).__fazerMockLedgerUsdc ??= { value: 25 });
+const mockEthBalance: { value: number } = ((globalThis as { __fazerMockLedgerEth?: { value: number } }).__fazerMockLedgerEth ??= { value: 0.0234 });
 // Seeded with the same fractional blue-chip spread /api/tokenized-stocks advertises, keyed by
 // bare ticker; lookups normalize canonical symbols ("NVDAc") down to the bare key so swap and
 // vault debits/credits and the portfolio read all share ONE mutable map.
@@ -50,6 +51,24 @@ export function creditMockBalance(amount: string): void {
   if (Number.isFinite(numeric) && numeric > 0) {
     mockUsdcBalance.value = Number((mockUsdcBalance.value + numeric).toFixed(6));
   }
+}
+
+export function mockEthBalanceNumber(): number {
+  return mockEthBalance.value;
+}
+
+export function debitMockEth(amount: string): boolean {
+  const numeric = Number(amount);
+  if (!Number.isFinite(numeric) || numeric <= 0 || numeric > mockEthBalance.value + 1e-12) return false;
+  mockEthBalance.value = Number(Math.max(0, mockEthBalance.value - numeric).toFixed(8));
+  return true;
+}
+
+export function creditMockEth(amount: string): boolean {
+  const numeric = Number(amount);
+  if (!Number.isFinite(numeric) || numeric <= 0) return false;
+  mockEthBalance.value = Number((mockEthBalance.value + numeric).toFixed(8));
+  return true;
 }
 
 export function debitMockTokenizedStock(symbol: string, amount: string): boolean {

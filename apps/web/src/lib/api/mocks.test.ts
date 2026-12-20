@@ -17,7 +17,7 @@ import {
 } from "./contract";
 import { afterFee } from "../amount";
 import { formatUsdc, parseUsdc } from "../chain";
-import { dotsFee } from "../fees";
+import { fazerFee } from "../fees";
 import { PLATFORMS } from "../platforms";
 import { DEFAULT_POLICY } from "../policy";
 import {
@@ -69,7 +69,7 @@ describe("fixtures", () => {
   });
 
   it("charges 0% platform fee on Arc payments", () => {
-    for (const p of MOCK.payments.payments) expect(p.fee, p.id).toBe(formatUsdc(dotsFee(parseUsdc(p.amount))));
+    for (const p of MOCK.payments.payments) expect(p.fee, p.id).toBe(formatUsdc(fazerFee(parseUsdc(p.amount))));
     expect(MOCK.payments.payments.find((p) => p.id === "pay_held")?.fee).toBe("0");
   });
 
@@ -236,7 +236,7 @@ describe("mockClaim", () => {
     const claimable = claimableResponse.parse(body);
     expect(claimable.account).toEqual({ platform: "x", ...MOCK.linked.x.account });
     for (const p of claimable.payments.filter((x) => (x.token ?? "USDC") === "USDC")) {
-      expect(p.fee).toBe(formatUsdc(dotsFee(parseUsdc(p.amount))));
+      expect(p.fee).toBe(formatUsdc(fazerFee(parseUsdc(p.amount))));
       expect(p.receive).toBe(formatUsdc(parseUsdc(p.amount) - parseUsdc(p.fee)));
     }
   });

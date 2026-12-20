@@ -2,7 +2,7 @@ import { formatUsdc, parseUsdc } from "../chain";
 import { mockMode } from "../mock-mode";
 import { defaultNetworkMode } from "../network-mode";
 import { discordAccountCreatedAt } from "../discord";
-import { dotsFee } from "../fees";
+import { fazerFee } from "../fees";
 import { canonicalGoogleEmail, googleEmailAccountId } from "../google";
 import { passwordProblem } from "../password-rules";
 import { PLATFORM_INFO, PLATFORM_NAMES, PLATFORMS, type Platform } from "../platforms";
@@ -40,7 +40,7 @@ import type {
 
 /**
  * Fixture responses so the frontend can build screens before the routes are wired (issue #2).
- * Turn on with DOTS_API_MOCKS=1 in apps/web/.env.local. Never active in production.
+ * Turn on with FAZER_API_MOCKS=1 (or legacy DOTS_API_MOCKS=1) in apps/web/.env.local. Never active in production.
  */
 
 export { mockMode };
@@ -82,7 +82,7 @@ const payment = (p: Partial<Payment> & Pick<Payment, "id" | "route" | "status">)
     expiresAt: null,
     ...p,
   };
-  return { ...merged, fee: formatUsdc(dotsFee(parseUsdc(merged.amount))) } as Payment;
+  return { ...merged, fee: formatUsdc(fazerFee(parseUsdc(merged.amount))) } as Payment;
 };
 
 /** A Fazer-ID transfer in mock history: peer is a Fazer profile, fee is 0, no claim fields. */
@@ -539,7 +539,7 @@ export function mockSend(req: SendRequest, now: Date = new Date()): MockResult {
     id,
     direction: "sent" as const,
     amount: req.amount,
-    fee: formatUsdc(dotsFee(parseUsdc(req.amount))),
+    fee: formatUsdc(fazerFee(parseUsdc(req.amount))),
     counterparty: { platform, handle: person.handle, accountId: person.userId },
     createdAt: now.toISOString(),
     txHash: null,
@@ -564,7 +564,7 @@ export function mockSend(req: SendRequest, now: Date = new Date()): MockResult {
  */
 const mockClaimAmounts = (amount: string) => {
   const total = parseUsdc(amount);
-  const fee = dotsFee(total);
+  const fee = fazerFee(total);
   return { amount, fee: formatUsdc(fee), receive: formatUsdc(total - fee) };
 };
 
@@ -764,7 +764,7 @@ export function mockLinkedClaimable(): MockResult {
     const lastDirect =
       platform === "x"
         ? {
-            receive: formatUsdc(parseUsdc("40") - dotsFee(parseUsdc("40"))),
+            receive: formatUsdc(parseUsdc("40") - fazerFee(parseUsdc("40"))),
             at: "2026-10-09T10:00:00.000Z",
           }
         : null;

@@ -1815,13 +1815,22 @@ html[data-android-webview="true"] [data-action-circle] svg {
   filter: none;
 }
 
-/* Receive QR copy feedback: smooth center-out dot tint wave using the active theme token. */
+/* Receive & share QR copy feedback: vivid theme accent per mode + GPU-composited opacity wave. */
+:root {
+  --qr-wave-color: var(--dot);
+}
+.dark {
+  --qr-wave-color: var(--dot-mid);
+}
+.dark[data-palette="mono"] {
+  --qr-wave-color: var(--dot);
+}
 @keyframes fazer-qr-dot-wave {
   0%, 100% {
-    fill: currentColor;
+    opacity: 0;
   }
-  38%, 62% {
-    fill: var(--hero-grad-from);
+  32%, 68% {
+    opacity: 1;
   }
 }
 

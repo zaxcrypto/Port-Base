@@ -198,6 +198,127 @@ describe("fetchLifiBaseQuote", () => {
     expect(err).toBeInstanceOf(LifiQuoteError);
     expect(err.code).toBe("NO_ROUTE");
   });
+
+  it("strips protocol Integrator Fee steps and deduplicates repeated symbols", async () => {
+    fetchMock.mockResolvedValue(
+      okResponse(
+        lifiBody({
+          includedSteps: [
+            {
+              type: "protocol",
+              tool: "feeCollection",
+              toolDetails: { name: "Integrator Fee" },
+              action: {
+                fromToken: { symbol: "TSLAc" },
+                toToken: { symbol: "TSLAc" },
+              },
+            },
+            {
+              type: "swap",
+              tool: "fly",
+              toolDetails: { name: "Fly" },
+              action: {
+                fromToken: { symbol: "TSLAc" },
+                toToken: { symbol: "USDC" },
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    const quote = await fetchLifiBaseQuote({ ...params, sellSymbol: "TSLA", buySymbol: "USDC" });
+    expect(quote.path).toEqual(["TSLAc", "USDC"]);
+    expect(quote.sources).toEqual(["Fly"]);
+    expect(quote.routeDisplay).toBe("TSLAc → USDC via Fly (Jumper)");
+  });
+
+  it("collapses parallel split steps over the same pair while keeping both sources", async () => {
+    fetchMock.mockResolvedValue(
+      okResponse(
+        lifiBody({
+          includedSteps: [
+            {
+              type: "swap",
+              tool: "fly",
+              toolDetails: { name: "Fly" },
+              action: { fromToken: { symbol: "TSLAc" }, toToken: { symbol: "USDC" } },
+            },
+            {
+              type: "swap",
+              tool: "aerodrome",
+              toolDetails: { name: "Aerodrome" },
+              action: { fromToken: { symbol: "TSLAc" }, toToken: { symbol: "USDC" } },
+            },
+          ],
+        }),
+      ),
+    );
+    const quote = await fetchLifiBaseQuote({ ...params, sellSymbol: "TSLA", buySymbol: "USDC" });
+    expect(quote.path).toEqual(["TSLAc", "USDC"]);
+    expect(quote.sources).toEqual(["Fly", "Aerodrome"]);
+    expect(quote.routeDisplay).toBe("TSLAc → USDC via Fly + Aerodrome (Jumper)");
+  });
+
+  it("preserves real multi-hop paths after stripping protocol fee steps", async () => {
+    fetchMock.mockResolvedValue(
+      okResponse(
+        lifiBody({
+          includedSteps: [
+            {
+              type: "protocol",
+              tool: "feeForwarder",
+              toolDetails: { name: "Integrator Fee" },
+              action: { fromToken: { symbol: "TSLAc" }, toToken: { symbol: "TSLAc" } },
+            },
+            {
+              type: "swap",
+              tool: "uniswap",
+              toolDetails: { name: "Uniswap" },
+              action: { fromToken: { symbol: "TSLAc" }, toToken: { symbol: "WETH" } },
+            },
+            {
+              type: "swap",
+              tool: "aerodrome",
+              toolDetails: { name: "Aerodrome" },
+              action: { fromToken: { symbol: "WETH" }, toToken: { symbol: "USDC" } },
+            },
+          ],
+        }),
+      ),
+    );
+    const quote = await fetchLifiBaseQuote({ ...params, sellSymbol: "TSLA", buySymbol: "USDC" });
+    expect(quote.path).toEqual(["TSLAc", "WETH", "USDC"]);
+    expect(quote.sources).toEqual(["Uniswap", "Aerodrome"]);
+  });
+
+  it("normalizes zeroAddress approvalAddress to null for native ETH sells and falls back to tx.to", async () => {
+    fetchMock.mockResolvedValue(
+      okResponse(
+        lifiBody({
+          estimate: {
+            toAmount: "33000000",
+            toAmountMin: "32800000",
+            approvalAddress: "0x0000000000000000000000000000000000000000",
+          },
+          transactionRequest: {
+            to: VENUE,
+            data: "0xabcdef",
+            value: "0x2386f26fc10000",
+          },
+        }),
+      ),
+    );
+    const exec = await fetchLifiBaseExecutableSwap({
+      ...params,
+      sellToken: "0x0000000000000000000000000000000000000000",
+      buyToken: SELL,
+      sellSymbol: "ETH",
+      buySymbol: "USDC",
+      sellUnits: 10_000_000_000_000_000n,
+    });
+    expect(exec.allowanceSpender).toBe(VENUE);
+    expect(exec.value).toBe(10_000_000_000_000_000n);
+  });
 });
 
 describe("fetchLifiBaseExecutableSwap", () => {

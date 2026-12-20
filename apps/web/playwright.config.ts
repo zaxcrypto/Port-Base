@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * End-to-end tests against `next dev` with the API's fixture responses (DOTS_API_MOCKS=1), so they need
+ * End-to-end tests against `next dev` with the API's fixture responses (FAZER_API_MOCKS=1), so they need
  * no database, Circle, X or Google. Routes without fixtures (Better Auth, claims) are faked per test
  * with page.route. Locally they reuse a dev server already running on :3000 in mock mode, and use the
  * installed Chrome; CI starts its own server and uses Playwright's Chromium.
@@ -41,7 +41,7 @@ export default defineConfig({
   webServer: {
     command: "pnpm dev",
     url: `http://localhost:${port}/api/health`,
-    env: { DOTS_API_MOCKS: "1" },
+    env: { FAZER_API_MOCKS: "1" },
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
   },

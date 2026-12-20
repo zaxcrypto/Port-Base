@@ -13,11 +13,11 @@ import { db } from "@/db/client";
 import { wallets } from "@/db/schema";
 import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
-import { buildReferenceSwapQuote, computeSwapLossPct, defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD } from "@/lib/swap";
+import { buildReferenceSwapQuote, computeSwapLossPct, defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD, toZeroXTokenAddress } from "@/lib/swap";
 import { isSwapAssetSymbol, resolveLiveSwapReferencePrices, swapAssetMeta } from "@/lib/swap-asset-server";
 import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
 import { signSwapQuotePayload } from "@/lib/swap-quote-token";
-import { coinbaseTokenizedStocks, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
+import { coinbaseTokenizedStocks, getCachedEthUsdPrice, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
 import { mockMode } from "@/lib/api/mocks";
 import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
 
@@ -26,23 +26,30 @@ export const maxDuration = 15;
 const querySchema = z.object({
   sellToken: z.string().trim().min(1),
   buyToken: z.string().trim().min(1),
-  sellAmount: z.string().regex(/^\d+(\.\d{1,8})?$/),
+  sellAmount: z.string().regex(/^\d+(\.\d{1,18})?$/),
   slippageBps: z.coerce.number().int().min(1).max(500).optional(),
 });
 
 function zeroXRouteDisplay(body: Record<string, unknown>, sellToken: string, buyToken: string) {
   const route = body.route as { fills?: Array<{ source?: string }>; tokens?: Array<{ symbol?: string }> } | undefined;
   const sources = [...new Set((route?.fills ?? []).map((fill) => fill.source).filter((v): v is string => Boolean(v)))];
-  const path = (route?.tokens ?? []).map((token) => token.symbol).filter((v): v is string => Boolean(v));
-  if (path.length > 0 && sources.length > 0) {
-    return { display: `${path.join(" → ")} via ${sources.join(" + ")}`, sources, path };
+  const rawPath = (route?.tokens ?? []).map((token) => token.symbol?.trim()).filter((v): v is string => Boolean(v));
+  const path: string[] = [];
+  for (const sym of rawPath) {
+    if (path.length === 0 || path[path.length - 1]!.toUpperCase() !== sym.toUpperCase()) {
+      path.push(sym);
+    }
+  }
+  const finalPath = path.length >= 2 ? path : [sellToken, buyToken];
+  if (rawPath.length > 0 && sources.length > 0) {
+    return { display: `${finalPath.join(" → ")} via ${sources.join(" + ")}`, sources, path: finalPath };
   }
   return {
     display: sellToken === "USDC" || buyToken === "USDC"
       ? `${sellToken} → Aerodrome Slipstream → ${buyToken}`
       : `${sellToken} → USDC → ${buyToken} via 0x`,
     sources: sources.length ? sources : ["0x Aggregator"],
-    path: path.length ? path : [sellToken, buyToken],
+    path: finalPath,
   };
 }
 
@@ -66,8 +73,8 @@ async function zeroXQuote(params: {
   // unlike /quote which is exactly what turned every quote into a 503.
   const url = new URL("https://api.0x.org/swap/allowance-holder/price");
   url.searchParams.set("chainId", "8453");
-  url.searchParams.set("sellToken", sell.address);
-  url.searchParams.set("buyToken", buy.address);
+  url.searchParams.set("sellToken", toZeroXTokenAddress(sell.address));
+  url.searchParams.set("buyToken", toZeroXTokenAddress(buy.address));
   url.searchParams.set("sellAmount", parseAssetUnits(params.sellAmount, sell.decimals).toString());
   url.searchParams.set("slippageBps", String(params.slippageBps));
   if (params.taker) url.searchParams.set("taker", params.taker);
@@ -302,6 +309,12 @@ export async function GET(request: Request) {
       const refPrices = await resolveLiveSwapReferencePrices([sellToken, buyToken]);
       const sellRefPrice = refPrices.get(sellToken) ?? null;
       const buyRefPrice = refPrices.get(buyToken) ?? null;
+      if (sellMeta.price == null && sellRefPrice != null && Number(parsed.data.sellAmount) * sellRefPrice < MIN_SWAP_AMOUNT_USD) {
+        return Response.json(
+          { error: { code: "BELOW_MIN_SWAP", message: "Minimum swap is $0.10" }, minAmountUsd: MIN_SWAP_AMOUNT_USD },
+          { status: 422 },
+        );
+      }
 
       const jti = randomBytes(16).toString("base64url");
       const attempts: Array<Promise<LiveQuoteCandidate>> = [
@@ -316,7 +329,8 @@ export async function GET(request: Request) {
               error.status = 422;
               throw error;
             }
-            return { buyAmountRaw: quote.buyAmountRaw, provider: "0x", estimatedGasUsd: null, quote };
+            const { buyAmountRaw, ...publicQuote } = quote;
+            return { buyAmountRaw, provider: "0x", estimatedGasUsd: null, quote: publicQuote };
           })(),
         );
       }
@@ -349,12 +363,18 @@ export async function GET(request: Request) {
     const sell = swapAssetMeta(sellToken);
     const buy = swapAssetMeta(buyToken);
     if (!sell || !buy) return apiError(400, "BAD_REQUEST", "Unsupported swap asset");
-    const feedTokens = await coinbaseTokenizedStocks();
-    const marketPrices = await tokenizedStockMarketPrices(TOKENIZED_STOCK_SEEDS, feedTokens);
+    const needsStockFeed = (sellToken !== "USDC" && sellToken !== "ETH") || (buyToken !== "USDC" && buyToken !== "ETH");
+    const needsEthPrice = sellToken === "ETH" || buyToken === "ETH";
+    const feedTokens = needsStockFeed ? await coinbaseTokenizedStocks() : [];
+    const marketPrices = needsStockFeed ? await tokenizedStockMarketPrices(TOKENIZED_STOCK_SEEDS, feedTokens) : new Map<string, number>();
+    const ethPrice = needsEthPrice
+      ? ((await getCachedEthUsdPrice().catch(() => null)) ?? (mockMode() ? 3312.5 : null))
+      : null;
     // Catalog-driven pricing for the reference quote: live feed NAV first, then the stored
     // snapshot NAV. A genuinely unpriced asset stays null - never a fabricated zero.
     const priceFor = (symbol: string): number | null => {
       if (symbol === "USDC") return 1;
+      if (symbol === "ETH") return typeof ethPrice === "number" && Number.isFinite(ethPrice) && ethPrice > 0 ? ethPrice : null;
       const entry = catalogEntryFor(symbol);
       if (!entry) return null;
       const apiToken = feedTokens.find((token) => token.symbol?.toUpperCase() === entry.symbol.toUpperCase());

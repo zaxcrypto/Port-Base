@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   computeClaimFee,
-  dotsFee,
-  dotsFee as fee,
+  fazerFee,
+  fazerFee as fee,
   FAZER_MAINNET_CLAIM_FEE_BPS,
   FAZER_MAINNET_SEND_FEE_BPS,
   FEE_BPS,
@@ -14,25 +14,25 @@ import {
   splitSendAmount,
 } from "./fees";
 
-describe("dotsFee", () => {
+describe("fazerFee", () => {
   it("charges 0% platform fee on Arc transactions", () => {
     expect(FEE_BPS).toBe(0n);
-    expect(dotsFee(100_000_000n)).toBe(0n); // 100 USDC -> 0 fee
-    expect(dotsFee(25_000_000n)).toBe(0n); // 25 USDC -> 0 fee
-    expect(dotsFee(1_000_001n)).toBe(0n);
-    expect(dotsFee(124n)).toBe(0n);
+    expect(fazerFee(100_000_000n)).toBe(0n); // 100 USDC -> 0 fee
+    expect(fazerFee(25_000_000n)).toBe(0n); // 25 USDC -> 0 fee
+    expect(fazerFee(1_000_001n)).toBe(0n);
+    expect(fazerFee(124n)).toBe(0n);
   });
 
   it("never exceeds the contract's on-chain cap", () => {
     expect(FEE_BPS).toBeLessThanOrEqual(MAX_FEE_BPS);
     for (const total of [1n, 99n, 12_345n, 10_000_000_000n, 2n ** 128n]) {
-      expect(dotsFee(total) * 10_000n).toBeLessThanOrEqual(total * MAX_FEE_BPS);
+      expect(fazerFee(total) * 10_000n).toBeLessThanOrEqual(total * MAX_FEE_BPS);
     }
   });
 
   it("refuses a non-positive total", () => {
-    expect(() => dotsFee(0n)).toThrow();
-    expect(() => dotsFee(-1n)).toThrow();
+    expect(() => fazerFee(0n)).toThrow();
+    expect(() => fazerFee(-1n)).toThrow();
   });
 });
 

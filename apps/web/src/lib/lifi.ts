@@ -80,12 +80,22 @@ function isAbortError(error: unknown): boolean {
 }
 
 interface LifiStep {
+  type?: string;
   tool?: string;
   toolDetails?: { name?: string };
   action?: {
     fromToken?: { symbol?: string };
     toToken?: { symbol?: string };
   };
+}
+
+function isProtocolFeeStep(step: LifiStep): boolean {
+  const stepType = step.type?.trim().toLowerCase() ?? "";
+  if (stepType === "protocol") return true;
+  const tool = step.tool?.trim().toLowerCase() ?? "";
+  if (tool === "feecollection" || tool === "feeforwarder") return true;
+  const toolName = step.toolDetails?.name?.trim().toLowerCase() ?? "";
+  return toolName === "integrator fee";
 }
 
 interface LifiQuoteBody {
@@ -182,7 +192,9 @@ export async function fetchLifiBaseQuote(params: {
   })();
 
   const approvalAddress =
-    typeof estimate?.approvalAddress === "string" && ADDRESS_PATTERN.test(estimate.approvalAddress)
+    typeof estimate?.approvalAddress === "string" &&
+    ADDRESS_PATTERN.test(estimate.approvalAddress) &&
+    estimate.approvalAddress.toLowerCase() !== "0x0000000000000000000000000000000000000000"
       ? (estimate.approvalAddress as Address)
       : null;
 
@@ -201,9 +213,10 @@ export async function fetchLifiBaseQuote(params: {
       : null;
 
   const steps = Array.isArray(body?.includedSteps) ? body.includedSteps : [];
+  const swapSteps = steps.filter((step) => !isProtocolFeeStep(step));
   const sources = [
     ...new Set(
-      steps
+      swapSteps
         .map((step) => step.toolDetails?.name || step.tool)
         .filter((v): v is string => typeof v === "string" && v.length > 0),
     ),
@@ -212,14 +225,27 @@ export async function fetchLifiBaseQuote(params: {
     sources.push(body?.toolDetails?.name || body?.tool || "LI.FI");
   }
 
-  const path: string[] = [];
-  for (const step of steps) {
-    const from = step.action?.fromToken?.symbol;
-    const to = step.action?.toToken?.symbol;
-    if (typeof from === "string" && path[path.length - 1] !== from) path.push(from);
-    if (typeof to === "string") path.push(to);
+  let path: string[] = [];
+  for (const step of swapSteps) {
+    const from = step.action?.fromToken?.symbol?.trim();
+    const to = step.action?.toToken?.symbol?.trim();
+    if (!from || !to || from.toUpperCase() === to.toUpperCase()) continue;
+    if (path.length === 0) {
+      path.push(from, to);
+      continue;
+    }
+    const last = path[path.length - 1]!;
+    if (from.toUpperCase() === last.toUpperCase()) {
+      if (to.toUpperCase() !== last.toUpperCase()) path.push(to);
+    } else if (from.toUpperCase() === path[0]!.toUpperCase() && to.toUpperCase() === last.toUpperCase()) {
+      // Parallel split over the same pair; its tool is already captured in `sources`.
+      continue;
+    } else {
+      if (from.toUpperCase() !== last.toUpperCase()) path.push(from);
+      if (to.toUpperCase() !== path[path.length - 1]!.toUpperCase()) path.push(to);
+    }
   }
-  if (path.length === 0) path.push(params.sellSymbol, params.buySymbol);
+  if (path.length < 2) path = [params.sellSymbol, params.buySymbol];
 
   const routeDisplay = `${path.join(" → ")} via ${sources.join(" + ")} (Jumper)`;
 

@@ -233,5 +233,5 @@ const required = [
 ];
 const missing = required.filter((name) => !has(name));
 console.log(missing.length ? `\nStill missing: ${missing.join(", ")}. Run this again once you have them.` : "\nEverything is set.");
-if (has("DOTS_API_MOCKS")) console.log("DOTS_API_MOCKS is set: delete it, mocks refuse to run in production.");
+if (has("FAZER_API_MOCKS") || has("DOTS_API_MOCKS")) console.log("FAZER_API_MOCKS/DOTS_API_MOCKS is set: delete it, mocks refuse to run in production.");
 console.log("Nothing was deployed: redeploy the service to use the new values.");

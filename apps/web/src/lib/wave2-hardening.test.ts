@@ -76,6 +76,36 @@ describe("swap allowlist (M-1)", () => {
       ),
     ).toThrow(SwapVenueNotAllowedError);
   });
+  it("allows native ETH sells with bounded value and LI.FI or zeroAddress spender, rejects excess value or bad to", () => {
+    expect(() =>
+      assertSwapVenueAllowed(
+        { to: "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae", allowanceSpender: "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae", value: 100n },
+        "0x0000000000000000000000000000000000000000",
+        100n,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertSwapVenueAllowed(
+        { to: "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae", allowanceSpender: "0x0000000000000000000000000000000000000000", value: 100n },
+        "0x0000000000000000000000000000000000000000",
+        100n,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertSwapVenueAllowed(
+        { to: "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae", allowanceSpender: "0x0000000000000000000000000000000000000000", value: 101n },
+        "0x0000000000000000000000000000000000000000",
+        100n,
+      ),
+    ).toThrow(SwapVenueNotAllowedError);
+    expect(() =>
+      assertSwapVenueAllowed(
+        { to: "0x000000000000000000000000000000000000dead", allowanceSpender: "0x0000000000000000000000000000000000000000", value: 50n },
+        "0x0000000000000000000000000000000000000000",
+        100n,
+      ),
+    ).toThrow(SwapVenueNotAllowedError);
+  });
 });
 
 describe("storedClaimFee (M-8)", () => {

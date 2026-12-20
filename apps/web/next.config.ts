@@ -84,8 +84,8 @@ const nextConfig: NextConfig = {
   // The CDP SDK lazy-loads optional x402 peer modules at runtime; bundling it makes Turbopack
   // resolve those dynamic imports at build time and fail. Keeping it external leaves resolution to Node.
   serverExternalPackages: ["@coinbase/cdp-sdk"],
-  // For presenting from a dev server: DOTS_DEMO=1 hides Next's development badge. Errors still show.
-  devIndicators: process.env.DOTS_DEMO === "1" ? false : undefined,
+  // For presenting from a dev server: FAZER_DEMO=1 (or legacy DOTS_DEMO=1) hides Next's development badge. Errors still show.
+  devIndicators: process.env.FAZER_DEMO === "1" || process.env.DOTS_DEMO === "1" ? false : undefined,
   // Only Fazer itself and the Fazer extension's popup and side panel may frame these pages, so no other site
   // can overlay them to trick a click. An extension page's frames only get the Dots session if that
   // extension was given access to this site. The panel and orb-reachable app routes alone may also sit inside

@@ -18,16 +18,23 @@ export function filterAndSortSwapAssets(
   const query = opts.query?.trim().toLowerCase() ?? "";
   const filtered = assets.filter((asset) => {
     const held = asset.balance > 0;
-    const isUsdc = asset.symbol.toUpperCase() === "USDC";
-    if (!isUsdc && !held) {
+    const sym = asset.symbol.toUpperCase();
+    const isCore = sym === "USDC" || sym === "ETH";
+    if (!isCore && !held) {
       const key = assetVisibilityKeyForAsset(asset.symbol);
-      const defaultEnabled = opts.defaultEnabledBySymbol.get(asset.symbol.toUpperCase()) ?? true;
+      const defaultEnabled = opts.defaultEnabledBySymbol.get(sym) ?? true;
       if (!opts.isVisible(key, defaultEnabled)) return false;
     }
     if (!query) return true;
     const haystack = `${bareTickerOf(asset.symbol)} ${asset.symbol} ${asset.name}`.toLowerCase();
     return haystack.includes(query);
   });
+  const emptyRank = (symbol: string): number => {
+    const upper = symbol.toUpperCase();
+    if (upper === "USDC") return 0;
+    if (upper === "ETH") return 1;
+    return 2;
+  };
   return filtered.slice().sort((a, b) => {
     const aHeld = a.balance > 0;
     const bHeld = b.balance > 0;
@@ -38,9 +45,8 @@ export function filterAndSortSwapAssets(
       const byBalance = b.balance - a.balance;
       if (byBalance !== 0) return byBalance;
     }
-    const aUsdc = a.symbol.toUpperCase() === "USDC";
-    const bUsdc = b.symbol.toUpperCase() === "USDC";
-    if (aUsdc !== bUsdc) return aUsdc ? -1 : 1;
+    const rankDiff = emptyRank(a.symbol) - emptyRank(b.symbol);
+    if (rankDiff !== 0) return rankDiff;
     return bareTickerOf(a.symbol).localeCompare(bareTickerOf(b.symbol));
   });
 }

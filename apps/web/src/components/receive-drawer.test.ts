@@ -30,16 +30,32 @@ describe("Minimal Receive UI across ReceiveDrawer and /receive page", () => {
       expect(drawerSrc).toContain('src="/brand/base.svg"');
     });
 
-    it("replays the QR dot theme-color wave on every copy tap with a WebView clipboard fallback", () => {
+    it("replays the GPU opacity theme-color QR wave on every copy tap across all QR surfaces", () => {
       const qrSrc = readFileSync(resolve(webRoot, "components/qr-code.tsx"), "utf8");
       const cssSrc = readFileSync(resolve(webRoot, "app/globals.css"), "utf8");
+      const shareSrc = readFileSync(resolve(webRoot, "features/profile/share-profile-wizard.tsx"), "utf8");
+      const twoFactorSrc = readFileSync(resolve(webRoot, "features/profile/two-factor-wizard.tsx"), "utf8");
+      const twoStepSrc = readFileSync(resolve(webRoot, "features/profile/two-step-wizard.tsx"), "utf8");
+
+      expect(cssSrc).toContain("--qr-wave-color: var(--dot);");
+      expect(cssSrc).toContain("--qr-wave-color: var(--dot-mid);");
+      expect(cssSrc).toContain('.dark[data-palette="mono"]');
       expect(cssSrc).toContain("@keyframes fazer-qr-dot-wave");
+      expect(cssSrc).not.toContain("fill: var(--hero-grad-from)");
+
       expect(qrSrc).toContain("pulseKey?: number");
       expect(qrSrc).toContain('animationName: "fazer-qr-dot-wave"');
       expect(qrSrc).toContain("<g key={waveId}>");
-      expect(drawerSrc).toContain("copyTextReliable");
+      expect(qrSrc).toContain("const RING_COUNT = 12;");
+      expect(qrSrc).not.toContain("<circle");
+
+      expect(drawerSrc).toContain("export async function copyTextReliable");
       expect(drawerSrc).toContain('document.execCommand("copy")');
       expect(drawerSrc).toContain("pulseKey={copyPulseKey}");
+      expect(pageSrc).toContain("pulseKey={copyPulseKey}");
+      expect(shareSrc).toContain("pulseKey={copyPulseKey}");
+      expect(twoFactorSrc).toContain("pulseKey={secretPulseKey}");
+      expect(twoStepSrc).toContain("pulseKey={qrPulseKey}");
     });
   });
 

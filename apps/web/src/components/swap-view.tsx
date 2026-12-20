@@ -17,6 +17,7 @@ import { FloatingApprovalSheet } from "@/components/floating-approval-sheet";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { FazerMark } from "@/components/wordmark";
 import { defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD, NAV_DEVIATION_HIGH_PCT, NAV_DEVIATION_WARN_PCT, SWAP_HARD_BLOCK_LOSS_PCT, baseSwapAssets, type SwapAsset, type SwapQuote } from "@/lib/swap";
+import { ETH_SEND_GAS_BUFFER } from "@/lib/send-asset-options";
 import { BASE_BADGE_ICON_DATA_URI, getInlineTokenIcon } from "@/lib/token-icons";
 import { formatStockAmount, TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
 import { bareTickerOf } from "@/lib/tokenized-stock-catalog";
@@ -115,10 +116,21 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 
 export function SwapView({ active = true, onClose, onStepChange }: { active?: boolean; onClose?: () => void; onStepChange?: (step: SwapStep) => void }) {
   const [networkMode] = useNetworkMode();
-  const { remote: liveWalletRemote } = useLiveWallet({ enabled: active, includeMultiChain: false, includeNotifications: false });
+  const { remote: liveWalletRemote, reload: reloadWallet } = useLiveWallet({ enabled: active, includeMultiChain: false, includeNotifications: false });
   const liveWallet = liveWalletRemote.status === "ready" ? liveWalletRemote.data.wallet : null;
   const { stocks, loading: stocksLoading, reload: reloadStocks } = useTokenizedStocks(active);
-  const assets = useMemo(() => baseSwapAssets(stocks.filter((stock) => !stock.zeroSupply), liveWallet ? Number(liveWallet.balance) : 0), [stocks, liveWallet]);
+  const assets = useMemo(
+    () =>
+      baseSwapAssets(
+        stocks.filter((stock) => !stock.zeroSupply),
+        liveWallet ? Number(liveWallet.balance) : 0,
+        {
+          balance: liveWallet?.ethBalance ? Number(liveWallet.ethBalance) : 0,
+          price: liveWallet?.ethPrice ?? 0,
+        },
+      ),
+    [stocks, liveWallet],
+  );
 
   const [step, setStep] = useState<Step>("entry");
   const [swapPhase, setSwapPhase] = useState<"verifying" | "executing" | "leg2">("verifying");
@@ -261,7 +273,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
   const showDeviationWarning = !isHardBlocked && effectiveLossPct != null && effectiveLossPct >= NAV_DEVIATION_WARN_PCT;
   const deviationSeverity: "warn" | "high" =
     effectiveLossPct != null && effectiveLossPct >= NAV_DEVIATION_HIGH_PCT ? "high" : "warn";
-  const belowMinSwap = Boolean(sellAsset && buyAsset && numericAmount > 0 && sellAmountUsd < MIN_SWAP_AMOUNT_USD);
+  const belowMinSwap = Boolean(sellAsset && buyAsset && numericAmount > 0 && sellAsset.price > 0 && sellAmountUsd < MIN_SWAP_AMOUNT_USD);
   const amountValid = numericAmount > 0 && sellAsset !== null && buyAsset !== null && numericAmount <= sellAsset.balance + 1e-9;
 
   const chooseAsset = (symbol: string) => {
@@ -497,6 +509,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       window.dispatchEvent(new Event(TOKENIZED_STOCKS_CHANGED_EVENT));
       notifyAssetActivityChanged();
       void reloadStocks();
+      void reloadWallet();
       toast.success("Swap completed");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Swap couldn't be completed";
@@ -914,7 +927,9 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
                   </span>
                   <span className="shrink-0 text-right">
                     <span className="block text-[13px] font-semibold fazer-num text-foreground">{formatStockAmount(asset.balance)} {bareTickerOf(asset.symbol)}</span>
-                    <span className="block text-[11.5px] text-muted-foreground fazer-num">${money(asset.balance > 0 ? asset.balance * asset.price : asset.price)}</span>
+                    <span className="block text-[11.5px] text-muted-foreground fazer-num">
+                      {asset.balance > 0 ? `$${money(asset.balance * asset.price)}` : asset.price > 0 ? `$${money(asset.price)}` : "-"}
+                    </span>
                   </span>
                 </button>
               );
@@ -938,7 +953,14 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
         {sellAsset && numericAmount > sellAsset.balance + 1e-9 ? <p className="mt-1 text-[13px] font-medium text-destructive">Insufficient {bareTickerOf(sellSymbol ?? "")} balance</p> : null}
       </div>
       <div className="mt-auto pt-2 md:mt-4 md:pt-0">
-        <NumericKeypad value={amount} onChange={(next) => { setExecuteError(null); setAmount(next); }} balance={sellAsset?.balance ?? 0} decimals={sellAsset?.decimals ?? 8} disabled={!sellAsset || !buyAsset} compact />
+        <NumericKeypad
+          value={amount}
+          onChange={(next) => { setExecuteError(null); setAmount(next); }}
+          balance={sellAsset ? (sellAsset.symbol === "ETH" ? Math.max(0, sellAsset.balance - ETH_SEND_GAS_BUFFER) : sellAsset.balance) : 0}
+          decimals={sellAsset ? Math.min(sellAsset.decimals, 8) : 8}
+          disabled={!sellAsset || !buyAsset}
+          compact
+        />
         {sellSymbol || buySymbol || amount ? (
           <button type="button" onClick={clearDraft} className="mt-2 w-full cursor-pointer text-center text-[12px] font-medium text-muted-foreground hover:text-foreground transition-colors">
             Clear

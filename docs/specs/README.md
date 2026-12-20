@@ -29,7 +29,7 @@ Note: `docs/PRD.md` and `docs/ROADMAP.md` are archived v1 historical documents f
 3. Implement strictly within the spec's declared scope and guardrails (money safety, Mainnet/Testnet isolation, per-user cache isolation, DB migration policy, `vercel.json` lock, Web + Extension parity, plain ASCII hyphens `-` only).
 4. Run verification before opening a PR:
    - `pnpm verify:all` (runs `typecheck`, `lint`, `test`, and `build` across workspaces)
-   - `pnpm --filter @dots-pay/web db:generate` and `pnpm --filter @dots-pay/web db:check` if `apps/web/src/db/schema.ts` changed
+   - `pnpm --filter @fazer/web db:generate` and `pnpm --filter @fazer/web db:check` if `apps/web/src/db/schema.ts` changed
    - `cd contracts && forge fmt --check && forge build && forge test` if `contracts/` changed
    - Headless Chromium verification (`pnpm test:e2e` and/or `apps/web/scripts/verify-*.mjs`) for auth, cache isolation, account switching, App Lock, Telegram Mini App, or meaningful UI changes
 5. Open a PR against `main` using `.github/pull_request_template.md`, wait for CI checks to pass, and leave merging to the explicit approval workflow. Never run `vercel deploy`.

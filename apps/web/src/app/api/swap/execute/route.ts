@@ -29,7 +29,7 @@ import { emitWalletBalanceEvent } from "@/lib/wallet-events";
 import { invalidateBaseBalanceCache } from "@/lib/base-balances";
 import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
-import { BASE_USDC_ADDRESS, computeSwapLossPct, minAcceptableBuyUnits, SWAP_HARD_BLOCK_LOSS_PCT } from "@/lib/swap";
+import { BASE_USDC_ADDRESS, computeSwapLossPct, minAcceptableBuyUnits, SWAP_HARD_BLOCK_LOSS_PCT, toZeroXTokenAddress } from "@/lib/swap";
 import { resolveLiveSwapReferencePrices, swapAssetMeta } from "@/lib/swap-asset-server";
 import type { ApiErrorCode } from "@/lib/api/contract";
 import { claimSwapQuoteJti, isSwapQuoteJtiUsed, pruneExpiredSwapQuoteJtis, verifySwapQuoteToken } from "@/lib/swap-quote-token";
@@ -37,8 +37,10 @@ import { swapErrorCleanup, swapGateDecision } from "@/lib/swap-gate";
 import { mockMode } from "@/lib/api/mocks";
 import {
   creditMockBalance,
+  creditMockEth,
   creditMockTokenizedStock,
   debitMockBalance,
+  debitMockEth,
   debitMockTokenizedStock,
   findMockPayment,
   mockTxHash,
@@ -196,8 +198,8 @@ async function fetchZeroXExecutableSwap(params: {
 }): Promise<ExecutableSwapVenue> {
   const zeroXUrl = new URL("https://api.0x.org/swap/allowance-holder/quote");
   zeroXUrl.searchParams.set("chainId", "8453");
-  zeroXUrl.searchParams.set("sellToken", params.sellAddress);
-  zeroXUrl.searchParams.set("buyToken", params.buyAddress);
+  zeroXUrl.searchParams.set("sellToken", toZeroXTokenAddress(params.sellAddress));
+  zeroXUrl.searchParams.set("buyToken", toZeroXTokenAddress(params.buyAddress));
   zeroXUrl.searchParams.set("sellAmount", params.sellUnits.toString());
   zeroXUrl.searchParams.set("taker", params.smartAccountAddress);
   zeroXUrl.searchParams.set("slippageBps", String(params.slippageBps));
@@ -394,21 +396,24 @@ async function executeSingleHopSwap(params: {
         "PRICE_IMPACT_TOO_HIGH",
       );
     }
-    const currentAllowance = await client
-      .readContract({
-        address: params.sellAddress,
-        abi: erc20Abi,
-        functionName: "allowance",
-        args: [params.smartAccountAddress, venue.allowanceSpender],
-      })
-      .catch(() => 0n);
+    const sellingNative = params.sellAddress.toLowerCase() === zeroAddress;
+    const currentAllowance = sellingNative
+      ? params.sellUnits
+      : await client
+          .readContract({
+            address: params.sellAddress,
+            abi: erc20Abi,
+            functionName: "allowance",
+            args: [params.smartAccountAddress, venue.allowanceSpender],
+          })
+          .catch(() => 0n);
     // Every call carries an overrideGasLimit so the batch stays uniform and CDP honors each
     // limit - a partially-overridden batch falls back to bundler estimation and under-gasses
     // the aggregator call.
     const calls: SponsoredCall[] = [];
     // Simulate the aggregator call from the smart account whenever the allowance already covers
     // the sell (a pending approve in the same batch would make eth_call revert spuriously).
-    if (params.sellAddress.toLowerCase() === zeroAddress || currentAllowance >= params.sellUnits) {
+    if (sellingNative || currentAllowance >= params.sellUnits) {
       await client
         .call({ account: params.smartAccountAddress, to: venue.to, data: venue.data, value: venue.value })
         .then(() => undefined)
@@ -416,7 +421,7 @@ async function executeSingleHopSwap(params: {
           throw new ZeroXQuoteError("The swap venue call failed simulation. No swap was executed.", 0);
         });
     }
-    if (currentAllowance < params.sellUnits) {
+    if (!sellingNative && currentAllowance < params.sellUnits) {
       calls.push({
         to: params.sellAddress,
         data: encodeErc20Approve(venue.allowanceSpender, params.sellUnits),
@@ -537,14 +542,20 @@ export async function POST(request: Request) {
         });
       }
       const sellIsUsdc = quote.sellToken === "USDC";
+      const sellIsEth = quote.sellToken === "ETH";
       const buyIsUsdc = quote.buyToken === "USDC";
+      const buyIsEth = quote.buyToken === "ETH";
       const debited = sellIsUsdc
         ? debitMockBalance(quote.sellAmount).ok
-        : debitMockTokenizedStock(quote.sellToken, quote.sellAmount);
+        : sellIsEth
+          ? debitMockEth(quote.sellAmount)
+          : debitMockTokenizedStock(quote.sellToken, quote.sellAmount);
       if (!debited) return apiError(422, "INSUFFICIENT_BALANCE", `You don't have enough ${quote.sellToken} to swap`);
       const credited = buyIsUsdc
         ? (creditMockBalance(quote.buyAmount), true)
-        : creditMockTokenizedStock(quote.buyToken, quote.buyAmount);
+        : buyIsEth
+          ? creditMockEth(quote.buyAmount)
+          : creditMockTokenizedStock(quote.buyToken, quote.buyAmount);
       if (!credited) return apiError(400, "BAD_REQUEST", "Unsupported swap asset");
       const txHash = mockTxHash();
       const payment = recordMockSwap({
@@ -601,6 +612,7 @@ export async function POST(request: Request) {
         throw err;
       }
       spendEnvelopeUnits = parseUnits((Number(quote.sellAmount) * unitPriceUsd).toFixed(6), 6);
+      if (spendEnvelopeUnits <= 0n) spendEnvelopeUnits = 1n;
     }
     const spend = await authorizeAndReserveSpend(db(), {
       userId: user.id,
@@ -753,14 +765,19 @@ export async function POST(request: Request) {
 
     const { smartAccountAddress } = await getOrCreateCdpSmartAccount(user.id);
 
+    const sellingNativeEth = sell.address.toLowerCase() === zeroAddress;
     let onChainSellBalance: bigint;
     try {
-      onChainSellBalance = await getBaseMainnetClient().readContract({
-        address: sell.address as Address,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [smartAccountAddress],
-      });
+      if (sellingNativeEth) {
+        onChainSellBalance = await getBaseMainnetClient().getBalance({ address: smartAccountAddress });
+      } else {
+        onChainSellBalance = await getBaseMainnetClient().readContract({
+          address: sell.address as Address,
+          abi: erc20Abi,
+          functionName: "balanceOf",
+          args: [smartAccountAddress],
+        });
+      }
     } catch (error) {
       log.error("swap/execute sell-token balance read failed", {
         error: error instanceof Error ? error.message.slice(0, 200) : String(error),
@@ -802,7 +819,10 @@ export async function POST(request: Request) {
     }
     const feeTokenAddress = (preflight.gasFeeTokenSymbol === "USDC" ? BASE_USDC_ADDRESS : sell.address) as Address;
     const buildFeeTransferCall = (tokenAddress: Address, units: bigint): SponsoredCall | null =>
-      preflight.route === "PAYMASTER_TOKEN_DEDUCT" && preflight.treasuryAddress && units > 0n
+      preflight.route === "PAYMASTER_TOKEN_DEDUCT" &&
+      preflight.treasuryAddress &&
+      units > 0n &&
+      tokenAddress.toLowerCase() !== zeroAddress
         ? { to: tokenAddress, data: encodeErc20Transfer(preflight.treasuryAddress, units) }
         : null;
 

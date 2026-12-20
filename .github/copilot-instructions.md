@@ -20,7 +20,7 @@ Follow `AGENTS.md` and `docs/FAZER_DESIGN_SYSTEM.md` as the authoritative reposi
    - Client components must subscribe via `useNetworkMode()` / `useSyncExternalStore`, API calls must send `x-fazer-network-mode`, SSE routes must carry `networkMode`, and client caches must scope keys by both `userId` and `networkMode`.
 
 4. **DB migrations and production config locks**
-   - Any edit to `apps/web/src/db/schema.ts` must include generated migrations in `apps/web/drizzle/` created via `pnpm --filter @dots-pay/web db:generate` and validated with `pnpm --filter @dots-pay/web db:check`.
+   - Any edit to `apps/web/src/db/schema.ts` must include generated migrations in `apps/web/drizzle/` created via `pnpm --filter @fazer/web db:generate` and validated with `pnpm --filter @fazer/web db:check`.
    - Flag any unapproved change to `regions`, `crons`, `redirects`, or per-route `maxDuration` in `apps/web/vercel.json`.
    - Never run or suggest `vercel deploy` or `vercel --prod`.
 

@@ -10,7 +10,7 @@ export const FEE_BPS = 0n;
 /**
  * THE single knob for Fazer's send fee on mainnet, in basis points: 5 = 0.05%. To raise it to
  * 0.5% change this one number to 50n; every quote, wizard row, payment, verification intent and
- * receipt reads it through `fazerSendFeeBps` / `dotsFee`. It must stay <= MAX_FEE_BPS.
+ * receipt reads it through `fazerSendFeeBps` / `fazerFee`. It must stay <= MAX_FEE_BPS.
  */
 export const FAZER_MAINNET_SEND_FEE_BPS = 5n;
 
@@ -79,7 +79,7 @@ export function computeClaimFee(
  * Floor everywhere, so amounts below 10_000 / bps units (2_000 units = 0.002 USDC at 5 bps) pay 0.
  * `mode` absent means the legacy Arc / testnet rate (0).
  */
-export function dotsFee(totalUnits: bigint, mode?: NetworkMode, chain?: CctpChainId): bigint {
+export function fazerFee(totalUnits: bigint, mode?: NetworkMode, chain?: CctpChainId): bigint {
   if (totalUnits <= 0n) throw new Error("Payment total must be positive");
   const bps = mode === undefined ? FEE_BPS : fazerSendFeeBps(mode, chain);
   return (totalUnits * bps) / 10_000n;
@@ -102,7 +102,7 @@ export function splitSendAmount(
   mode: NetworkMode,
   chain?: CctpChainId,
 ): { totalUnits: bigint; recipientUnits: bigint; feeUnits: bigint; feeMode: "added_on_top" | "deducted_from_amount" } {
-  const feeUnits = dotsFee(amountUnits, mode, chain);
+  const feeUnits = fazerFee(amountUnits, mode, chain);
   if (balanceUnits >= amountUnits + feeUnits) {
     return { totalUnits: amountUnits + feeUnits, recipientUnits: amountUnits, feeUnits, feeMode: "added_on_top" };
   }

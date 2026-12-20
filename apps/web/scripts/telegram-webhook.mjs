@@ -1,6 +1,6 @@
 // Points the Fazer bot at this site and gives it its /pay command. Run it once the site is deployed with
 // the Telegram variables, and again if the site's address or the webhook secret changes:
-//   railway run -s dots-web pnpm --filter @dots-pay/web telegram:webhook
+//   railway run -s dots-web pnpm --filter @fazer/web telegram:webhook
 // It reads TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET and BETTER_AUTH_URL (the site), and prints what
 // Telegram answers, never the token or the secret.
 
