@@ -1,11 +1,14 @@
 import { connection } from "next/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { formatUnits } from "viem";
 import { db } from "@/db/client";
-import { wallets } from "@/db/schema";
+import { bridgeTransfers, fazerTransfers, gatewayMints, notifications, payments, wallets } from "@/db/schema";
 import { apiError, guarded } from "@/lib/http";
 import { alreadySeen, isReplayedDelivery, markDeliveryProcessed, normalizeEvent, verifySignature, type CdpTransferEvent } from "@/lib/cdp-webhook";
+import { syncBaseUsdcWatermarkSilent } from "@/lib/incoming-deposit";
 import { log } from "@/lib/log";
+import { compactNotificationAmount } from "@/lib/notification-assets";
+import { notifySafe } from "@/lib/notifications";
 import { MAX_WEBHOOK_BODY_BYTES, readBodyCapped } from "@/lib/request-body";
 import { BASE_USDC_ADDRESS } from "@/lib/swap";
 import { notifyUserEmail, renderIncomingDepositEmail } from "@/lib/transactional-emails";
@@ -81,13 +84,15 @@ export async function POST(request: Request) {
       if (alreadySeen(event)) continue;
 
       matched += 1;
-      void emitWalletBalanceEvent(row.userId).catch(() => {});
+      // Awaited so the cross-instance pg_notify fan-out completes before serverless freezes.
+      await emitWalletBalanceEvent(row.userId).catch(() => {});
 
       // Registry-driven identity: any live B20 contract resolves to its canonical bare ticker
       // and exact decimals, never the seed-era fixed 8.
+      const isUsdc = contract === BASE_USDC_ADDRESS.toLowerCase();
       const stock = registryEntryByContract(contract);
-      const tokenSymbol = contract === BASE_USDC_ADDRESS.toLowerCase() ? "USDC" : (stock?.bareTicker ?? "TOKEN");
-      const decimals = contract === BASE_USDC_ADDRESS.toLowerCase() ? 6 : (stock?.decimals ?? 8);
+      const tokenSymbol = isUsdc ? "USDC" : (stock?.bareTicker ?? "TOKEN");
+      const decimals = isUsdc ? 6 : (stock?.decimals ?? 8);
       const rawAmount = event.amount;
       let displayAmount = rawAmount;
       if (/^\d+$/.test(rawAmount)) {
@@ -96,6 +101,108 @@ export async function POST(request: Request) {
         } catch { /* keep raw */ }
       }
       if (!displayAmount || !/^\d/.test(displayAmount)) displayAmount = "0";
+      const compactAmount = compactNotificationAmount(displayAmount) ?? displayAmount;
+
+      // Skip instant deposit alerts for internal Fazer flows (P2P sends, escrow claims/refunds,
+      // swaps, vault actions, CCTP bridge mints, gateway mints) that already notify on their own.
+      let alreadyCovered = false;
+      const rawHash = event.transactionHash?.trim() ?? "";
+      const lowerHash = rawHash.toLowerCase();
+      if (lowerHash) {
+        const [fazerHit, paymentHit, bridgeHit, gatewayHit, notificationHit] = await Promise.all([
+          database
+            .select({ id: fazerTransfers.id })
+            .from(fazerTransfers)
+            .where(and(eq(fazerTransfers.networkMode, "mainnet"), sql`lower(${fazerTransfers.txHash}) = ${lowerHash}`))
+            .limit(1)
+            .catch(() => [] as Array<{ id: string }>),
+          database
+            .select({ id: payments.id })
+            .from(payments)
+            .where(
+              and(
+                eq(payments.networkMode, "mainnet"),
+                or(
+                  eq(payments.txHash, lowerHash),
+                  eq(payments.claimTxHash, lowerHash),
+                  eq(payments.refundTxHash, lowerHash),
+                ),
+              ),
+            )
+            .limit(1)
+            .catch(() => [] as Array<{ id: string }>),
+          database
+            .select({ id: bridgeTransfers.id })
+            .from(bridgeTransfers)
+            .where(and(eq(bridgeTransfers.networkMode, "mainnet"), sql`lower(${bridgeTransfers.mintTxHash}) = ${lowerHash}`))
+            .limit(1)
+            .catch(() => [] as Array<{ id: string }>),
+          database
+            .select({ id: gatewayMints.id })
+            .from(gatewayMints)
+            .where(and(eq(gatewayMints.networkMode, "mainnet"), sql`lower(${gatewayMints.mintTxHash}) = ${lowerHash}`))
+            .limit(1)
+            .catch(() => [] as Array<{ id: string }>),
+          database
+            .select({ id: notifications.id })
+            .from(notifications)
+            .where(
+              and(
+                eq(notifications.userId, row.userId),
+                eq(notifications.networkMode, "mainnet"),
+                sql`lower(${notifications.metadata}->>'txHash') = ${lowerHash}`,
+              ),
+            )
+            .limit(1)
+            .catch(() => [] as Array<{ id: string }>),
+        ]);
+        alreadyCovered =
+          fazerHit.length > 0 ||
+          paymentHit.length > 0 ||
+          bridgeHit.length > 0 ||
+          gatewayHit.length > 0 ||
+          notificationHit.length > 0;
+      }
+
+      if (!alreadyCovered && Number(displayAmount) > 0) {
+        await notifySafe(database, {
+          userId: row.userId,
+          networkMode: "mainnet",
+          type: "payment",
+          title: isUsdc ? "Deposit Received" : `${tokenSymbol} Received`,
+          body: `+${compactAmount} ${tokenSymbol} received on Base`,
+          dedupeKey: lowerHash
+            ? `cdp-deposit:${lowerHash}:${event.logIndex ?? 0}:${row.userId}`
+            : `cdp-deposit:${row.userId}:${contract}:${rawAmount}`,
+          metadata: {
+            category: "payment",
+            actionUrl: "/activity",
+            actionLabel: "View Activity",
+            ...(isUsdc ? { amountUsdc: compactAmount } : {}),
+            assetSymbol: tokenSymbol,
+            chain: "Base",
+            status: "Completed",
+            ...(rawHash ? { txHash: rawHash } : {}),
+          },
+        });
+      }
+
+      // Advance the DB watermark silently so the next /api/wallet call never double-notifies.
+      if (isUsdc && /^\d+$/.test(rawAmount)) {
+        try {
+          const deltaUnits = BigInt(rawAmount);
+          if (deltaUnits > 0n) {
+            await syncBaseUsdcWatermarkSilent(database, {
+              userId: row.userId,
+              walletAddress: recipient,
+              expectedDeltaUnits: deltaUnits,
+            });
+          }
+        } catch {
+          // Best-effort watermark sync must never fail the webhook response.
+        }
+      }
+
       if (event.transactionHash) {
         notifyUserEmail(database, row.userId, renderIncomingDepositEmail({
           amount: displayAmount,

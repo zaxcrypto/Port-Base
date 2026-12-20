@@ -280,6 +280,7 @@ export async function notify(database: Database, input: NotifyInput): Promise<No
           createdAt: effectiveCreatedAt.toISOString(),
           category: metadata?.category,
           assetSymbol: metadata?.assetSymbol,
+          chain: metadata?.chain,
           suppressWhenVisible: input.pushSuppressWhenVisible,
         },
         {

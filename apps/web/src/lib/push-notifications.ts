@@ -26,6 +26,7 @@ export interface PushNotificationPayload {
   createdAt?: string;
   category?: string;
   assetSymbol?: string;
+  chain?: string;
   callerHandle?: string | null;
   /** Routine chat pushes are redundant while the recipient is visibly in that exact thread. */
   suppressWhenVisible?: boolean;
