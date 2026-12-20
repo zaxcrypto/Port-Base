@@ -45,6 +45,13 @@ describe("computePercentageAmount (precision-safe Max / percentage chips)", () =
     expect(computePercentageAmount(100, 0.5)).toBe("50.00");
     expect(computePercentageAmount(100, 0.75)).toBe("75.00");
   });
+
+  it("never inflates 18-decimal ETH percentages by 10^12 when using keypad decimal clamping", () => {
+    const keypadSrc = readFileSync(join(SRC, "components/numeric-keypad.tsx"), "utf8");
+    expect(keypadSrc).toContain("const pctDecimals = Number.isFinite(decimals) && decimals >= 0 && decimals <= 8 ? Math.floor(decimals) : 6;");
+    expect(keypadSrc).toContain("assetBalanceUnits(balance, pctDecimals)");
+    expect(computePercentageAmount(0.02335, 1, undefined, 8)).toBe("0.02335");
+  });
 });
 
 describe("CCTP Bridge & Gateway shared NumericKeypad wiring", () => {

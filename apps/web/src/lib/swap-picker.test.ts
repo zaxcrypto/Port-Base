@@ -41,40 +41,48 @@ describe("filterAndSortSwapAssets", () => {
     expect(result.map((a) => a.symbol)).toEqual(["USDC", "MSFTx"]);
   });
 
-  it("keeps USDC and held balances even when Manage Assets disables them", () => {
-    const assets = [asset("USDC"), asset("AAPLx", { balance: 3, price: 20 })];
+  it("keeps USDC, ETH and held balances even when Manage Assets disables them", () => {
+    const assets = [asset("USDC"), asset("ETH"), asset("AAPLx", { balance: 3, price: 20 })];
     const result = filterAndSortSwapAssets(assets, {
       isVisible: () => false,
-      defaultEnabledBySymbol: new Map([["USDC", false], ["AAPLX", false]]),
+      defaultEnabledBySymbol: new Map([["USDC", false], ["ETH", false], ["AAPLX", false]]),
     });
-    expect(result.map((a) => a.symbol).sort()).toEqual(["AAPLx", "USDC"]);
+    expect(result.map((a) => a.symbol)).toEqual(["AAPLx", "USDC", "ETH"]);
   });
 
   it("sorts held assets above empty ones by USD value descending", () => {
     const assets = [
       asset("USDC", { balance: 10, price: 1 }),
+      asset("ETH", { balance: 0.02, price: 3000 }),
       asset("BIGx", { balance: 5, price: 100 }),
       asset("SMx", { balance: 1, price: 10 }),
       asset("ZZZx"),
       asset("AAAx"),
     ];
     const result = filterAndSortSwapAssets(assets, { isVisible: visibleAll, defaultEnabledBySymbol: defaultsOn });
-    expect(result.map((a) => a.symbol)).toEqual(["BIGx", "USDC", "SMx", "AAAx", "ZZZx"]);
+    expect(result.map((a) => a.symbol)).toEqual(["BIGx", "ETH", "USDC", "SMx", "AAAx", "ZZZx"]);
   });
 
-  it("pins a zero-balance USDC first among empty assets", () => {
-    const assets = [asset("ZZZx"), asset("USDC"), asset("AAAx")];
+  it("pins zero-balance USDC first and ETH second among empty assets", () => {
+    const assets = [asset("ZZZx"), asset("ETH"), asset("USDC"), asset("AAAx")];
     const result = filterAndSortSwapAssets(assets, { isVisible: visibleAll, defaultEnabledBySymbol: defaultsOn });
-    expect(result.map((a) => a.symbol)).toEqual(["USDC", "AAAx", "ZZZx"]);
+    expect(result.map((a) => a.symbol)).toEqual(["USDC", "ETH", "AAAx", "ZZZx"]);
   });
 
   it("matches the query case-insensitively against ticker, symbol and name", () => {
-    const assets = [asset("USDC", { name: "USD Coin" }), asset("NVDAc", { name: "NVIDIA Corp" }), asset("AAPLx", { name: "Apple Inc" })];
+    const assets = [
+      asset("USDC", { name: "USD Coin" }),
+      asset("ETH", { name: "Ethereum" }),
+      asset("NVDAc", { name: "NVIDIA Corp" }),
+      asset("AAPLx", { name: "Apple Inc" }),
+    ];
     const q = (query: string) =>
       filterAndSortSwapAssets(assets, { isVisible: visibleAll, defaultEnabledBySymbol: defaultsOn, query }).map((a) => a.symbol);
     expect(q("apple")).toEqual(["AAPLx"]);
     expect(q("NVDA")).toEqual(["NVDAc"]);
     expect(q("usd")).toEqual(["USDC"]);
+    expect(q("eth")).toEqual(["ETH"]);
+    expect(q("ethereum")).toEqual(["ETH"]);
     expect(q("nope")).toEqual([]);
   });
 });

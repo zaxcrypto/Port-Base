@@ -1,6 +1,12 @@
 import { BASE_MAINNET_USDC_ADDRESS } from "@/lib/chain";
 
 export const BASE_USDC_ADDRESS = BASE_MAINNET_USDC_ADDRESS;
+export const BASE_ETH_ADDRESS = "0x0000000000000000000000000000000000000000" as const;
+export const ZEROX_NATIVE_ETH_ADDRESS = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as const;
+
+export function toZeroXTokenAddress(address: string): string {
+  return address.toLowerCase() === BASE_ETH_ADDRESS ? ZEROX_NATIVE_ETH_ADDRESS : address;
+}
 export const SWAP_FAZER_FEE_BPS = 5;
 export const SWAP_DEFAULT_SLIPPAGE_BPS = 50;
 
@@ -151,7 +157,11 @@ export interface SwapQuote {
   expiresAt: string;
 }
 
-export function baseSwapAssets(stocks: Array<{ symbol: string; name: string; icon: string; price: number; balance: number; decimals?: number; contractAddress?: string | null }>, usdcBalance: number): SwapAsset[] {
+export function baseSwapAssets(
+  stocks: Array<{ symbol: string; name: string; icon: string; price: number; balance: number; decimals?: number; contractAddress?: string | null }>,
+  usdcBalance: number,
+  eth?: { balance?: number; price?: number },
+): SwapAsset[] {
   return [
     {
       symbol: "USDC",
@@ -161,6 +171,15 @@ export function baseSwapAssets(stocks: Array<{ symbol: string; name: string; ico
       decimals: 6,
       price: 1,
       balance: usdcBalance,
+    },
+    {
+      symbol: "ETH",
+      name: "Ethereum",
+      icon: "/tokens/eth.svg",
+      address: BASE_ETH_ADDRESS,
+      decimals: 18,
+      price: eth?.price != null && Number.isFinite(eth.price) && eth.price > 0 ? eth.price : 0,
+      balance: eth?.balance != null && Number.isFinite(eth.balance) && eth.balance > 0 ? eth.balance : 0,
     },
     ...stocks.map((stock) => ({
       symbol: stock.symbol,

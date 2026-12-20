@@ -30,10 +30,11 @@ export function isAllowedSwapTarget(address: string | undefined | null): boolean
  * by the sell amount.
  */
 export function assertSwapVenueAllowed(venue: { to: Address; allowanceSpender: Address; value: bigint }, sellAddress: Address, sellUnits: bigint): void {
-  if (!isAllowedSwapTarget(venue.to) || !isAllowedSwapTarget(venue.allowanceSpender)) {
+  const sellingNative = sellAddress.toLowerCase() === zeroAddress;
+  const spenderOk = isAllowedSwapTarget(venue.allowanceSpender) || (sellingNative && venue.allowanceSpender.toLowerCase() === zeroAddress);
+  if (!isAllowedSwapTarget(venue.to) || !spenderOk) {
     throw new SwapVenueNotAllowedError();
   }
-  const sellingNative = sellAddress.toLowerCase() === zeroAddress;
   const valueOk = venue.value === 0n || (sellingNative && venue.value > 0n && venue.value <= sellUnits);
   if (!valueOk) throw new SwapVenueNotAllowedError();
 }

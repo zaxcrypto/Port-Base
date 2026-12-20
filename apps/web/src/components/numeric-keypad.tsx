@@ -178,7 +178,10 @@ export function NumericKeypad({
               disabled={disabled || !hasBalance}
               onClick={() => {
                 if (disabled || !hasBalance) return;
-                onChange(computePercentageAmount(balance, item.pct, balanceUnits ?? assetBalanceUnits(balance, decimals), decimals));
+                const pctDecimals = Number.isFinite(decimals) && decimals >= 0 && decimals <= 8 ? Math.floor(decimals) : 6;
+                const effectiveDecimals = typeof balanceUnits === "bigint" ? decimals : pctDecimals;
+                const effectiveUnits = balanceUnits ?? assetBalanceUnits(balance, pctDecimals);
+                onChange(computePercentageAmount(balance, item.pct, effectiveUnits, effectiveDecimals));
               }}
               className={cn(
                 "rounded-full border border-border/60 dark:border-white/[0.08] bg-muted/40 dark:bg-secondary hover:bg-muted dark:hover:bg-accent text-[12px] font-semibold text-foreground transition-all active:scale-95 select-none",

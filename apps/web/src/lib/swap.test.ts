@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BASE_USDC_ADDRESS, baseSwapAssets, buildReferenceSwapQuote, decimalAmount, defaultSwapSlippageBps, routeDisplay } from "./swap";
+import { BASE_ETH_ADDRESS, BASE_USDC_ADDRESS, baseSwapAssets, buildReferenceSwapQuote, decimalAmount, defaultSwapSlippageBps, routeDisplay, toZeroXTokenAddress, ZEROX_NATIVE_ETH_ADDRESS } from "./swap";
 import { isSwapAssetSymbol, swapAssetMeta } from "./swap-asset-server";
 import { signSwapQuotePayload, verifySwapQuoteToken } from "./swap-quote-token";
 
@@ -16,10 +16,18 @@ afterEach(() => {
 });
 
 describe("swap asset registry", () => {
-  it("supports USDC, primaries, secondary stocks and brand aliases across the live catalog", () => {
-    for (const symbol of ["USDC", "NFLX", "META", "AMZN", "NVDA", "AAPL", "MCD", "MSFT", "TSLA", "SPACEX", "GOOGL", "CRCL"]) {
+  it("supports USDC, ETH, primaries, secondary stocks and brand aliases across the live catalog", () => {
+    for (const symbol of ["USDC", "ETH", "NFLX", "META", "AMZN", "NVDA", "AAPL", "MCD", "MSFT", "TSLA", "SPACEX", "GOOGL", "CRCL"]) {
       expect(isSwapAssetSymbol(symbol)).toBe(true);
     }
+    expect(swapAssetMeta("ETH")).toMatchObject({
+      symbol: "ETH",
+      address: BASE_ETH_ADDRESS,
+      decimals: 18,
+      price: null,
+    });
+    expect(toZeroXTokenAddress(BASE_ETH_ADDRESS)).toBe(ZEROX_NATIVE_ETH_ADDRESS);
+    expect(toZeroXTokenAddress(BASE_USDC_ADDRESS)).toBe(BASE_USDC_ADDRESS);
     // Secondary positive-supply stocks resolve too - the catalog is no longer seed-scoped.
     expect(isSwapAssetSymbol("RKT")).toBe(true);
     expect(isSwapAssetSymbol("RKTc")).toBe(true);
@@ -201,16 +209,32 @@ describe("live swap execution reliability invariants", () => {
     expect(executeRouteSource).toContain('revertReason.toLowerCase() === "ig"');
     expect(executeRouteSource).toContain("Swap ran out of execution gas on-chain (IG).");
   });
+
+  it("reads native ETH balance with getBalance and skips ERC-20 approve when selling native ETH", () => {
+    expect(executeRouteSource).toContain("getBaseMainnetClient().getBalance({ address: smartAccountAddress })");
+    expect(executeRouteSource).toContain("if (!sellingNative && currentAllowance < params.sellUnits)");
+    expect(executeRouteSource).toContain("tokenAddress.toLowerCase() !== zeroAddress");
+  });
 });
 
 describe("baseSwapAssets / decimalAmount / routeDisplay", () => {
-  it("lists USDC first with 6 decimals and live Base address", () => {
-    const assets = baseSwapAssets([{ symbol: "NVDA", name: "NVIDIA", icon: "x", price: 180, balance: 1, contractAddress: "0xabc" }], 42);
+  it("lists USDC first (6 dec), ETH second (18 dec), then stocks (8 dec)", () => {
+    const assets = baseSwapAssets(
+      [{ symbol: "NVDA", name: "NVIDIA", icon: "x", price: 180, balance: 1, contractAddress: "0xabc" }],
+      42,
+      { balance: 0.0234, price: 3312.5 },
+    );
     expect(assets[0]?.symbol).toBe("USDC");
     expect(assets[0]?.decimals).toBe(6);
     expect(assets[0]?.address).toBe(BASE_USDC_ADDRESS);
     expect(assets[0]?.balance).toBe(42);
-    expect(assets[1]?.decimals).toBe(8);
+    expect(assets[1]?.symbol).toBe("ETH");
+    expect(assets[1]?.decimals).toBe(18);
+    expect(assets[1]?.address).toBe(BASE_ETH_ADDRESS);
+    expect(assets[1]?.balance).toBe(0.0234);
+    expect(assets[1]?.price).toBe(3312.5);
+    expect(assets[2]?.symbol).toBe("NVDA");
+    expect(assets[2]?.decimals).toBe(8);
   });
 
   it("formats decimal amounts per-asset", () => {

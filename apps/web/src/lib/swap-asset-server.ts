@@ -1,6 +1,6 @@
-import { BASE_USDC_ADDRESS } from "@/lib/swap";
+import { BASE_ETH_ADDRESS, BASE_USDC_ADDRESS } from "@/lib/swap";
 import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
-import { coinbaseTokenizedStocks, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
+import { coinbaseTokenizedStocks, getCachedEthUsdPrice, tokenizedStockMarketPrices } from "@/lib/tokenized-stock-feed";
 import { TOKENIZED_STOCK_SEEDS } from "@/lib/tokenized-stocks";
 
 /**
@@ -30,6 +30,9 @@ export function swapAssetMeta(symbol: string): SwapAssetMeta | null {
   if (clean === "USDC") {
     return { symbol: "USDC", name: "USD Coin", address: BASE_USDC_ADDRESS, decimals: 6, price: 1, icon: "/brand/usdc-token.svg" };
   }
+  if (clean === "ETH") {
+    return { symbol: "ETH", name: "Ethereum", address: BASE_ETH_ADDRESS, decimals: 18, price: null, icon: "/tokens/eth.svg" };
+  }
   const entry = catalogEntryFor(clean);
   if (!entry) return null;
   return {
@@ -49,7 +52,7 @@ export function isSwapAssetSymbol(symbol: string): boolean {
 /** The validated catalog entry for a swappable stock, for pause/supply-aware gates. */
 export function swapCatalogEntry(symbol: string) {
   const clean = symbol.trim().toUpperCase();
-  if (clean === "USDC") return null;
+  if (clean === "USDC" || clean === "ETH") return null;
   return catalogEntryFor(clean);
 }
 
@@ -61,7 +64,16 @@ export function swapCatalogEntry(symbol: string) {
  */
 export async function resolveLiveSwapReferencePrices(symbols: string[]): Promise<Map<string, number | null>> {
   const out = new Map<string, number | null>();
-  const needsFeed = symbols.some((s) => s.trim().toUpperCase() !== "USDC");
+  const needsEth = symbols.some((s) => s.trim().toUpperCase() === "ETH");
+  const needsFeed = symbols.some((s) => {
+    const upper = s.trim().toUpperCase();
+    return upper !== "USDC" && upper !== "ETH";
+  });
+  let ethPrice: number | null = null;
+  if (needsEth) {
+    const spot = await getCachedEthUsdPrice().catch(() => null);
+    ethPrice = typeof spot === "number" && Number.isFinite(spot) && spot > 0 ? spot : null;
+  }
   let feedTokens: Awaited<ReturnType<typeof coinbaseTokenizedStocks>> = [];
   let marketPrices = new Map<string, number>();
   if (needsFeed) {
@@ -77,6 +89,10 @@ export async function resolveLiveSwapReferencePrices(symbols: string[]): Promise
     const symbol = raw.trim().toUpperCase();
     if (symbol === "USDC") {
       out.set(symbol, 1);
+      continue;
+    }
+    if (symbol === "ETH") {
+      out.set(symbol, ethPrice);
       continue;
     }
     const entry = catalogEntryFor(symbol);
