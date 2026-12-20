@@ -30,4 +30,24 @@ describe("app lock disabled no-flash", () => {
     // When undefined the old heuristic still applies, so serverLockState="locked" still arms.
     expect(gateSrc).toContain('serverLockState === "locked" || Boolean(serverMethods?.pin)');
   });
+
+  it("disarms live idle and TMA close-lock listeners when Settings turns App Lock off", () => {
+    const settingsSrc = readFileSync(
+      join(__dirname, "..", "app", "(app)", "settings", "security-settings.tsx"),
+      "utf8",
+    );
+    expect(settingsSrc).toContain('new CustomEvent("fazer:settings-updated"');
+    expect(settingsSrc).toContain("appLockEnabled: savedResponse.settings.appLockEnabled");
+    expect(gateSrc).toContain('window.addEventListener("fazer:settings-updated", onSettingsUpdated)');
+    expect(gateSrc).toContain("if (fired || !appLockRequiredRef.current) return;");
+    expect(gateSrc).toContain("setArmingEpoch((n) => n + 1)");
+  });
+
+  it("marks wallet balances for a one-shot refresh upon explicit App Lock unlock", () => {
+    const walletSrc = readFileSync(join(__dirname, "use-live-wallet.ts"), "utf8");
+    expect(gateSrc).toContain("markWalletNeedsPostUnlockRefresh()");
+    expect(walletSrc).toContain("export function markWalletNeedsPostUnlockRefresh(): void");
+    expect(walletSrc).toContain("pendingPostUnlockRefresh = false;");
+    expect(walletSrc).toContain("void refreshBalances({ silent: true });");
+  });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState, useMemo, useSyncExternalStore, type ComponentType } from "react";
+import { useEffect, useRef, useState, useMemo, useSyncExternalStore, type ComponentType } from "react";
 import { usePathname } from "next/navigation";
 import {
   Send,
@@ -24,6 +24,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { QrScanIcon } from "@/components/qr-scan-icon";
 import type { ParsedPaymentQr } from "@/lib/qr-parser";
 import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
+import { isResumableDrawerKey, readResumableDrawer, saveResumableDrawer } from "@/lib/resumable-drawer";
 import {
   getPersistedWalletSnapshot,
   subscribePersistedWalletSnapshots,
@@ -227,6 +228,8 @@ function AsideQuickStartPanel({
 }) {
   const { gate } = useAuthGate();
   const [networkMode] = useNetworkMode();
+  const activeUserId = useSyncExternalStore(onActiveUserChange, getActiveUserId, () => null);
+  const restoredForKeyRef = useRef<string | null>(null);
   const defaultOrder = networkMode === "mainnet" ? MAINNET_DEFAULT_ORDER : DEFAULT_ORDER;
   const [isExpanded, setIsExpanded] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -236,6 +239,19 @@ function AsideQuickStartPanel({
   const [isScanOpen, setIsScanOpen] = useState(false);
   const [renderedScan, setRenderedScan] = useState(false);
   const [scannedQr, setScannedQr] = useState<ParsedPaymentQr | null>(null);
+
+  // Resume Swap/Bridge wizard after an App Lock unmount/remount cycle.
+  useEffect(() => {
+    if (!activeUserId) return;
+    const scopeKey = `${activeUserId}:${networkMode}`;
+    if (restoredForKeyRef.current === scopeKey) return;
+    restoredForKeyRef.current = scopeKey;
+    if (activeDrawer !== null) return;
+    const resume = readResumableDrawer(activeUserId, networkMode, "desktop");
+    if (resume) {
+      queueMicrotask(() => setActiveDrawer((prev) => prev ?? resume));
+    }
+  }, [activeUserId, networkMode, activeDrawer]);
 
   if (activeDrawer !== null && activeDrawer !== renderedDrawer) {
     setRenderedDrawer(activeDrawer);
@@ -302,9 +318,11 @@ function AsideQuickStartPanel({
     gate(() => {
       // "qr" opens the full-screen scanner; a successful scan flows into the Send wizard drawer
       if (key === "qr") {
+        saveResumableDrawer(activeUserId, networkMode, null, "desktop");
         setIsScanOpen(true);
         return;
       }
+      saveResumableDrawer(activeUserId, networkMode, isResumableDrawerKey(key) ? key : null, "desktop");
       setActiveDrawer(key);
     });
   };
@@ -528,7 +546,10 @@ function AsideQuickStartPanel({
       {renderedDrawer === "bridge" ? (
         <CctpBridgeDrawer
           isOpen={activeDrawer === "bridge"}
-          onClose={() => setActiveDrawer(null)}
+          onClose={() => {
+            saveResumableDrawer(activeUserId, networkMode, null, "desktop");
+            setActiveDrawer(null);
+          }}
         />
       ) : null}
 
@@ -549,7 +570,10 @@ function AsideQuickStartPanel({
       {renderedDrawer === "swap" ? (
         <SwapDrawer
           isOpen={activeDrawer === "swap"}
-          onClose={() => setActiveDrawer(null)}
+          onClose={() => {
+            saveResumableDrawer(activeUserId, networkMode, null, "desktop");
+            setActiveDrawer(null);
+          }}
         />
       ) : null}
 
@@ -595,6 +619,15 @@ function subscribeQuickStartSnapshot(notify: () => void): () => void {
 export function AsideQuickStart() {
   const pathname = usePathname();
   const [networkMode] = useNetworkMode();
+  const activeUserId = useSyncExternalStore(onActiveUserChange, getActiveUserId, () => null);
+  const lastPathnameRef = useRef(pathname);
+  // Clear desktop resume marker when navigating to a different route so stale drawers never reopen.
+  useEffect(() => {
+    if (lastPathnameRef.current !== pathname) {
+      lastPathnameRef.current = pathname;
+      saveResumableDrawer(activeUserId, networkMode, null, "desktop");
+    }
+  }, [pathname, activeUserId, networkMode]);
   // The grid needs the wallet address only for its per-address order key and the Receive drawer.
   // Read it from the persisted wallet snapshot instead of fetching /api/wallet on every shell
   // mount; the Receive drawer's own gated useLiveWallet fills in any missing address when opened.

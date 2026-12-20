@@ -834,12 +834,29 @@ subscribeNetworkMode(() => {
   }
 });
 
+let pendingPostUnlockRefresh = false;
+
+/**
+ * Marks the wallet cache dirty across an App Lock unlock. Protected children unmount while locked,
+ * so the unlock event fires while `subscribers.size === 0`; consuming this flag on the first
+ * remounted `useLiveWallet` performs a single event-driven balance catch-up (zero idle polling).
+ */
+export function markWalletNeedsPostUnlockRefresh(): void {
+  invalidateApiCache("/api/wallet");
+  lastMultiChainSnapshot = null;
+  lastMultiChainUserId = null;
+  lastLiveArcBalance = null;
+  visibleReloadEpoch += 1;
+  pendingPostUnlockRefresh = true;
+}
+
 /**
  * Tears down the tab-level wallet SSE stream and clears cached balance/notification snapshots
  * on logout or account switch so Account A's balances can never bleed into Account B.
  */
 export function resetLiveWalletState(): void {
   visibleReloadEpoch += 1;
+  pendingPostUnlockRefresh = false;
   frameReadBlockedUntil = 0;
   frameStreamUnavailable = false;
   walletVisibilityController.dispose();
@@ -894,6 +911,7 @@ function applyAppLockStateTransition(state: ReturnType<typeof parseSharedAppLock
   if (blocked) {
     walletLeader?.stepDown();
     closeSharedStream();
+    invalidateApiCache("/api/wallet");
     persistedSnapshotMemo.clear();
     lastMultiChainSnapshot = null;
     lastMultiChainUserId = null;
@@ -1330,6 +1348,15 @@ export function useLiveWallet(options?: {
     },
     [],
   );
+
+  // One-shot catch-up after an App Lock unlock: if a bridge or deposit finished while locked
+  // (when children were unmounted and SSE was closed), refresh once immediately on remount.
+  useEffect(() => {
+    if (!effectiveEnabled || !pendingPostUnlockRefresh) return;
+    pendingPostUnlockRefresh = false;
+    lastManualRefreshAt.current = 0;
+    void refreshBalances({ silent: true });
+  }, [effectiveEnabled, refreshBalances]);
 
   const walletRequestSettled =
     remote.status !== "loading" &&

@@ -39,6 +39,7 @@ import { useExtensionSurface } from "@/lib/extension-surface";
 import { useTelegramWebApp } from "@/lib/telegram-context";
 import { isTelegramWebViewEnvironment, tmaLaunchProofHeaders } from "@/lib/telegram-web-app";
 import { usePersonalization } from "@/lib/personalization";
+import { markWalletNeedsPostUnlockRefresh } from "@/lib/use-live-wallet";
 import { isCompactLockSurfaceEnv } from "@/lib/lock-mascot-themes";
 import { MobileExtensionFullScreenLock } from "@/components/mobile-extension-lock-screen";
 
@@ -201,6 +202,9 @@ export function AppLockGate({
       : serverLockState === "locked" || Boolean(serverMethods?.pin),
   );
   const tmaConfirmedNotRequiredRef = useRef(serverAppLockRequired === false);
+  // Bumped whenever Settings toggles App Lock on/off or changes the timeout so the idle-lock
+  // and TMA close-lock effects tear down or re-arm immediately without a page reload.
+  const [armingEpoch, setArmingEpoch] = useState(0);
   useEffect(() => {
     isTmaRef.current = isTma || isTelegramWebViewEnvironment();
     webAppRef.current = webApp;
@@ -690,7 +694,43 @@ export function AppLockGate({
       document.removeEventListener("visibilitychange", checkWallClock);
       window.removeEventListener("focus", checkWallClock);
     };
-  }, [state, lockNow]);
+  }, [state, lockNow, armingEpoch]);
+
+  // Listen for live Settings updates (App Lock toggle / timeout change) so disarming App Lock
+  // tears down TMA close-lock and idle-lock listeners immediately instead of flashing on return.
+  useEffect(() => {
+    const onSettingsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ appLockEnabled?: boolean; appLockTimeoutMinutes?: number } | undefined>)
+        .detail;
+      if (
+        typeof detail?.appLockTimeoutMinutes === "number" &&
+        [30, 60, 120, 300].includes(detail.appLockTimeoutMinutes)
+      ) {
+        windowMsRef.current = detail.appLockTimeoutMinutes * 60_000;
+      }
+      if (detail?.appLockEnabled === false) {
+        appLockRequiredRef.current = false;
+        tmaConfirmedNotRequiredRef.current = true;
+        healUnarmedSharedState(Date.now());
+        setArmingEpoch((n) => n + 1);
+        if (stateKindRef.current === "locked") {
+          setState({ kind: "unlocked", methods: methodsRef.current });
+        }
+      } else if (detail?.appLockEnabled === true) {
+        const hasMethod = Boolean(
+          methodsRef.current.pin ||
+            methodsRef.current.passkey ||
+            methodsRef.current.totp ||
+            methodsRef.current.legacyPassword === true,
+        );
+        appLockRequiredRef.current = hasMethod;
+        tmaConfirmedNotRequiredRef.current = !hasMethod;
+        setArmingEpoch((n) => n + 1);
+      }
+    };
+    window.addEventListener("fazer:settings-updated", onSettingsUpdated);
+    return () => window.removeEventListener("fazer:settings-updated", onSettingsUpdated);
+  }, [healUnarmedSharedState]);
 
   // Late Telegram SDK injection safety net: if isTma only flips true after /status already
   // unlocked without a cold-launch alive marker, force-lock immediately.
@@ -715,7 +755,7 @@ export function AppLockGate({
     if (!appLockRequiredRef.current || (!methods.pin && !methods.passkey && !methods.totp && methods.legacyPassword !== true)) return;
     let fired = false;
     const lockForClose = () => {
-      if (fired) return;
+      if (fired || !appLockRequiredRef.current) return;
       fired = true;
       clearTmaAppLockAlive();
       try {
@@ -750,7 +790,7 @@ export function AppLockGate({
         // best-effort cleanup
       }
     };
-  }, [isTma, state, applyLocalLock, stampUser]);
+  }, [isTma, state, applyLocalLock, stampUser, armingEpoch]);
 
   const markUnlocked = useCallback((methods: AppLockMethods) => {
     const now = Date.now();
@@ -761,6 +801,7 @@ export function AppLockGate({
     lastSharedWriteRef.current = now;
     if (isTmaRef.current || isTelegramWebViewEnvironment()) markTmaAppLockAlive();
     writeSharedAppLockState(stampUser({ locked: false, lastActiveAt: now, updatedAt: now }));
+    markWalletNeedsPostUnlockRefresh();
     setPin("");
     setDraftPin("");
     setCreatePinStep("enter");

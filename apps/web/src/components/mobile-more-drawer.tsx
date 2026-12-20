@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState, useMemo, useEffect, useSyncExternalStore } from "react";
+import { useState, useMemo, useEffect, useRef, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
@@ -27,6 +27,7 @@ const RefundsDrawer = dynamic(() => import("@/components/refunds-drawer").then((
 const SwapDrawer = dynamic(() => import("@/components/swap-drawer").then((m) => m.SwapDrawer), { ssr: false });
 const QrScanDrawer = dynamic(() => import("@/components/qr-scan-drawer").then((m) => m.QrScanDrawer), { ssr: false });
 import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
+import { isResumableDrawerKey, readResumableDrawer, saveResumableDrawer } from "@/lib/resumable-drawer";
 import {
   getPersistedWalletSnapshot,
   subscribePersistedWalletSnapshots,
@@ -60,35 +61,32 @@ export function MobileMoreDrawer({
   const [scannedQr, setScannedQr] = useState<ParsedPaymentQr | null>(null);
   const [lastPathname, setLastPathname] = useState(pathname);
 
+  const { gate } = useAuthGate();
+  const [networkMode] = useNetworkMode();
+  const activeUserId = useSyncExternalStore(onActiveUserChange, getActiveUserId, () => null);
+  const restoredForKeyRef = useRef<string | null>(null);
+
   // Close any open quick drawer when navigating between routes so stale drawers never flash.
   if (pathname !== lastPathname) {
     setLastPathname(pathname);
     if (activeDrawer !== null) setActiveDrawer(null);
     if (isScanOpen) setIsScanOpen(false);
+    saveResumableDrawer(activeUserId, networkMode, null, "mobile");
   }
 
-  // Lazy-mount only the active drawer; hold it for 260ms on close so the exit animation completes.
-  if (activeDrawer !== null && activeDrawer !== renderedDrawer) {
-    setRenderedDrawer(activeDrawer);
-  }
-  if (isScanOpen && !renderedScan) {
-    setRenderedScan(true);
-  }
-
+  // Resume Swap/Bridge wizard after an App Lock unmount/remount cycle (without keeping children mounted while locked).
   useEffect(() => {
-    if (activeDrawer !== null || renderedDrawer === null) return;
-    const timer = setTimeout(() => setRenderedDrawer(null), 260);
-    return () => clearTimeout(timer);
-  }, [activeDrawer, renderedDrawer]);
+    if (!activeUserId) return;
+    const scopeKey = `${activeUserId}:${networkMode}`;
+    if (restoredForKeyRef.current === scopeKey) return;
+    restoredForKeyRef.current = scopeKey;
+    if (activeDrawer !== null) return;
+    const resume = readResumableDrawer(activeUserId, networkMode, "mobile");
+    if (resume) {
+      queueMicrotask(() => setActiveDrawer((prev) => prev ?? resume));
+    }
+  }, [activeUserId, networkMode, activeDrawer]);
 
-  useEffect(() => {
-    if (isScanOpen || !renderedScan) return;
-    const timer = setTimeout(() => setRenderedScan(false), 260);
-    return () => clearTimeout(timer);
-  }, [isScanOpen, renderedScan]);
-
-  const { gate } = useAuthGate();
-  const [networkMode] = useNetworkMode();
   // Same as AsideQuickStart: the persisted wallet snapshot supplies the address without a
   // /api/wallet fetch on every mount; ReceiveDrawer's gated useLiveWallet covers any miss.
   const address = useSyncExternalStore(
@@ -119,6 +117,26 @@ export function MobileMoreDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
+  // Lazy-mount only the active drawer; hold it for 260ms on close so the exit animation completes.
+  if (activeDrawer !== null && activeDrawer !== renderedDrawer) {
+    setRenderedDrawer(activeDrawer);
+  }
+  if (isScanOpen && !renderedScan) {
+    setRenderedScan(true);
+  }
+
+  useEffect(() => {
+    if (activeDrawer !== null || renderedDrawer === null) return;
+    const timer = setTimeout(() => setRenderedDrawer(null), 260);
+    return () => clearTimeout(timer);
+  }, [activeDrawer, renderedDrawer]);
+
+  useEffect(() => {
+    if (isScanOpen || !renderedScan) return;
+    const timer = setTimeout(() => setRenderedScan(false), 260);
+    return () => clearTimeout(timer);
+  }, [isScanOpen, renderedScan]);
+
   const handleActionClick = (key: QuickDrawerKey) => {
     // Signed-out clicks never open a drawer: they go straight to sign-in and come back.
     gate(() => {
@@ -126,9 +144,11 @@ export function MobileMoreDrawer({
       onClose();
       // "qr" opens the full-screen scanner; a successful scan flows into the Send wizard drawer
       if (key === "qr") {
+        saveResumableDrawer(activeUserId, networkMode, null, "mobile");
         setIsScanOpen(true);
         return;
       }
+      saveResumableDrawer(activeUserId, networkMode, isResumableDrawerKey(key) ? key : null, "mobile");
       setActiveDrawer(key);
     });
   };
@@ -244,7 +264,10 @@ export function MobileMoreDrawer({
       {renderedDrawer === "bridge" ? (
         <CctpBridgeDrawer
           isOpen={activeDrawer === "bridge"}
-          onClose={() => setActiveDrawer(null)}
+          onClose={() => {
+            saveResumableDrawer(activeUserId, networkMode, null, "mobile");
+            setActiveDrawer(null);
+          }}
         />
       ) : null}
 
@@ -265,7 +288,10 @@ export function MobileMoreDrawer({
       {renderedDrawer === "swap" ? (
         <SwapDrawer
           isOpen={activeDrawer === "swap"}
-          onClose={() => setActiveDrawer(null)}
+          onClose={() => {
+            saveResumableDrawer(activeUserId, networkMode, null, "mobile");
+            setActiveDrawer(null);
+          }}
         />
       ) : null}
 

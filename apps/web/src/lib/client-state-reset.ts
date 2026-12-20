@@ -10,6 +10,7 @@ import { clearSharedAppLockState } from "@/lib/app-lock-state";
 import { clearAllLocalChatKeys } from "@/lib/chat-keystore";
 import { resetSharedFetchCache } from "@/lib/api/shared-fetch";
 import { resetApiCache } from "@/lib/api/use-api";
+import { clearAllResumableDrawers } from "@/lib/resumable-drawer";
 import { EXPLICIT_LOGOUT_KEY, TMA_SIGNED_OUT_KEY } from "@/lib/telegram-web-app";
 import { resetLiveWalletState } from "@/lib/use-live-wallet";
 import { clearWalletDisplaySnapshots } from "@/lib/wallet-display-snapshot";
@@ -174,6 +175,7 @@ export function clearAllUserClientState(options?: { preserveActiveUserId?: strin
   }
 
   // 2. Wipe all sessionStorage keys (claim OAuth handles, payment IDs, wizard drafts)
+  clearAllResumableDrawers();
   const ss = getSessionStorage();
   if (ss) {
     try {
