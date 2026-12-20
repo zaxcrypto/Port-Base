@@ -10,7 +10,6 @@ import {
   KeyRound,
   Link2,
   Lock,
-  Move,
   Palette,
   Puzzle,
   ShieldCheck,
@@ -19,6 +18,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "@/components/dynamic-island-toast";
+import { FazerOrbIcon } from "@/components/fazer-orb-icon";
 import { Switch } from "@/components/ui/switch";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import {
@@ -154,7 +154,8 @@ function ExtensionSettingsRows() {
     <>
       {floating.visible !== null ? (
         <Row
-          icon={<RowIcon icon={Move} />}
+          icon={<FazerOrbIcon size="sm" />}
+          plainIcon
           label="Floating Orb"
           end={
             <Switch

@@ -153,7 +153,7 @@ interface PersistedVaultState {
 }
 
 /** A persisted live snapshot is only trusted for display while it is fresh. */
-const LIVE_SNAPSHOT_TTL_MS = 10 * 60_000;
+const LIVE_SNAPSHOT_TTL_MS = 24 * 60 * 60_000;
 
 const VaultContext = createContext<VaultContextType | null>(null);
 

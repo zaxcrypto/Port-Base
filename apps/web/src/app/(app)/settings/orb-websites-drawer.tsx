@@ -4,6 +4,7 @@ import { ChevronDown, Globe, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type FormEvent } from "react";
 import { DrawerPortal } from "@/components/drawer-shell";
+import { FazerOrbIcon } from "@/components/fazer-orb-icon";
 import { Switch } from "@/components/ui/switch";
 import { useOrbWebsites } from "@/lib/use-floating-button";
 import { cn } from "@/lib/utils";
@@ -80,7 +81,8 @@ export function OrbWebsitesDrawer({
         <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-5 pt-4 pb-6 space-y-5">
           <ul className="surface overflow-hidden rounded-[24px]">
             <Row
-              icon={<RowIcon icon={Globe} />}
+              icon={<FazerOrbIcon size="sm" />}
+              plainIcon
               label="Orb on All Websites"
               end={
                 <Switch
@@ -115,7 +117,7 @@ export function OrbWebsitesDrawer({
                 <button
                   type="submit"
                   disabled={busy || domainInput.trim().length === 0}
-                  className="h-10 shrink-0 cursor-pointer rounded-full bg-theme-btn px-5 text-[13.5px] font-semibold text-white transition-all hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="h-10 shrink-0 cursor-pointer rounded-full border border-black/10 bg-white px-5 text-[13.5px] font-semibold text-neutral-900 shadow-[0_2px_8px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] transition-all hover:bg-neutral-50 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/15 dark:bg-[#12151c] dark:text-white dark:shadow-[0_2px_8px_rgba(0,0,0,0.4)] dark:hover:bg-[#1a1e27]"
                 >
                   Add
                 </button>

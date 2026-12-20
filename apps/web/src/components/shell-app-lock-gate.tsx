@@ -57,7 +57,7 @@ export function ShellAppLockGate({ children }: { children: React.ReactNode }) {
 
   return (
     <AppLockGate
-      key={`${user.id}:${inTelegram ? "tma" : "web"}`}
+      key={`${user.id}:${bootstrapMatchesUser && bootstrap.appLockRequired === false ? "unarmed" : inTelegram ? "tma" : "web"}`}
       serverLockState={serverLockState}
       serverMethods={bootstrapMatchesUser ? bootstrap.appLockMethods : undefined}
       serverAppLockRequired={bootstrapMatchesUser ? bootstrap.appLockRequired : undefined}
