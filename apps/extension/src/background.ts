@@ -93,17 +93,7 @@ import {
 } from "./extension-push.ts";
 import { mirrorAppLockSyncHintToServerTruth } from "./app-lock-mirror.ts";
 import {
-  asExtensionMode,
-  canInjectContentScript,
-  isFloatingOrbSupportedUrl,
-  EXT_MODE_KEY,
-  FLOATING_CLOSE_MESSAGE,
-  FLOATING_TOGGLE_MESSAGE,
   isOpenSidePanelMessage,
-  isOrbOpenPopupMessage,
-  isPopupOpenedMessage,
-  popupPathForMode,
-  type ExtensionMode,
 } from "./extension-mode.ts";
 import { assertRuntimeWebOrigin, purgeLocalOriginsFromStorage } from "./origin.ts";
 import {
@@ -199,56 +189,13 @@ void purgeLocalOriginsFromStorage(chrome.storage.local, WEB_ORIGIN);
 void chrome.storage.session.remove(EXTENSION_CALL_KEY_STORAGE_KEY).catch(() => { });
 void chrome.storage.local.remove(EXTENSION_CALL_KEY_STORAGE_KEY).catch(() => { });
 
-// Exactly one wallet surface exists at a time, owned by the extension display mode (extension-mode.ts):
-// `floating` clears the action popup so the toolbar click fires onClicked and toggles the in-page
-// floating sheet (side panel where content scripts cannot run), while `popup` restores popup.html and
-// routes orb presses through chrome.action.openPopup. `setPopup` and `setPanelBehavior` stick across
-// sessions, so the mode is re-applied on every startup; the dead open-in preference key stays dropped.
-async function readExtensionMode(): Promise<ExtensionMode> {
-  const stored = await chrome.storage.local.get(EXT_MODE_KEY).catch(() => ({}));
-  return asExtensionMode((stored as Record<string, unknown>)[EXT_MODE_KEY]);
-}
+// Side Panel is the single extension wallet surface: clicking the toolbar icon toggles the Chrome
+// Side Panel natively (`openPanelOnActionClick: true`), and clicking the floating orb sends
+// `OPEN_SIDE_PANEL_MESSAGE`. Clear any persisted popup path and legacy mode preference keys.
+void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+void chrome.action.setPopup({ popup: "" }).catch(() => { });
+void chrome.storage.local.remove(["openIn", "extensionMode", "sheet"]).catch(() => { });
 
-/** Asks every tab's content script to close its floating wallet sheet; tabs without one ignore it. */
-async function broadcastFloatingClose(): Promise<void> {
-  const tabs = await chrome.tabs.query({}).catch(() => [] as chrome.tabs.Tab[]);
-  await Promise.all(
-    tabs.map((tab) =>
-      typeof tab.id === "number"
-        ? chrome.tabs.sendMessage(tab.id, { type: FLOATING_CLOSE_MESSAGE }).catch(() => undefined)
-        : undefined,
-    ),
-  );
-}
-
-/**
- * Applies the display mode to the toolbar action. Switching to `popup` additionally closes every
- * open floating sheet, since the popup is now the one wallet surface; the reverse direction needs
- * nothing here because an open popup closes itself when it sees the mode flip (popup.ts).
- */
-async function applyExtensionMode(mode: ExtensionMode, options?: { closeFloating?: boolean }): Promise<void> {
-  await chrome.action.setPopup({ popup: popupPathForMode(mode) }).catch(() => { });
-  // Re-sync per-tab overrides so fazer.pro tabs stay click-through to the side panel in both modes.
-  void chrome.tabs.query({}).then((tabs) => {
-    for (const tab of tabs) void syncActionPopupForTab(tab.id, tab.url);
-  }).catch(() => { });
-  if (mode === "popup" && options?.closeFloating) void broadcastFloatingClose();
-}
-
-void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
-void chrome.storage.local.remove("openIn");
-void readExtensionMode().then((mode) => applyExtensionMode(mode));
-
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !(EXT_MODE_KEY in changes)) return;
-  void applyExtensionMode(asExtensionMode(changes[EXT_MODE_KEY].newValue), { closeFloating: true });
-});
-
-/**
- * The toolbar click in floating mode (the only mode it fires in, since popup mode keeps popup.html
- * set): toggle the in-page floating sheet on that tab, falling back to the side panel where content
- * scripts cannot run - browser-internal pages, the Web Store, or a tab whose script never injected.
- */
 async function openSidePanelForWindow(windowId: number, context: string): Promise<void> {
   // Call sidePanel.open() synchronously BEFORE awaiting setOptions() so Chromium's transient
   // user-gesture requirement is never lost across an async boundary.
@@ -259,124 +206,6 @@ async function openSidePanelForWindow(windowId: number, context: string): Promis
     console.warn("[fazer] sidePanel.setOptions failed", context, err);
   });
   await Promise.all([openPromise, setOptionsPromise]);
-  // Exactly one wallet surface ever exists: a floating sheet left open beside the panel would
-  // double every balance request the framed website makes, so sheets close as the panel opens.
-  void broadcastFloatingClose();
-}
-
-/**
- * True when a side panel document is alive in any window. Chrome exposes no panel-open flag, but
- * `runtime.getContexts` lists live side panel documents directly (Chrome 116+, and this extension
- * already requires 120).
- */
-async function hasOpenSidePanel(): Promise<boolean> {
-  try {
-    const runtimeWithContexts = chrome.runtime as unknown as {
-      getContexts?: (filter: { contextTypes: string[] }) => Promise<{ contextType?: string }[]>;
-    };
-    if (typeof runtimeWithContexts.getContexts !== "function") return false;
-    const contexts = await runtimeWithContexts.getContexts({ contextTypes: ["SIDE_PANEL"] });
-    return contexts.some((context) => context.contextType === "SIDE_PANEL");
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Closes every open side panel with zero network activity: disabling the feature drops the panel
- * document immediately, and re-enabling it does not reopen anything. Chrome has no sidePanel.close
- * API, so this disable/enable pair is the only programmatic close - both calls are local UI state,
- * never a backend request.
- */
-async function closeOpenSidePanels(): Promise<boolean> {
-  if (!(await hasOpenSidePanel())) return false;
-  await chrome.sidePanel.setOptions({ enabled: false }).catch(() => {});
-  await chrome.sidePanel.setOptions({ enabled: true }).catch(() => {});
-  return true;
-}
-
-async function handleToolbarActionClick(tab: chrome.tabs.Tab): Promise<void> {
-  if ((await readExtensionMode()) !== "floating") return;
-  // The side panel wins the toggle: a click while it is open closes it and nothing else, so the
-  // icon never stacks a second wallet surface on top of it (which would double every balance
-  // request the framed website makes). The close itself is pure Chrome UI state - zero backend
-  // requests - and the next click starts fresh.
-  if (await closeOpenSidePanels()) return;
-  // tab.url comes back empty without broad host access, so the restricted-page check only ever
-  // skips the probe when the URL is positively known to be closed to content scripts. Anything
-  // else is probed: a missing or dead listener rejects fast and lands on the same side-panel
-  // fallback a restricted page would.
-  if (typeof tab.id === "number" && (typeof tab.url !== "string" || canInjectContentScript(tab.url))) {
-    try {
-      await chrome.tabs.sendMessage(tab.id, { type: FLOATING_TOGGLE_MESSAGE });
-      return;
-    } catch {
-      // No live content script on an otherwise normal page: same fallback as a restricted page.
-    }
-  }
-  if (typeof tab.windowId === "number") {
-    await openSidePanelForWindow(tab.windowId, "toolbar-click-fallback");
-  }
-}
-
-/**
- * Per-tab action popup override: on fazer.pro the toolbar click always opens the top wallet popup
- * in BOTH modes - the site never renders the floating orb, so it is the only way to reach the
- * wallet there, and the side panel (which squeezes the page into a mobile layout) never opens.
- * Anywhere else the mode decides. setPopup accepts a tabId, so other tabs keep their behavior.
- */
-async function syncActionPopupForTab(tabId: number | undefined, url: string | undefined): Promise<void> {
-  if (typeof tabId !== "number") return;
-  const popup = isWebOriginUrl(url) ? "popup.html" : popupPathForMode(await readExtensionMode());
-  await chrome.action.setPopup({ tabId, popup }).catch(() => { });
-}
-
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status === "loading" || changeInfo.url) {
-    void syncActionPopupForTab(tabId, changeInfo.url ?? tab.url);
-  }
-});
-chrome.tabs.onActivated.addListener(({ tabId }) => {
-  void chrome.tabs.get(tabId).then((tab) => syncActionPopupForTab(tabId, tab.url)).catch(() => { });
-});
-void chrome.tabs.query({}).then((tabs) => {
-  for (const tab of tabs) void syncActionPopupForTab(tab.id, tab.url);
-}).catch(() => { });
-
-chrome.action.onClicked.addListener((tab) => {
-  // No await may precede this branch: transient user activation dies across extension-API
-  // hops in the worker, so pages where the floating orb can never mount open the side panel
-  // inside the click task itself. The click is the activeTab invocation grant, so a blank
-  // tab.url here positively means a restricted page. openSidePanelForWindow is async, but
-  // its first statement is the sidePanel.open() call, so the API invocation still lands in
-  // this same task, ahead of every storage read it performs afterwards.
-  if (!isFloatingOrbSupportedUrl(tab.url, WEB_ORIGIN)) {
-    if (typeof tab.windowId === "number") {
-      void openSidePanelForWindow(tab.windowId, "toolbar-click-unsupported-page");
-    }
-    return;
-  }
-  void handleToolbarActionClick(tab);
-});
-
-/**
- * The orb pressed in popup mode: open the toolbar popup programmatically. `chrome.action.openPopup`
- * only exists on Chrome 127+ and can still reject when the browser refuses it, so failure falls back
- * to the side panel in the pressing tab's window - the floating sheet never opens either way.
- */
-async function openPopupForOrbPress(senderWindowId: number | undefined): Promise<{ ok: boolean; opened: boolean }> {
-  if ((await readExtensionMode()) !== "popup") return { ok: false, opened: false };
-  let opened = false;
-  try {
-    await chrome.action.openPopup();
-    opened = true;
-  } catch {
-    opened = false;
-  }
-  if (!opened && typeof senderWindowId === "number") {
-    await openSidePanelForWindow(senderWindowId, "orb-openPopup-fallback");
-  }
-  return { ok: true, opened };
 }
 //
 // The Pay button on an X, Farcaster or GitHub profile: the side panel, showing that person, and each site's button
@@ -2209,25 +2038,8 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       sendResponse?.({ ok: true });
       return true;
     }
-    if (isOrbOpenPopupMessage(message)) {
-      void openPopupForOrbPress(typeof sender.tab?.windowId === "number" ? sender.tab.windowId : undefined)
-        .then((result) => sendResponse?.(result))
-        .catch(() => sendResponse?.({ ok: false, opened: false }));
-      return true;
-    }
-    if (isPopupOpenedMessage(message)) {
-      // The popup is only ever one surface instance, and it just opened: every open floating
-      // sheet closes so the two wallet surfaces never coexist, in either mode.
-      void broadcastFloatingClose()
-        .then(() => sendResponse?.({ ok: true }))
-        .catch(() => sendResponse?.({ ok: true }));
-      return true;
-    }
     if (isOpenSidePanelMessage(message)) {
-      // Relayed by popup.html or float.html when the website's side-panel header button is pressed.
-      // A float.html relay carries sender.tab (the sheet's host tab); a popup relay does not, so the
-      // last focused window is the right target there. With the side panel open as the one wallet
-      // surface, every floating sheet closes everywhere (the popup closes itself after relaying).
+      // Sent by the floating orb or relayed by float.html (pay modal) to open the Side Panel.
       void (async () => {
         let windowId = typeof sender.tab?.windowId === "number" ? sender.tab.windowId : null;
         if (windowId === null) {
@@ -2235,9 +2047,8 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
           windowId = typeof window?.id === "number" ? window.id : null;
         }
         if (windowId !== null) {
-          await openSidePanelForWindow(windowId, "header-relay");
+          await openSidePanelForWindow(windowId, "orb-or-frame");
         }
-        await broadcastFloatingClose();
         sendResponse?.({ ok: true });
       })();
       return true;

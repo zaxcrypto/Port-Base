@@ -1,10 +1,9 @@
 "use client";
 
-import { AppWindow, ArrowLeft, ArrowUpRight, ChevronRight, KeyRound, Move, Palette, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronRight, KeyRound, Move, Palette, ShieldCheck, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { useExtensionMode, useFloatingButton, type ExtensionMode } from "@/lib/use-floating-button";
+import { useFloatingButton } from "@/lib/use-floating-button";
 
 function RowIcon({ icon: Icon }: { icon: LucideIcon }) {
   return (
@@ -58,42 +57,21 @@ function LinkRow({ icon, label, href }: { icon: LucideIcon; label: string; href:
 }
 
 /**
- * The extension's own controls: its floating wallet button, and the display mode picking which single
- * surface the wallet opens in - the in-page floating window or the toolbar popup, never both at once.
- * Shows only once the extension answers, so outside the extension there's no group at all.
+ * The extension's own controls: its floating orb button toggle. Side Panel is the sole extension
+ * wallet surface, so there is no Floating/Popup mode switcher. Shows only once the extension
+ * answers, so outside the extension there's no group at all.
  */
 function ExtensionControls() {
   const floating = useFloatingButton();
-  const extensionMode = useExtensionMode();
-  if (floating.visible === null && extensionMode.mode === null) return null;
+  if (floating.visible === null) return null;
   return (
     <SettingsGroup title="Extension">
-      {extensionMode.mode !== null ? (
-        <ControlRow
-          icon={AppWindow}
-          label="Extension Mode"
-          labelledBy="extension-mode"
-          control={
-            <Select value={extensionMode.mode} onValueChange={(value) => extensionMode.set(value as ExtensionMode)}>
-              <SelectTrigger aria-label="Extension Mode" className="h-9 rounded-full px-4 border border-border/80 bg-muted/60 hover:bg-muted text-[13.5px] font-semibold shadow-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="end" className="rounded-[28px] border-border bg-card p-2 min-w-[145px] shadow-[0_12px_32px_rgba(0,0,0,0.08)] dark:shadow-[0_16px_36px_rgba(0,0,0,0.6)]">
-                <SelectItem value="floating" className="rounded-[20px] text-[13.5px] py-2.5 px-3.5 cursor-pointer focus:bg-muted font-medium">Floating</SelectItem>
-                <SelectItem value="popup" className="rounded-[20px] text-[13.5px] py-2.5 px-3.5 cursor-pointer focus:bg-muted font-medium">Popup</SelectItem>
-              </SelectContent>
-            </Select>
-          }
-        />
-      ) : null}
-      {floating.visible !== null ? (
-        <ControlRow
-          icon={Move}
-          label="Floating button"
-          labelledBy="floating-button"
-          control={<Switch checked={floating.visible} onCheckedChange={floating.set} aria-labelledby="floating-button" />}
-        />
-      ) : null}
+      <ControlRow
+        icon={Move}
+        label="Floating button"
+        labelledBy="floating-button"
+        control={<Switch checked={floating.visible} onCheckedChange={floating.set} aria-labelledby="floating-button" />}
+      />
     </SettingsGroup>
   );
 }

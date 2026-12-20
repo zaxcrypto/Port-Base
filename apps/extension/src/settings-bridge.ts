@@ -2,11 +2,6 @@ import { BRAND_PALETTES } from "./brand.ts";
 import { postToFrame } from "./frame-post.ts";
 import { addStorageChangedListener, readLocalStorage, sendRuntimeMessage, writeLocalStorage } from "./extension-context.ts";
 import {
-  asExtensionMode,
-  EXT_MODE_KEY,
-  type ExtensionModeState,
-  isExtensionModeGet,
-  isExtensionModeSet,
   isOpenSidePanelMessage,
   OPEN_SIDE_PANEL_MESSAGE,
 } from "./extension-mode.ts";
@@ -23,13 +18,13 @@ import {
 } from "./messages.ts";
 
 /**
- * The website's settings, in the popup or the side panel, can show and change the settings that
- * belong to the extension: the floating wallet button and the display mode. Only messages from
- * this page's own frame, at the Fazer site's origin, count.
+ * The website's settings, in the side panel, can show and change the floating orb toggle that
+ * belongs to the extension. Only messages from this page's own frame, at the Fazer site's origin,
+ * count.
  *
  * It also relays the website's one navigation request - open the wallet in the browser's side
- * panel - to the worker, which owns every surface. The message carries nothing but its type,
- * so there is nothing to validate beyond the exact shape.
+ * panel - to the worker. The message carries nothing but its type, so there is nothing to
+ * validate beyond the exact shape.
  */
 export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): void {
   function applySyncHint(): void {
@@ -43,12 +38,6 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
   async function tellFloating(): Promise<void> {
     const stored = await readLocalStorage(FLOATING_KEY);
     const state: FloatingState = { type: "fazer/floating", visible: !asFloatingPrefs(stored[FLOATING_KEY]).hidden };
-    postToFrame(frame, webOrigin, state);
-  }
-
-  async function tellExtensionMode(): Promise<void> {
-    const stored = await readLocalStorage(EXT_MODE_KEY);
-    const state: ExtensionModeState = { type: "fazer/extension-mode", mode: asExtensionMode(stored[EXT_MODE_KEY]) };
     postToFrame(frame, webOrigin, state);
   }
 
@@ -81,13 +70,6 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
         await writeLocalStorage({ [FLOATING_KEY]: message.visible ? { spot } : { hidden: true, spot } });
         await tellFloating();
       })();
-    } else if (isExtensionModeGet(message)) {
-      void tellExtensionMode();
-    } else if (isExtensionModeSet(message)) {
-      void (async () => {
-        await writeLocalStorage({ [EXT_MODE_KEY]: message.mode });
-        await tellExtensionMode();
-      })();
     } else if (isOpenSidePanelMessage(message)) {
       void sendRuntimeMessage({ type: OPEN_SIDE_PANEL_MESSAGE });
     }
@@ -101,9 +83,6 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
       document.documentElement.style.setProperty("--fazer-brand", BRAND_PALETTES[sync.palette].base);
       postToFrame(frame, webOrigin, { type: FAZER_THEME, theme: sync.theme, palette: sync.palette });
     }
-    // Another surface (or another frame's settings) may be the one that changed the mode:
-    // every open frame hears the new answer, so its settings row never shows a stale pick.
-    if (EXT_MODE_KEY in changes) void tellExtensionMode();
   });
 
   applySyncHint();

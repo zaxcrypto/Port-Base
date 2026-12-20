@@ -54,26 +54,15 @@ function useExtensionSetting<T>(
 const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
 const FLOATING = { get: "fazer/floating/get", set: "fazer/floating/set", state: "fazer/floating", field: "visible" };
 
-/** The extension's floating wallet button on X: whether it shows, and a way to turn it on or off. */
+/** The extension's floating orb button on supported sites: whether it shows, and a way to turn it on or off. */
 export function useFloatingButton(): { visible: boolean | null; set: (visible: boolean) => void } {
   const { value, set } = useExtensionSetting(FLOATING, isBoolean);
   return { visible: value, set };
 }
 
-export type ExtensionMode = "floating" | "popup";
-
-const isExtensionMode = (value: unknown): value is ExtensionMode => value === "floating" || value === "popup";
-const EXT_MODE = { get: "fazer/extension-mode/get", set: "fazer/extension-mode/set", state: "fazer/extension-mode", field: "mode" };
-
-/** The extension's display mode: which single wallet surface opens, and a way to pick it. */
-export function useExtensionMode(): { mode: ExtensionMode | null; set: (mode: ExtensionMode) => void } {
-  const { value, set } = useExtensionSetting(EXT_MODE, isExtensionMode);
-  return { mode: value, set };
-}
-
 /**
- * True when this page sits inside one of the extension's own frames (popup, floating wallet, side
- * panel). Chrome's ancestor list is only readable in the browser, and frame containment can never
+ * True when this page sits inside one of the extension's own frames (side panel or in-page pay
+ * modal). Chrome's ancestor list is only readable in the browser, and frame containment can never
  * change during a document's lifetime, so the external store never needs to fire.
  */
 export function useInExtensionFrame(): boolean {

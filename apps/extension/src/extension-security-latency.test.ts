@@ -15,10 +15,10 @@ function readExt(relPath: string): string {
 describe("Extension API proxy least-privilege sender checks", () => {
   const extBase = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
 
-  it("allows only popup.html, panel.html, and float.html on the extension origin", () => {
-    assert.equal(isIframeHostSenderUrl(`${extBase}popup.html`, extBase), true);
+  it("allows only panel.html and float.html on the extension origin", () => {
     assert.equal(isIframeHostSenderUrl(`${extBase}panel.html?view=pay`, extBase), true);
     assert.equal(isIframeHostSenderUrl(`${extBase}float.html#wallet`, extBase), true);
+    assert.equal(isIframeHostSenderUrl(`${extBase}popup.html`, extBase), false);
   });
 
   it("rejects non-host extension pages, foreign extensions, web origins, and invalid URLs", () => {
@@ -42,7 +42,7 @@ describe("Extension API proxy least-privilege sender checks", () => {
 
 describe("Extension WebAuthn delegation and message origin boundaries", () => {
   it("delegates publickey-credentials-get and publickey-credentials-create in all extension hosts", () => {
-    for (const relPath of ["public/popup.html", "public/panel.html", "public/float.html", "src/pay-modal.ts"]) {
+    for (const relPath of ["public/panel.html", "public/float.html", "src/pay-modal.ts"]) {
       const content = readExt(relPath);
       assert.match(content, /publickey-credentials-get/, `${relPath} must allow WebAuthn assertion`);
       assert.match(content, /publickey-credentials-create/, `${relPath} must allow WebAuthn registration`);
@@ -55,7 +55,7 @@ describe("Extension WebAuthn delegation and message origin boundaries", () => {
       assert.match(content, /event\.origin !== (?:webOrigin|expectedOrigin)/, `${relPath} must reject untrusted postMessage origins`);
       assert.match(content, /event\.source !== frame\.contentWindow/, `${relPath} must validate iframe event.source`);
     }
-    for (const relPath of ["src/popup.ts", "src/panel.ts", "src/float.ts"]) {
+    for (const relPath of ["src/panel.ts", "src/float.ts"]) {
       const content = readExt(relPath);
       assert.match(content, /connectUnifiedIframeBridge\(frame, WEB_ORIGIN\)/, `${relPath} must wire unified iframe bridge with WEB_ORIGIN`);
       assert.match(content, /connectSettings\(frame, WEB_ORIGIN\)/, `${relPath} must wire settings bridge with WEB_ORIGIN`);
@@ -93,37 +93,25 @@ describe("Extension startup latency optimizations", () => {
     assert.match(messages, /export function isUnconsumedOpenRequest/);
   });
 
-  it("parallelizes sync storage and window ID pre-fetch in popup.ts", () => {
-    const popup = readExt("src/popup.ts");
-    assert.match(
-      popup,
-      /Promise\.all\(\[\s*chrome\.storage\.local\.get\(SYNC_KEY\),\s*chrome\.windows\.getCurrent\(\)\.catch\(\(\) => null\),?\s*\]\)/,
-    );
-  });
-});
-
-describe("Extension Side Panel open preserves Chromium user gesture", () => {
-  it("declares sidePanel permission and panel.html default_path in manifest.json", () => {
+  it("configures Side Panel as the sole action surface in manifest and background", () => {
     const manifest = JSON.parse(readExt("public/manifest.json")) as {
       permissions?: string[];
       side_panel?: { default_path?: string };
+      action?: { default_popup?: string };
     };
     assert.ok(manifest.permissions?.includes("sidePanel"));
     assert.equal(manifest.side_panel?.default_path, "panel.html");
-  });
+    assert.equal(manifest.action?.default_popup, undefined);
 
-  it("opens Side Panel synchronously in popup.ts and closes only after open() resolves", () => {
-    const popup = readExt("src/popup.ts");
-    assert.ok(popup.includes(".open({ windowId: currentWindowId })"));
-    assert.ok(popup.includes(".then(() => window.close())"));
-    assert.ok(!popup.includes("setTimeout(() => window.close()"));
+    const bg = readExt("src/background.ts");
+    assert.ok(bg.includes("setPanelBehavior({ openPanelOnActionClick: true })"));
   });
 
   it("calls chrome.sidePanel.open before awaiting setOptions in background.ts", () => {
     const bg = readExt("src/background.ts");
     const fn = bg.slice(
       bg.indexOf("async function openSidePanelForWindow"),
-      bg.indexOf("async function handleToolbarActionClick"),
+      bg.indexOf("const PAGES = new Map"),
     );
     const openIdx = fn.indexOf("chrome.sidePanel.open({ windowId })");
     const setOptionsIdx = fn.indexOf("chrome.sidePanel.setOptions({ enabled: true })");

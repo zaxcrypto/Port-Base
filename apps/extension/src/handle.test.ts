@@ -215,21 +215,11 @@ test("brand defaults and embed origins are exact", () => {
   assert.equal(ALLOWED_EMBED_ORIGINS.has("https://evil.example"), false);
 });
 
-test("floating wallet and profile pay button lock to Fazer logo blue, replace $ with Fazer mark, and refine header brand", () => {
+test("floating orb and profile pay button lock to Fazer logo blue and replace $ with Fazer mark", () => {
   const content = readFileSync(new URL("./content.ts", import.meta.url), "utf8");
-  assert.ok(content.includes('extensionUrl("fazer-icon-3d.svg")'));
-  assert.ok(content.includes('sheetTitle.textContent = "Fazer"'));
-  assert.ok(content.includes("sheetBar.append(sheetBrand, sheetGrip, closeButton)"));
-  assert.ok(content.includes('sheetBar.addEventListener("pointerdown"'));
-  assert.ok(content.includes("closeButton.contains(event.target as Node)"));
-  assert.ok(!content.includes('sheetCard.addEventListener("pointerdown"'));
-  assert.ok(!content.includes('addEventListener("wheel"'));
-  assert.ok(content.includes("min-height: 0; border: 0"));
   assert.ok(content.includes("applyBrandVars(walletHost, FAZER_LOGO_PALETTE, sync.theme)"));
-  assert.ok(content.includes("applyBrandVars(sheetHost, FAZER_LOGO_PALETTE, sync.theme)"));
-  assert.ok(content.includes("width: 16px; height: 16px; border-radius: 4.5px;"));
-  assert.ok(content.includes("letter-spacing: -0.025em;"));
-  assert.ok(content.includes("TwitterChirp"));
+  assert.ok(content.includes("applyBrandVars(notifyHost, FAZER_LOGO_PALETTE, sync.theme)"));
+  assert.equal(content.includes("sheetHost"), false);
 
   const payButton = readFileSync(new URL("./pay-button.ts", import.meta.url), "utf8");
   assert.ok(payButton.includes('viewBox: "96 180 832 664"'));

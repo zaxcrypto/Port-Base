@@ -24,8 +24,6 @@ describe("extension surface split: compact popup/float vs full side panel", () =
   it("the extension passes an explicit surface for each frame kind", () => {
     const panel = readExtension("src/panel.ts");
     expect(panel).toContain('surface: "sidepanel"');
-    const popup = readExtension("src/popup.ts");
-    expect(popup).toContain('surface: "popup"');
     const float = readExtension("src/float.ts");
     expect(float).toContain('surface: "float"');
     const messages = readExtension("src/messages.ts");
@@ -228,7 +226,7 @@ describe("extension surface split: compact popup/float vs full side panel", () =
     const panel = read("src/app/panel/panel-app.tsx");
     expect(panel).toContain("panel-no-scrollbars");
     // The extension shells themselves reserve nothing and show no tracks.
-    for (const file of ["public/panel.html", "public/popup.html", "public/float.html"]) {
+    for (const file of ["public/panel.html", "public/float.html"]) {
       const shell = readExtension(file);
       expect(shell, file).toContain("scrollbar-gutter: auto");
       expect(shell, file).toContain("scrollbar-width: none");
@@ -240,19 +238,16 @@ describe("extension surface split: compact popup/float vs full side panel", () =
     }
   });
 
-  it("settings stays the grouped minimal surface without X-specific copy while keeping backwards-compatible keys", () => {
+  it("settings stays the grouped minimal surface with only the floating orb toggle (no Extension Mode switcher)", () => {
     const settings = read("src/app/panel/panel-settings.tsx");
     expect(settings).toContain("useFloatingButton");
-    // The display mode picker is the one and only surface choice: the legacy open-in picker and any
-    // copy pointing at the side panel as a mode stay gone (the panel is a destination, not a mode).
     expect(settings).not.toContain("useOpenIn");
     expect(settings).not.toContain("Open the wallet in");
     expect(settings).not.toContain('value="page"');
-    expect(settings).not.toContain("Side panel");
-    expect(settings).toContain("useExtensionMode");
-    expect(settings).toContain('label="Extension Mode"');
-    expect(settings).toContain('value="floating"');
-    expect(settings).toContain('value="popup"');
+    expect(settings).not.toContain("useExtensionMode");
+    expect(settings).not.toContain('label="Extension Mode"');
+    expect(settings).not.toContain('value="floating"');
+    expect(settings).not.toContain('value="popup"');
     expect(settings).toContain('label="Floating button"');
     expect(settings).not.toContain("Floating button on X");
     expect(settings).not.toContain(">On X<");
@@ -287,10 +282,8 @@ describe("extension surface split: compact popup/float vs full side panel", () =
   });
 
   it("delegates camera through the extension frames so Scan can read QR codes in the side panel", () => {
-    for (const file of ["public/panel.html", "public/popup.html", "public/float.html"]) {
+    for (const file of ["public/panel.html", "public/float.html"]) {
       expect(readExtension(file), file).toContain("camera 'src'");
     }
-    const content = readExtension("src/content.ts");
-    expect(content).toContain("camera 'src' ${WEB_ORIGIN}");
   });
 });

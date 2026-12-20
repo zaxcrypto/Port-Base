@@ -143,11 +143,9 @@ test("fullscreen auto-hide: content tracks fullscreenchange and exempts the tamp
   assert.ok(contentSrc.includes("tamperWatch.pause();"));
 });
 
-test("strict-CSP sheet fallback arms a watchdog and posts FLOAT_ALIVE from float.html", () => {
-  assert.ok(contentSrc.includes("createSheetAliveWatch"));
-  assert.ok(contentSrc.includes("sheetAliveWatch.arm();"));
-  assert.ok(contentSrc.includes("handleSheetFrameBlocked"));
-  assert.ok(contentSrc.includes("ORB_CSP_FALLBACK_MESSAGE"));
+test("orb click opens the Side Panel directly while float.html keeps FLOAT_ALIVE for the pay modal", () => {
+  assert.ok(contentSrc.includes("OPEN_SIDE_PANEL_MESSAGE"));
+  assert.equal(contentSrc.includes("createSheetAliveWatch"), false);
   assert.ok(floatSrc.includes("FLOAT_ALIVE_MESSAGE"));
   assert.ok(floatSrc.includes("window.parent.postMessage({ type: FLOAT_ALIVE_MESSAGE }"));
   assert.equal(ORB_CSP_FALLBACK_MESSAGE, "fazer/orb-csp-fallback");
