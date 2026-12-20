@@ -83,3 +83,13 @@ export function openWalletInSidePanel(): void {
   if (!frame) return;
   window.parent.postMessage({ type: "fazer/open-side-panel" }, frame);
 }
+
+/**
+ * Asks the extension to open the Orb Websites settings page (`options.html`) where users manage
+ * the built-in/custom domain allowlist and the opt-in "Enable Orb on all websites" toggle.
+ */
+export function openExtensionOrbWebsites(): void {
+  const frame = extensionFrame();
+  if (!frame) return;
+  window.parent.postMessage({ type: "fazer/orb-sites/open-options" }, frame);
+}

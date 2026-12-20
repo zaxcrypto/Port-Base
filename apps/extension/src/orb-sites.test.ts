@@ -167,4 +167,6 @@ test("options page sends the sync message and worker re-registers on prefs chang
   assert.ok(backgroundSrc.includes("ORB_SITES_SYNC_MESSAGE"));
   assert.ok(backgroundSrc.includes("ORB_OPEN_OPTIONS_MESSAGE"));
   assert.ok(backgroundSrc.includes("chrome.runtime.openOptionsPage"));
+  const bridgeSrc = readFileSync(new URL("./settings-bridge.ts", import.meta.url), "utf8");
+  assert.ok(bridgeSrc.includes("ORB_OPEN_OPTIONS_MESSAGE"));
 });

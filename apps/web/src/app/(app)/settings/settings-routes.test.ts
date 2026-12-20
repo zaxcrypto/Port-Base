@@ -15,6 +15,7 @@ describe("dedicated /settings/<section> routes", () => {
     expect(SETTINGS_SECTION_SLUG.accounts).toBe("accounts");
     expect(SETTINGS_SECTION_SLUG.security).toBe("security");
     expect(SETTINGS_SECTION_SLUG.limits).toBe("approvals");
+    expect(SETTINGS_SECTION_SLUG.extension).toBe("extension");
     expect(settingsSectionPath("accounts")).toBe("/settings/accounts");
     expect(settingsSectionPath("security")).toBe("/settings/security");
     expect(settingsSectionPath("limits")).toBe("/settings/approvals");
@@ -36,6 +37,9 @@ describe("dedicated /settings/<section> routes", () => {
     expect(contentSrc).toContain("SecuritySettings");
     expect(contentSrc).toContain("PrivacySettings");
     expect(contentSrc).toContain("PlatformAccountRows");
+    expect(contentSrc).toContain("useInExtensionFrame");
+    expect(contentSrc).toContain("useFloatingButton");
+    expect(contentSrc).toContain("openExtensionOrbWebsites");
   });
 
   it("keeps /settings index on the menu with hash deep-link redirects", () => {

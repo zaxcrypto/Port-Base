@@ -5,6 +5,7 @@ import {
   isOpenSidePanelMessage,
   OPEN_SIDE_PANEL_MESSAGE,
 } from "./extension-mode.ts";
+import { ORB_OPEN_OPTIONS_MESSAGE } from "./orb-sites.ts";
 import {
   asFloatingPrefs,
   asSyncHint,
@@ -72,6 +73,13 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
       })();
     } else if (isOpenSidePanelMessage(message)) {
       void sendRuntimeMessage({ type: OPEN_SIDE_PANEL_MESSAGE });
+    } else if (
+      typeof message === "object" &&
+      message !== null &&
+      Object.keys(message).length === 1 &&
+      (message as Record<string, unknown>).type === ORB_OPEN_OPTIONS_MESSAGE
+    ) {
+      void sendRuntimeMessage({ type: ORB_OPEN_OPTIONS_MESSAGE });
     }
   });
 
