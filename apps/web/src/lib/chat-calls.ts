@@ -335,7 +335,7 @@ export async function startCall(
   }
   if (
     calleeSettings.allowedCallersOnly &&
-    !(callerProfile?.username && calleeSettings.allowedCallerHandles.includes(`@${callerProfile.username}`))
+    !(callerProfile?.username && calleeSettings.allowedCallerHandles.includes(`@${callerProfile.username.toLowerCase()}`))
   ) {
     return fail(403, "CALLS_DISABLED", "This user only accepts calls from their allowed list");
   }

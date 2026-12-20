@@ -139,13 +139,18 @@ describe("chat settings wizard", () => {
     expect(wizard).not.toContain("Under Construction");
     expect(wizard).toContain("separate from your 6-digit Encrypted Backup PIN");
     expect(wizard).toContain("bg-theme-btn");
-    expect(wizard).toContain("useNetworkMode");
+    expect(wizard).not.toContain("In-Chat Payments");
+    expect(wizard).not.toContain('currentView === "payments"');
   });
 });
 
 describe("calls and cron", () => {
   it("skips the incoming-call OS push when call notifications are off", () => {
     expect(callsLib).toContain("calleeSettings.callNotifications !== false");
+  });
+
+  it("matches allowedCallerHandles case-insensitively", () => {
+    expect(callsLib).toContain("`@${callerProfile.username.toLowerCase()}`");
   });
 
   it("purges expired chat messages in the cron pass", () => {

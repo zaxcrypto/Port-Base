@@ -268,4 +268,17 @@ describe("user-change reset ordering", () => {
     const seedIdx = liveWallet.indexOf("seedMultichainFromPersisted(lastMultiChainSnapshot");
     expect(seedIdx).toBeGreaterThan(resetIdx);
   });
+
+  it("stops automatic navigation and tab-return balance refetches once a snapshot exists", () => {
+    const liveWallet = readFileSync(join(SRC, "lib/use-live-wallet.ts"), "utf8");
+    const stocks = readFileSync(join(SRC, "lib/use-tokenized-stocks.ts"), "utf8");
+    const vaultCtx = readFileSync(join(SRC, "features/vaults/vault-context.tsx"), "utf8");
+
+    expect(liveWallet).toContain('useApi("/api/wallet", walletResponse, {\n    ttlMs: Infinity,');
+    expect(liveWallet).toContain("if (lastGoodSnapshotAt > 0 && lastGoodSnapshotEpoch === visibleReloadEpoch) return;");
+    expect(liveWallet).toContain("lastMultiChainUserId === walletUserId");
+    expect(stocks).toContain("const STOCKS_SHARED_TTL_MS = Infinity;");
+    expect(vaultCtx).toContain("lastVaultHomeRequestKeyRef");
+    expect(vaultCtx).toContain("if (lastVaultHomeRequestKeyRef.current === requestKey) return;");
+  });
 });

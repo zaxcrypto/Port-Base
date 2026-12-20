@@ -32,6 +32,32 @@ describe("call context cross-surface hardening", () => {
     assert.ok(source.includes("publishCurrentExtensionCallState()"));
   });
 
+  it("publishes incoming call state synchronously in showIncoming without waiting for useEffect", () => {
+    const start = source.indexOf("const showIncoming = useCallback(");
+    const end = source.indexOf("const answerIncomingCallById = useCallback(", start);
+    const body = source.slice(start, end);
+    assert.ok(body.includes("hadLiveCallRef.current = true;"));
+    assert.ok(body.includes("if (extensionOwnedCallId() !== live.id)"));
+    assert.ok(body.includes("publishExtensionCallState("));
+    assert.ok(body.includes('phase: "incoming"'));
+  });
+
+  it("clears orb and OS notification synchronously on teardown and handles sw call-ended pushes", () => {
+    const swSource = readFileSync(new URL("../../../../public/sw.js", import.meta.url), "utf8");
+    assert.ok(swSource.includes('action: "ENDED"'));
+    assert.ok(source.includes('if (data.action === "ENDED")'));
+
+    const teardownStart = source.indexOf("const teardown = useCallback(");
+    const teardownEnd = source.indexOf("const sendSignal = useCallback(", teardownStart);
+    const teardownBody = source.slice(teardownStart, teardownEnd);
+    assert.ok(teardownBody.includes("dismissCallOsNotification(terminalCallId);"));
+    assert.ok(teardownBody.includes("publishExtensionCallState(null);"));
+
+    const islandSource = readFileSync(new URL("./call-island.tsx", import.meta.url), "utf8");
+    assert.ok(islandSource.includes('document.addEventListener("visibilitychange", onVisibilityChange)'));
+    assert.ok(islandSource.includes("if (!document.hidden) stopTitleFlash();"));
+  });
+
   it("carries actionable accept failure labels through the extension snapshot", () => {
     assert.ok(logSource.includes("errorLabel?: string"));
     assert.ok(source.includes('errorLabel: "Microphone permission required"'));

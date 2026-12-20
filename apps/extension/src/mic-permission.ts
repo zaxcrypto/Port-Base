@@ -1,3 +1,4 @@
+import { applyBrandVars, asExtensionPalette, asExtensionTheme } from "./brand.ts";
 import { CALL_MIC_PERMISSION_MESSAGE, type MicPermissionState } from "./call-sync.ts";
 
 const title = document.getElementById("title");
@@ -33,18 +34,19 @@ function writeHelperMediaProbe(mutate: (probe: HelperMediaProbe) => HelperMediaP
 
 writeHelperMediaProbe(() => ({ acquires: 0, tracks: 0, stopped: 0 }));
 
-function setTheme(theme: string | null): void {
+function applySyncTheme(sync?: { theme?: unknown; palette?: unknown }): void {
+  const theme = asExtensionTheme(sync?.theme);
+  const palette = asExtensionPalette(sync?.palette);
   document.documentElement.classList.toggle("dark", theme === "dark");
+  applyBrandVars(document.documentElement, palette, theme);
 }
 
 void chrome.storage.local.get("sync").then((stored) => {
-  const sync = stored.sync as { theme?: unknown } | undefined;
-  setTheme(typeof sync?.theme === "string" ? sync.theme : null);
+  applySyncTheme(stored.sync as { theme?: unknown; palette?: unknown } | undefined);
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !("sync" in changes)) return;
-  const sync = changes.sync.newValue as { theme?: unknown } | undefined;
-  setTheme(typeof sync?.theme === "string" ? sync.theme : null);
+  applySyncTheme(changes.sync.newValue as { theme?: unknown; palette?: unknown } | undefined);
 });
 
 function render(state: MicPermissionState | null): void {

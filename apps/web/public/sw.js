@@ -62,6 +62,19 @@ self.addEventListener("push", (event) => {
       // Whatever the terminal state, the ringing notification (deterministic fazer-call tag)
       // always closes first. Missed/cancelled then falls through to show the missed-call card.
       await closeCallNotifications(payload.callId, payload.tag);
+      if (payload.callId) {
+        const windowClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true }).catch(() => []);
+        for (const client of windowClients) {
+          if (client.url.startsWith(self.location.origin)) {
+            client.postMessage({
+              type: "CALL_ACTION",
+              action: "ENDED",
+              callId: payload.callId,
+              status: payload.callStatus || "ended",
+            });
+          }
+        }
+      }
       if (payload.callStatus !== "missed" && payload.callStatus !== "cancelled") {
         return;
       }

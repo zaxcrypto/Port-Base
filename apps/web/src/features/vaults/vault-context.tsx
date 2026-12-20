@@ -260,9 +260,11 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   // A new auth context (account switch, unlock/lock, mode switch) lifts a refusal cooldown and re-reads once.
   const [readEpoch, setReadEpoch] = useState(0);
+  const lastVaultHomeRequestKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const onContextChange = () => {
       vaultReadGate.reset();
+      lastVaultHomeRequestKeyRef.current = null;
       setReadEpoch((n) => n + 1);
     };
     // App Lock updates are frequent; only one that lands during a refusal cooldown (e.g. the 423 of a locked
@@ -295,12 +297,18 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const onVaultsRoute = pathname?.startsWith("/vaults") === true;
   const requestVaultData = useCallback(() => {
-    if (!isMainnet || !activeUserId || appLockBlocked) return;
+    if (!isMainnet || !activeUserId || appLockBlocked) {
+      lastVaultHomeRequestKeyRef.current = null;
+      return;
+    }
     if (pathname && isLandingDemoPath(pathname)) return;
     if (vaultReadGate.blocked()) return;
+    const requestKey = `${activeUserId}:${readEpoch}:mainnet`;
+    if (lastVaultHomeRequestKeyRef.current === requestKey) return;
+    lastVaultHomeRequestKeyRef.current = requestKey;
     void refreshMarkets();
     void refreshLiveState();
-  }, [isMainnet, activeUserId, appLockBlocked, pathname, refreshMarkets, refreshLiveState]);
+  }, [isMainnet, activeUserId, appLockBlocked, pathname, readEpoch, refreshMarkets, refreshLiveState]);
   const autoRead = canAutoReadVaults({ isMainnet, userId: activeUserId, pathname, appLockBlocked, onVaultsRoute });
   useEffect(() => {
     if (!autoRead || vaultReadGate.blocked()) return;

@@ -53,9 +53,9 @@ describe("mountCacheDisposition (cached-read-on-navigation regression)", () => {
     expect(walletUseApi).toContain("staleWhileRevalidate: true");
   });
 
-  it("keeps the wallet TTL bounded so stale-serve always revalidates against webhook-synced state", () => {
+  it("keeps the wallet TTL session-scoped so navigation remounts rely on webhook/SSE and manual refresh", () => {
     const src = read("lib/use-live-wallet.ts");
     const walletUseApi = src.slice(src.indexOf('useApi("/api/wallet"'));
-    expect(walletUseApi).toContain("ttlMs: 30_000");
+    expect(walletUseApi).toContain("ttlMs: Infinity");
   });
 });

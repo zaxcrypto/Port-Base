@@ -887,7 +887,7 @@ export const NOTIFY_PILL_STYLE = `
    a hardcoded obsidian slab with a heavy drop shadow before, an inverted black pill floating
    over light pages, which the design system bans and the product owner rejected outright. */
 .notify-pill[data-mode="live-call"] {
-  width: 256px; min-width: 256px; max-width: min(256px, calc(100vw - 88px));
+  width: 220px; min-width: 220px; max-width: min(220px, calc(100vw - 88px));
   border-radius: 999px; background: var(--fazer-surface-card, #ffffff);
   border: 1px solid var(--fazer-surface-edge, rgba(13, 16, 23, 0.12));
   box-shadow: none;
@@ -899,6 +899,20 @@ export const NOTIFY_PILL_STYLE = `
 .notify-pill[data-mode="live-call"] .notify-live-status { display: flex; }
 .notify-pill[data-mode="live-call"][data-connected] .notify-live-dots { display: flex; }
 .notify-pill[data-mode="live-call"] .notify-action-accept { display: none; }
+.notify-pill[data-mode="live-call"][data-phase="incoming"] {
+  width: fit-content; min-width: 186px; max-width: min(244px, calc(100vw - 88px));
+  padding: 7px 10px 7px 9px; gap: 9px;
+}
+.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-copy { flex-direction: column-reverse; gap: 1px; }
+.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-live-phone { display: none; }
+.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-live-time {
+  min-width: 0; font: 500 10.5px/1.15 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+  opacity: 0.72; letter-spacing: 0;
+}
+.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-label {
+  font-size: 14px; line-height: 1.15; letter-spacing: -0.015em;
+}
+.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-actions { margin-left: 4px; }
 .notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-action-accept { display: grid; }
 .notify-pill[data-mode="live-call"][data-connected] .notify-action-mute { display: grid; }
 .notify-pill[data-mode="live-call"][data-phase="ended"] .notify-actions { display: none; }

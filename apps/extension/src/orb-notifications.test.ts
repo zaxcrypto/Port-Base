@@ -2096,7 +2096,10 @@ test("orb pill morphs into live-call mode with handle, live timer, mute and soli
   assert.ok(NOTIFY_PILL_STYLE.includes("border-radius: 999px"));
   assert.ok(NOTIFY_PILL_STYLE.includes("font-variant-numeric: tabular-nums"));
   assert.ok(NOTIFY_PILL_STYLE.includes("min-width: 38px"));
-  assert.ok(NOTIFY_PILL_STYLE.includes("width: 256px; min-width: 256px;"));
+  assert.ok(NOTIFY_PILL_STYLE.includes("width: 220px; min-width: 220px;"));
+  assert.ok(NOTIFY_PILL_STYLE.includes("min-width: 186px"));
+  assert.ok(NOTIFY_PILL_STYLE.includes("flex-direction: column-reverse"));
+  assert.ok(NOTIFY_PILL_STYLE.includes('.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-live-phone { display: none; }'));
   assert.ok(NOTIFY_PILL_STYLE.includes("transform-origin: bottom center"));
   assert.ok(NOTIFY_PILL_STYLE.includes("transition: transform 100ms linear, opacity 100ms linear"));
   assert.ok(!NOTIFY_PILL_STYLE.includes("transition: height 100ms linear"));
