@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   initialThreadState,
@@ -117,6 +118,39 @@ describe("mapApiConversation", () => {
     expect(conv.messages).toHaveLength(1); // seeded preview row
     expect(conv.messagesLoaded).toBe(false);
     expect(conv.nextCursor).toBeUndefined();
+  });
+
+  it("renders call log text instead of security code notice when latestMessage carries call metadata", () => {
+    const callSystemMsg: ChatMessage = {
+      id: "m-call-1",
+      senderId: "peer-user-id",
+      kind: "system",
+      text: "",
+      timestamp: "08:26",
+      createdAtIso: "2026-12-20T02:56:00.000Z",
+      isOutgoing: false,
+      call: {
+        id: "11111111-1111-1111-1111-111111111111",
+        status: "declined",
+        callerId: "peer-user-id",
+        calleeId: "me-user-id",
+        durationSec: null,
+        endReason: null,
+      },
+    };
+    const conv = mapApiConversation(row(), undefined, callSystemMsg, []);
+    expect(conv.lastMessage).toBe("Call declined");
+    expect(conv.lastMessage).not.toContain("Security code");
+  });
+
+  it("hydrates call metadata on latestMessage in GET /api/chat/conversations", () => {
+    const routeSrc = readFileSync(
+      new URL("../../app/api/chat/conversations/route.ts", import.meta.url),
+      "utf8",
+    );
+    expect(routeSrc).toContain("callId: chatMessages.callId");
+    expect(routeSrc).toContain("database.select().from(chatCalls).where(inArray(chatCalls.id, callIds))");
+    expect(routeSrc).toContain("call: latest.callId && callById.has(latest.callId) ? callInfo(callById.get(latest.callId)!) : null");
   });
 });
 

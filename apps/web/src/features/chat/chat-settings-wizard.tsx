@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Bell,
@@ -10,7 +10,6 @@ import {
   User,
   UserX,
   Lock,
-  CreditCard,
   ChevronDown,
   ChevronRight,
   ArrowLeft,
@@ -22,7 +21,6 @@ import { DrawerPortal } from "@/components/drawer-shell";
 import { usePushNotifications } from "@/components/push-notifications";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { useNetworkMode } from "@/lib/network-mode-client";
 import { useChat } from "./chat-context";
 import type { ChatAutoDeleteOption } from "./types";
 
@@ -42,8 +40,7 @@ type WizardView =
   | "privacy"
   | "auto-delete"
   | "blocked"
-  | "chat-lock"
-  | "payments";
+  | "chat-lock";
 
 export function ChatSettingsWizard({
   isOpen,
@@ -52,8 +49,7 @@ export function ChatSettingsWizard({
   onOpenChangeE2eePin,
   initialView,
 }: ChatSettingsWizardProps) {
-  const { settings, updateSettings, blockedUsers, unblockUser, setChatLockPin, removeChatLockPin, conversations } = useChat();
-  const [networkMode] = useNetworkMode();
+  const { settings, updateSettings, blockedUsers, unblockUser, setChatLockPin, removeChatLockPin } = useChat();
   const push = usePushNotifications();
   const [currentView, setCurrentView] = useState<WizardView>("root");
   // Apply the caller's requested sub-view synchronously during render (the React-sanctioned
@@ -97,11 +93,6 @@ export function ChatSettingsWizard({
 
   // Option 5: Blocked Accounts (backed by real-time /api/chat/blocks)
   const blockedAccounts = blockedUsers;
-
-  const inChatPaymentCount = useMemo(
-    () => conversations.reduce((n, c) => n + c.messages.filter((m) => m.kind === "payment").length, 0),
-    [conversations],
-  );
 
   // Option 6: Chat Lock (backed by scrypt-hashed /api/chat/settings/lock-pin)
   const [lockPin, setLockPin] = useState("");
@@ -232,7 +223,6 @@ export function ChatSettingsWizard({
             {currentView === "auto-delete" && "Auto Delete Messages"}
             {currentView === "blocked" && "Blocked Accounts"}
             {currentView === "chat-lock" && "Chat Lock Settings"}
-            {currentView === "payments" && "Payments"}
           </h2>
 
           <button
@@ -258,7 +248,7 @@ export function ChatSettingsWizard({
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -10 }}
                 transition={{ duration: 0.16 }}
-                className="space-y-1.5 select-none"
+                className="rounded-[24px] bg-card dark:bg-muted/30 border border-border/80 dark:border-border/60 overflow-hidden fazer-divide select-none"
               >
                 {/* 0. Chat Profile: View Own Profile */}
                 <button
@@ -267,7 +257,7 @@ export function ChatSettingsWizard({
                     handleResetWizard();
                     onOpenOwnProfile?.();
                   }}
-                  className="w-full h-12 flex items-center justify-between px-4 rounded-[18px] bg-muted/40 hover:bg-muted/70 border border-border/50 text-foreground transition-all active:scale-[0.99] cursor-pointer group"
+                  className="w-full h-13 flex items-center justify-between px-4 bg-card hover:bg-muted/35 dark:bg-transparent dark:hover:bg-muted/40 text-foreground transition-colors active:bg-muted/50 cursor-pointer group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <User className="size-4.5 text-foreground stroke-[2] shrink-0" />
@@ -282,7 +272,7 @@ export function ChatSettingsWizard({
                 <button
                   type="button"
                   onClick={() => setCurrentView("notifications")}
-                  className="w-full h-12 flex items-center justify-between px-4 rounded-[18px] bg-muted/40 hover:bg-muted/70 border border-border/50 text-foreground transition-all active:scale-[0.99] cursor-pointer group"
+                  className="w-full h-13 flex items-center justify-between px-4 bg-card hover:bg-muted/35 dark:bg-transparent dark:hover:bg-muted/40 text-foreground transition-colors active:bg-muted/50 cursor-pointer group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Bell className="size-4.5 text-foreground stroke-[2] shrink-0" />
@@ -297,7 +287,7 @@ export function ChatSettingsWizard({
                 <button
                   type="button"
                   onClick={() => setCurrentView("calls")}
-                  className="w-full h-12 flex items-center justify-between px-4 rounded-[18px] bg-muted/40 hover:bg-muted/70 border border-border/50 text-foreground transition-all active:scale-[0.99] cursor-pointer group"
+                  className="w-full h-13 flex items-center justify-between px-4 bg-card hover:bg-muted/35 dark:bg-transparent dark:hover:bg-muted/40 text-foreground transition-colors active:bg-muted/50 cursor-pointer group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Phone className="size-4.5 text-foreground stroke-[2] shrink-0" />
@@ -312,7 +302,7 @@ export function ChatSettingsWizard({
                 <button
                   type="button"
                   onClick={() => setCurrentView("privacy")}
-                  className="w-full h-12 flex items-center justify-between px-4 rounded-[18px] bg-muted/40 hover:bg-muted/70 border border-border/50 text-foreground transition-all active:scale-[0.99] cursor-pointer group"
+                  className="w-full h-13 flex items-center justify-between px-4 bg-card hover:bg-muted/35 dark:bg-transparent dark:hover:bg-muted/40 text-foreground transition-colors active:bg-muted/50 cursor-pointer group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Shield className="size-4.5 text-foreground stroke-[2] shrink-0" />
@@ -327,7 +317,7 @@ export function ChatSettingsWizard({
                 <button
                   type="button"
                   onClick={() => setCurrentView("auto-delete")}
-                  className="w-full h-12 flex items-center justify-between px-4 rounded-[18px] bg-muted/40 hover:bg-muted/70 border border-border/50 text-foreground transition-all active:scale-[0.99] cursor-pointer group"
+                  className="w-full h-13 flex items-center justify-between px-4 bg-card hover:bg-muted/35 dark:bg-transparent dark:hover:bg-muted/40 text-foreground transition-colors active:bg-muted/50 cursor-pointer group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Timer className="size-4.5 text-foreground stroke-[2] shrink-0" />
@@ -342,7 +332,7 @@ export function ChatSettingsWizard({
                 <button
                   type="button"
                   onClick={() => setCurrentView("blocked")}
-                  className="w-full h-12 flex items-center justify-between px-4 rounded-[18px] bg-muted/40 hover:bg-muted/70 border border-border/50 text-foreground transition-all active:scale-[0.99] cursor-pointer group"
+                  className="w-full h-13 flex items-center justify-between px-4 bg-card hover:bg-muted/35 dark:bg-transparent dark:hover:bg-muted/40 text-foreground transition-colors active:bg-muted/50 cursor-pointer group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <UserX className="size-4.5 text-foreground stroke-[2] shrink-0" />
@@ -357,27 +347,12 @@ export function ChatSettingsWizard({
                 <button
                   type="button"
                   onClick={() => setCurrentView("chat-lock")}
-                  className="w-full h-12 flex items-center justify-between px-4 rounded-[18px] bg-muted/40 hover:bg-muted/70 border border-border/50 text-foreground transition-all active:scale-[0.99] cursor-pointer group"
+                  className="w-full h-13 flex items-center justify-between px-4 bg-card hover:bg-muted/35 dark:bg-transparent dark:hover:bg-muted/40 text-foreground transition-colors active:bg-muted/50 cursor-pointer group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Lock className="size-4.5 text-foreground stroke-[2] shrink-0" />
                     <span className="text-[14px] font-semibold tracking-tight text-foreground truncate">
                       Chat Lock Settings
-                    </span>
-                  </div>
-                  <ChevronRight className="size-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0 stroke-[2]" />
-                </button>
-
-                {/* 7. Payments */}
-                <button
-                  type="button"
-                  onClick={() => setCurrentView("payments")}
-                  className="w-full h-12 flex items-center justify-between px-4 rounded-[18px] bg-muted/40 hover:bg-muted/70 border border-border/50 text-foreground transition-all active:scale-[0.99] cursor-pointer group"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <CreditCard className="size-4.5 text-foreground stroke-[2] shrink-0" />
-                    <span className="text-[14px] font-semibold tracking-tight text-foreground truncate">
-                      Payments
                     </span>
                   </div>
                   <ChevronRight className="size-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0 stroke-[2]" />
@@ -397,7 +372,7 @@ export function ChatSettingsWizard({
                 transition={{ duration: 0.16 }}
                 className="space-y-3"
               >
-                <div className="p-4 rounded-[24px] bg-muted/30 border border-border/60 space-y-4">
+                <div className="p-4 rounded-[24px] bg-card dark:bg-muted/30 border border-border/80 dark:border-border/60 space-y-4">
                   {/* Chat notifications */}
                   <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
@@ -415,7 +390,7 @@ export function ChatSettingsWizard({
                     />
                   </div>
 
-                  <div className="h-px bg-border/40" />
+                  <div className="border-t fazer-hairline" />
 
                   {/* Call notifications */}
                   <div className="flex items-center justify-between gap-4">
@@ -434,7 +409,7 @@ export function ChatSettingsWizard({
                     />
                   </div>
 
-                  <div className="h-px bg-border/40" />
+                  <div className="border-t fazer-hairline" />
 
                   {/* Payment notifications */}
                   <div className="flex items-center justify-between gap-4">
@@ -468,7 +443,7 @@ export function ChatSettingsWizard({
                 transition={{ duration: 0.16 }}
                 className="space-y-4"
               >
-                <div className="p-4 rounded-[24px] bg-muted/30 border border-border/60 space-y-4">
+                <div className="p-4 rounded-[24px] bg-card dark:bg-muted/30 border border-border/80 dark:border-border/60 space-y-4">
                   {/* Receive Audio Calls */}
                   <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
@@ -486,7 +461,7 @@ export function ChatSettingsWizard({
                     />
                   </div>
 
-                  <div className="h-px bg-border/40" />
+                  <div className="border-t fazer-hairline" />
 
                   {/* OS push delivery for this device */}
                   <div className="flex items-center justify-between gap-4">
@@ -511,7 +486,7 @@ export function ChatSettingsWizard({
                     />
                   </div>
 
-                  <div className="h-px bg-border/40" />
+                  <div className="border-t fazer-hairline" />
 
                   {/* Receive calls from Allowed users only */}
                   <div className="flex items-center justify-between gap-4">
@@ -542,7 +517,7 @@ export function ChatSettingsWizard({
                       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                       className="overflow-hidden"
                     >
-                      <div className="p-4 rounded-[24px] bg-muted/30 border border-border/60 space-y-3.5 select-none">
+                      <div className="p-4 rounded-[24px] bg-card dark:bg-muted/30 border border-border/80 dark:border-border/60 space-y-3.5 select-none">
                         <span className="text-[13px] font-semibold text-foreground block">
                           Add Allowed Caller (@fazer ID)
                         </span>
@@ -578,7 +553,7 @@ export function ChatSettingsWizard({
                           <button
                             type="button"
                             onClick={() => setIsSeeUsersOpen((prev) => !prev)}
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-muted/60 hover:bg-muted text-[12.5px] font-semibold text-foreground border border-border/60 transition-all active:scale-95 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-card hover:bg-muted/40 text-[12.5px] font-semibold text-foreground border border-border/80 shadow-xs dark:bg-muted/60 dark:hover:bg-muted dark:border-border/60 transition-all active:scale-95 cursor-pointer"
                             aria-expanded={isSeeUsersOpen}
                           >
                             <span>See Users</span>
@@ -647,7 +622,7 @@ export function ChatSettingsWizard({
                 transition={{ duration: 0.16 }}
                 className="space-y-3"
               >
-                <div className="p-4 rounded-[24px] bg-muted/30 border border-border/60 space-y-4">
+                <div className="p-4 rounded-[24px] bg-card dark:bg-muted/30 border border-border/80 dark:border-border/60 space-y-4">
                   {/* Online Status */}
                   <div className="flex items-center justify-between gap-4">
                     <div className="min-w-0">
@@ -665,7 +640,7 @@ export function ChatSettingsWizard({
                     />
                   </div>
 
-                  <div className="h-px bg-border/40" />
+                  <div className="border-t fazer-hairline" />
 
                   {/* Read Receipts */}
                   <div className="flex items-center justify-between gap-4">
@@ -684,7 +659,7 @@ export function ChatSettingsWizard({
                     />
                   </div>
 
-                  <div className="h-px bg-border/40" />
+                  <div className="border-t fazer-hairline" />
 
                   {/* New chats */}
                   <div className="flex items-center justify-between gap-4">
@@ -705,7 +680,7 @@ export function ChatSettingsWizard({
                           className={cn(
                             "px-3 py-1 rounded-full text-[11.5px] font-semibold transition-all cursor-pointer",
                             newChatsFrom === option
-                              ? "bg-foreground text-background dark:bg-white dark:text-neutral-950"
+                              ? "bg-card text-foreground border border-border/70 shadow-xs dark:bg-white dark:text-neutral-950 dark:border-transparent"
                               : "text-muted-foreground hover:text-foreground",
                           )}
                         >
@@ -717,7 +692,7 @@ export function ChatSettingsWizard({
 
                   {onOpenChangeE2eePin ? (
                     <>
-                      <div className="h-px bg-border/40" />
+                      <div className="border-t fazer-hairline" />
                       <button
                         type="button"
                         onClick={() => {
@@ -754,7 +729,7 @@ export function ChatSettingsWizard({
                 transition={{ duration: 0.16 }}
                 className="space-y-3"
               >
-                <div className="p-4 rounded-[24px] bg-muted/30 border border-border/60 space-y-3 select-none">
+                <div className="rounded-[24px] bg-card dark:bg-muted/30 border border-border/80 dark:border-border/60 overflow-hidden fazer-divide select-none">
 
                   {/* Option 1: Off (Default) */}
                   <button
@@ -763,12 +738,7 @@ export function ChatSettingsWizard({
                       setAutoDeleteTime("off");
                       setIsOtherOptionsOpen(false);
                     }}
-                    className={cn(
-                      "w-full flex items-center justify-between px-4 py-3 rounded-[18px] border transition-all cursor-pointer text-left",
-                      autoDeleteTime === "off"
-                        ? "bg-card border-foreground/30"
-                        : "bg-transparent border-transparent hover:bg-muted/50"
-                    )}
+                    className="w-full flex items-center justify-between px-4 py-3.5 bg-card hover:bg-muted/35 dark:bg-transparent dark:hover:bg-muted/40 transition-colors cursor-pointer text-left"
                   >
                     <div>
                       <span className="text-[14px] font-semibold text-foreground block">
@@ -786,16 +756,11 @@ export function ChatSettingsWizard({
                   </button>
 
                   {/* Option 2: Other Options (Dropdown Trigger) */}
-                  <div className="space-y-2">
+                  <div>
                     <button
                       type="button"
                       onClick={() => setIsOtherOptionsOpen((prev) => !prev)}
-                      className={cn(
-                        "w-full flex items-center justify-between px-4 py-3 rounded-[18px] border transition-all cursor-pointer text-left",
-                        autoDeleteTime !== "off"
-                          ? "bg-card border-foreground/30"
-                          : "bg-transparent border-transparent hover:bg-muted/50"
-                      )}
+                      className="w-full flex items-center justify-between px-4 py-3.5 bg-card hover:bg-muted/35 dark:bg-transparent dark:hover:bg-muted/40 transition-colors cursor-pointer text-left"
                       aria-expanded={isOtherOptionsOpen}
                     >
                       <div>
@@ -824,7 +789,7 @@ export function ChatSettingsWizard({
                           animate={{ opacity: 1, height: "auto", y: 0 }}
                           exit={{ opacity: 0, height: 0, y: -4 }}
                           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                          className="space-y-1.5 pl-2 overflow-hidden"
+                          className="border-t fazer-hairline fazer-divide overflow-hidden"
                         >
                           {(
                             [
@@ -840,12 +805,7 @@ export function ChatSettingsWizard({
                                 key={opt.id}
                                 type="button"
                                 onClick={() => setAutoDeleteTime(opt.id)}
-                                className={cn(
-                                  "w-full flex items-center justify-between px-4 py-2.5 rounded-[16px] border transition-all cursor-pointer text-left",
-                                  isSelected
-                                    ? "bg-card border-foreground/30"
-                                    : "bg-muted/30 border-transparent hover:bg-muted/60"
-                                )}
+                                className="w-full flex items-center justify-between px-5 py-3 bg-card hover:bg-muted/35 dark:bg-muted/20 dark:hover:bg-muted/50 transition-colors cursor-pointer text-left"
                               >
                                 <div>
                                   <span className="text-[13.5px] font-semibold text-foreground block">
@@ -883,7 +843,7 @@ export function ChatSettingsWizard({
                 transition={{ duration: 0.16 }}
                 className="space-y-3"
               >
-                <div className="p-4 rounded-[24px] bg-muted/30 border border-border/60 space-y-2">
+                <div className="p-4 rounded-[24px] bg-card dark:bg-muted/30 border border-border/80 dark:border-border/60 space-y-2">
                   {blockedAccounts.map((item) => (
                     <div
                       key={item.id}
@@ -900,7 +860,7 @@ export function ChatSettingsWizard({
                       <button
                         type="button"
                         onClick={() => handleUnblock(item.id)}
-                        className="h-8 px-4 rounded-full bg-muted hover:bg-muted/80 text-[12.5px] font-semibold text-foreground transition-all cursor-pointer shrink-0 border border-border/60"
+                        className="h-8 px-4 rounded-full bg-card hover:bg-muted/40 text-[12.5px] font-semibold text-foreground border border-border/80 shadow-xs dark:bg-muted dark:hover:bg-muted/80 dark:border-border/60 transition-all cursor-pointer shrink-0"
                       >
                         Unblock
                       </button>
@@ -928,9 +888,9 @@ export function ChatSettingsWizard({
                 transition={{ duration: 0.16 }}
                 className="space-y-4"
               >
-                <div className="p-4 rounded-[24px] bg-muted/30 border border-border/60 space-y-4">
+                <div className="p-4 rounded-[24px] bg-card dark:bg-muted/30 border border-border/80 dark:border-border/60 space-y-4">
                   {/* Notice Box: Clean monochrome Fazer style without danger icon */}
-                  <div className="p-3.5 rounded-[18px] bg-muted/60 border border-border/70">
+                  <div className="p-3.5 rounded-[18px] bg-card border border-border/80 dark:bg-muted/60 dark:border-border/70">
                     <p className="text-[12px] text-muted-foreground leading-relaxed">
                       <strong className="text-foreground">Important Notice:</strong> Chat Lock PIN locks your Locked Chats folder (separate from your 6-digit Encrypted Backup PIN for E2EE keys). Changing or removing your PIN requires your current PIN and keeps your conversations intact.
                     </p>
@@ -1011,65 +971,11 @@ export function ChatSettingsWizard({
                         type="button"
                         onClick={() => void handleRemovePin()}
                         disabled={removingPin || !currentPin}
-                        className="w-full h-10 rounded-full bg-muted text-foreground text-[13.5px] font-semibold border border-border/70 hover:bg-muted/70 active:scale-98 transition-all cursor-pointer disabled:opacity-40"
+                        className="w-full h-10 rounded-full bg-card text-foreground text-[13.5px] font-semibold border border-border/80 shadow-xs hover:bg-muted/40 dark:bg-muted dark:border-border/70 dark:hover:bg-muted/70 active:scale-98 transition-all cursor-pointer disabled:opacity-40"
                       >
                         {removingPin ? "Removing…" : "Remove Chat Lock PIN"}
                       </button>
                     ) : null}
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ================================================================= */}
-            {/* 7. PAYMENTS VIEW (Placeholder for dedicated build)                */}
-            {/* ================================================================= */}
-            {currentView === "payments" && (
-              <motion.div
-                key="view-payments"
-                initial={{ opacity: 0, x: 10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 10 }}
-                transition={{ duration: 0.16 }}
-                className="space-y-4"
-              >
-                <div className="p-5 rounded-[24px] bg-muted/30 border border-border/60 space-y-4">
-                  <div className="flex items-center gap-3">
-                    <div className="size-11 rounded-full bg-muted flex items-center justify-center text-foreground border border-border/60 shrink-0">
-                      <CreditCard className="size-5.5 stroke-[1.8]" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-[16px] font-bold text-foreground">
-                        In-Chat Payments
-                      </h3>
-                      <p className="text-[12px] text-muted-foreground">
-                        Live summary for this account
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between rounded-2xl bg-card border border-border/60 px-4 py-3">
-                      <span className="text-[13px] font-medium text-muted-foreground">Network</span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className={cn("size-2 rounded-full", networkMode === "testnet" ? "bg-[#0284c7]" : "bg-success")} />
-                        <span className="text-[13px] font-semibold text-foreground">
-                          {networkMode === "testnet" ? "Arc Testnet" : "Base Mainnet"}
-                        </span>
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-2xl bg-card border border-border/60 px-4 py-3">
-                      <span className="text-[13px] font-medium text-muted-foreground">Assets</span>
-                      <span className="text-[13px] font-semibold text-foreground text-right">
-                        {networkMode === "testnet" ? "USDC (Free - Sponsored)" : "USDC & live Base assets"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between rounded-2xl bg-card border border-border/60 px-4 py-3">
-                      <span className="text-[13px] font-medium text-muted-foreground">In-chat payments</span>
-                      <span className="text-[13px] font-semibold text-foreground">
-                        {inChatPaymentCount}
-                      </span>
-                    </div>
                   </div>
                 </div>
               </motion.div>

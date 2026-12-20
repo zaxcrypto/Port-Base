@@ -14,7 +14,7 @@ const STOCKS_SNAPSHOT_SUFFIX = "base-stocks-snapshot";
 const STOCKS_URL = "/api/tokenized-stocks";
 // Several surfaces mount this hook at once; a shared in-flight read plus a short TTL collapses
 // them into one request. The CHANGED event invalidates before reloading so post-mutation reads stay fresh.
-const STOCKS_SHARED_TTL_MS = 30_000;
+const STOCKS_SHARED_TTL_MS = Infinity;
 
 type StocksSnapshot = { userId: string; data: TokenizedStocksResponse; savedAt: number };
 

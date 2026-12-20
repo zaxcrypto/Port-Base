@@ -534,11 +534,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     stopWebOwnerHeartbeat();
     if (terminalCallId) {
       noteEndedCallId(terminalCallId);
+      dismissCallOsNotification(terminalCallId);
       releaseWebCallOwner(terminalCallId);
       postCallSyncEvent({ callId: terminalCallId, phase: "ended", updatedAt: Date.now() });
     }
     clearCallRehydrationSnapshot();
     publishCallRehydration(null);
+    publishExtensionCallState(null);
     stopTone();
     void engineRef.current?.dispose();
     engineRef.current = null;
@@ -1310,11 +1312,26 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const showIncoming = useCallback(
     (live: LiveCall, peerInfo: ActiveCallPeer) => {
       if (callRef.current) return;
+      hadLiveCallRef.current = true;
       setCall(live);
       setPeer(peerInfo);
       callRef.current = live;
       peerRef.current = peerInfo;
       setPhase("incoming");
+      // Publish immediately instead of waiting for React useEffect, which Chromium
+      // throttles in background tabs woken by sw.js for an incoming call.
+      if (extensionOwnedCallId() !== live.id) {
+        publishExtensionCallState(
+          callIslandSnapshot({
+            phase: "incoming",
+            call: live,
+            peer: peerInfo,
+            connectedAtMs: null,
+            muted: false,
+            reconnecting: false,
+          }),
+        );
+      }
       // Tell the caller our banner is up, their "Waiting…" becomes "Ringing…".
       void fetch(`/api/chat/calls/${live.id}/ringing`, { method: "POST" }).catch(() => undefined);
       if (settings.callNotifications !== false) {
@@ -1551,6 +1568,18 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
       if (current) {
         if (!json.call || json.call.id !== current.id) {
+          if (peerRef.current) {
+            const status: CallOutcome["status"] = current.status === "accepted" ? "ended" : "missed";
+            recordOutcome({
+              status,
+              detail: null,
+              durationSec: null,
+              peerName: peerRef.current.name,
+              isOutgoing: current.callerId === currentUserId,
+              canCallAgain: status === "missed",
+              conversationId: current.conversationId,
+            });
+          }
           teardown();
           return;
         }
@@ -1667,7 +1696,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("fazer:notification-event", onPushWake);
       window.removeEventListener("fazer:call-push", onPushWake);
     };
-  }, [currentUserId, requestSignals, showIncoming, stopTone, teardown]);
+  }, [currentUserId, recordOutcome, requestSignals, showIncoming, stopTone, teardown]);
 
   // Instant OS push sync: ringing keeps the notification up, and every transition past it
   // (connecting, active, declined, ended, missed) closes it the moment the user acts anywhere.
@@ -1687,7 +1716,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!currentUserId || !("serviceWorker" in navigator)) return;
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; action?: string; callId?: string } | undefined;
+      const data = event.data as { type?: string; action?: string; callId?: string; status?: string } | undefined;
       if (data?.type !== "CALL_ACTION" || !data.callId) return;
       if (data.action === "SYNC") {
         window.dispatchEvent(new CustomEvent("fazer:call-push", { detail: { callId: data.callId } }));
@@ -1699,11 +1728,43 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
       if (data.action === "DECLINE" && callRef.current?.id === data.callId) {
         void declineCall();
+        return;
+      }
+      if (data.action === "ENDED") {
+        noteEndedCallId(data.callId);
+        dismissCallOsNotification(data.callId);
+        publishExtensionCallState(null);
+        const live = callRef.current;
+        if (live?.id === data.callId) {
+          if (peerRef.current) {
+            const rawStatus = data.status;
+            const status: CallOutcome["status"] =
+              rawStatus === "missed" ||
+              rawStatus === "cancelled" ||
+              rawStatus === "declined" ||
+              rawStatus === "ended" ||
+              rawStatus === "failed"
+                ? rawStatus
+                : live.status === "accepted"
+                  ? "ended"
+                  : "missed";
+            recordOutcome({
+              status,
+              detail: null,
+              durationSec: null,
+              peerName: peerRef.current.name,
+              isOutgoing: live.callerId === currentUserId,
+              canCallAgain: status === "missed" || status === "cancelled" || status === "declined",
+              conversationId: live.conversationId,
+            });
+          }
+          teardown();
+        }
       }
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
-  }, [answerIncomingCallById, currentUserId, declineCall]);
+  }, [answerIncomingCallById, currentUserId, declineCall, recordOutcome, teardown]);
 
   // Mirror the live call onto the extension's morphed orb call pill on other sites
   // (fazer-sync.js relays this window event to the background worker). A null snapshot

@@ -191,15 +191,26 @@ function useIncomingNags(
       vibrateTimer = setInterval(() => nav.vibrate?.([400, 200, 400]), 1_600);
     }
 
-    // Title flash only when the tab is hidden; restore on cleanup.
+    // Title flash only when the tab is hidden; restore on cleanup or when visible again.
     const originalTitle = document.title;
     let titleTimer: ReturnType<typeof setInterval> | null = null;
     let flip = false;
+    const stopTitleFlash = () => {
+      if (titleTimer) {
+        clearInterval(titleTimer);
+        titleTimer = null;
+      }
+      document.title = originalTitle;
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) stopTitleFlash();
+    };
     if (document.hidden) {
       titleTimer = setInterval(() => {
         flip = !flip;
         document.title = flip ? `${peerName} calling...` : originalTitle;
       }, 1_200);
+      document.addEventListener("visibilitychange", onVisibilityChange);
       if (
         typeof Notification !== "undefined" &&
         Notification.permission === "granted" &&
@@ -218,8 +229,8 @@ function useIncomingNags(
     return () => {
       if (vibrateTimer) clearInterval(vibrateTimer);
       nav.vibrate?.([]);
-      if (titleTimer) clearInterval(titleTimer);
-      document.title = originalTitle;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      stopTitleFlash();
     };
   }, [enabled, peerName, callId]);
 }

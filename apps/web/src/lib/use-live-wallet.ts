@@ -280,6 +280,7 @@ let sharedSource: EventSource | null = null;
 let sharedStreamMode: NetworkMode | null = null;
 let streamOpen = false;
 let lastMultiChainSnapshot: MultiChainBalances | null = null;
+let lastMultiChainUserId: string | null = null;
 // The unread snapshot is mode-scoped: a mainnet count must never bleed into the testnet bell.
 let lastUnreadNotificationsSnapshot: Record<NetworkMode, number | null> = { mainnet: null, testnet: null };
 
@@ -357,6 +358,7 @@ let streamRetryAttempt = 0;
 let streamRetryTimer: ReturnType<typeof setTimeout> | null = null;
 /** Last moment a verified wallet snapshot landed (SSE balance event or REST read). */
 let lastGoodSnapshotAt = 0;
+let lastGoodSnapshotEpoch = -1;
 const STREAM_RECONNECT_BASE_MS = 1_000;
 const STREAM_RECONNECT_MAX_MS = 60_000;
 const VISIBLE_SNAPSHOT_MIN_AGE_MS = 10_000;
@@ -545,6 +547,7 @@ async function runFallbackPoll() {
     const parsed = walletResponse.safeParse(wallet);
     if (parsed.success && readNetworkMode() === pollMode && isWalletPayloadForMode(parsed.data, pollMode)) {
       lastGoodSnapshotAt = Date.now();
+      lastGoodSnapshotEpoch = visibleReloadEpoch;
       // No direct cache write here: subscriber `set()` writes through only when the freshness
       // high-water accepts the read, so a poll that started before a deposit can never seed
       // the shared cache (or any mount within the TTL) with the pre-deposit balance.
@@ -678,6 +681,7 @@ function openSharedStream() {
       if (!parsed.success) return;
       if (!isWalletPayloadForMode(parsed.data, readNetworkMode())) return;
       lastGoodSnapshotAt = Date.now();
+      lastGoodSnapshotEpoch = visibleReloadEpoch;
       for (const sub of subscribers) {
         sub.onBalance(parsed.data);
       }
@@ -809,6 +813,7 @@ subscribeNetworkMode(() => {
   // the other mode's tokens never render while the new mode's stream reconnects.
   for (const sub of subscribers) sub.onMultiChain({});
   lastMultiChainSnapshot = null;
+  lastMultiChainUserId = null;
   lastUnreadNotificationsSnapshot = { mainnet: null, testnet: null };
   // Drop the other network's last-live markers so a snapshot is never persisted under the
   // wrong mode after switching.
@@ -817,6 +822,7 @@ subscribeNetworkMode(() => {
   lastSseBalanceUsdc = null;
   lastSharedLockBlocked = null;
   lastGoodSnapshotAt = 0;
+  lastGoodSnapshotEpoch = -1;
   streamRetryAttempt = 0;
   // Clear stale backoff state so a slow previous mode never stalls the new mode's first poll.
   fallbackFailures = 0;
@@ -843,12 +849,14 @@ export function resetLiveWalletState(): void {
   fallbackFailures = 0;
   fallbackNextAllowedAt = 0;
   lastMultiChainSnapshot = null;
+  lastMultiChainUserId = null;
   lastUnreadNotificationsSnapshot = { mainnet: null, testnet: null };
   lastLiveArcBalance = null;
   lastLiveWalletAddress = null;
   lastSseBalanceUsdc = null;
   lastSharedLockBlocked = null;
   lastGoodSnapshotAt = 0;
+  lastGoodSnapshotEpoch = -1;
   streamRetryAttempt = 0;
   persistedSnapshotMemo.clear();
   clearDepositWatermarks();
@@ -888,6 +896,7 @@ function applyAppLockStateTransition(state: ReturnType<typeof parseSharedAppLock
     closeSharedStream();
     persistedSnapshotMemo.clear();
     lastMultiChainSnapshot = null;
+    lastMultiChainUserId = null;
     lastLiveArcBalance = null;
     lastLiveWalletAddress = null;
     for (const sub of subscribers) sub.onMultiChain({});
@@ -1039,7 +1048,7 @@ export function useLiveWallet(options?: {
   const isAppLockEngaged = clientAppLockState ?? appLockLocked;
   const effectiveEnabled = enabled && (!isTma || authReady) && !isAppLockEngaged;
   const { remote, reload, set } = useApi("/api/wallet", walletResponse, {
-    ttlMs: 30_000,
+    ttlMs: Infinity,
     timeoutMs: WALLET_FETCH_TIMEOUT_MS,
     enabled: effectiveEnabled,
     freshnessOf: walletFreshnessOf,
@@ -1089,7 +1098,19 @@ export function useLiveWallet(options?: {
     const previous = previousActiveUserRef.current;
     previousActiveUserRef.current = walletUserId;
     if (previous === undefined || previous === walletUserId) return;
+    if (
+      previous === null &&
+      walletUserId !== null &&
+      lastMultiChainUserId === walletUserId &&
+      lastMultiChainSnapshot &&
+      Object.keys(lastMultiChainSnapshot).length > 0
+    ) {
+      setMultiChainBalances(lastMultiChainSnapshot);
+      setIsMultiChainLoading(false);
+      return;
+    }
     lastMultiChainSnapshot = null;
+    lastMultiChainUserId = null;
     lastLiveArcBalance = null;
     lastLiveWalletAddress = null;
     prevMultiChainRef.current = null;
@@ -1116,6 +1137,7 @@ export function useLiveWallet(options?: {
       // shows this balance instead of a panicking $0.00.
       rearmWalletAutoRetry();
       lastGoodSnapshotAt = Date.now();
+      lastGoodSnapshotEpoch = visibleReloadEpoch;
       lastLiveArcBalance = remote.data.wallet.balance;
       lastLiveWalletAddress = remote.data.wallet.address;
       const initialMode = readNetworkMode();
@@ -1272,6 +1294,7 @@ export function useLiveWallet(options?: {
           return "up-to-date";
         }
         lastGoodSnapshotAt = Date.now();
+        lastGoodSnapshotEpoch = visibleReloadEpoch;
         const mergedBalances = data.balances
           ? mergeMultiChainBalances(lastMultiChainSnapshot, data.balances)
           : null;
@@ -1279,7 +1302,13 @@ export function useLiveWallet(options?: {
           sub.onBalance(walletPayload);
           if (mergedBalances) sub.onMultiChain(mergedBalances);
         }
-        if (mergedBalances) lastMultiChainSnapshot = mergedBalances;
+        if (mergedBalances) {
+          lastMultiChainSnapshot = mergedBalances;
+          const uid = getActiveUserId();
+          if (uid && Object.keys(mergedBalances).length > 0) {
+            lastMultiChainUserId = uid;
+          }
+        }
         if (refreshMode === "mainnet" && typeof window !== "undefined") {
           window.dispatchEvent(new Event(TOKENIZED_STOCKS_CHANGED_EVENT));
         }
@@ -1408,6 +1437,9 @@ export function useLiveWallet(options?: {
           Object.entries(balances).map(([k, v]) => [k, v.usdc]),
         );
         lastMultiChainSnapshot = balances;
+        if (walletUserId && Object.keys(balances).length > 0) {
+          lastMultiChainUserId = walletUserId;
+        }
         setMultiChainBalances(balances);
         // An empty map is a reset (mode/user switch) or a total fan-out failure: either way the
         // rows are still waiting for real data, so they keep skeletoning instead of flattening
@@ -1434,6 +1466,9 @@ export function useLiveWallet(options?: {
         // A tab returning to visible refreshes at most once per snapshot age: anything fresher
         // than this is already live.
         if (now - lastGoodSnapshotAt < VISIBLE_SNAPSHOT_MIN_AGE_MS) return;
+        // Once a verified snapshot exists for this session/mode epoch, webhooks/SSE and manual
+        // pull-to-refresh own freshness; returning from another tab never auto-refetches.
+        if (lastGoodSnapshotAt > 0 && lastGoodSnapshotEpoch === visibleReloadEpoch) return;
         lastVisibleReloadRef.current = { at: now, epoch: visibleReloadEpoch };
         reloadAll();
       },
@@ -1459,6 +1494,9 @@ export function useLiveWallet(options?: {
       const seed = seedMultichainFromPersisted(lastMultiChainSnapshot, snap?.multichain);
       if (seed) {
         lastMultiChainSnapshot = seed;
+        if (walletUserId && Object.keys(seed).length > 0) {
+          lastMultiChainUserId = walletUserId;
+        }
       }
       const baseline = seed ?? lastMultiChainSnapshot;
       if (baseline && Object.keys(baseline).length > 0) {

@@ -226,4 +226,14 @@ describe("accept failure recovery and server-verified ring expiry", () => {
     assert.ok(bg.includes("syncLiveCall"));
     assert.ok(read("./active-call-poller.ts").includes("asActiveCallLiveIslandState"));
   });
+
+  it("extension mic permission helper follows FDS curved logo and frosted glass button rules", () => {
+    const html = read("./mic-permission.html");
+    const ts = read("./mic-permission.ts");
+    assert.ok(html.includes("border-radius: 14px;"), "official 3D logo must use curved squircle corners");
+    assert.ok(html.includes("border-radius: 28px;"), "surface card must use FDS rounded-[28px]");
+    assert.ok(html.includes("--btn-bg"), "buttons must use frosted glassmorphism surface tokens");
+    assert.ok(!html.includes("--button: #111318"), "must never hardcode pitch-black buttons on light porcelain theme");
+    assert.ok(ts.includes("applyBrandVars"), "syncs active Fazer palette ring token");
+  });
 });

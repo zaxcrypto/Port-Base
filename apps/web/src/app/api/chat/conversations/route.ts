@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import {
+  chatCalls,
   chatConversations,
   chatMessageDeletions,
   chatMessages,
@@ -14,6 +15,7 @@ import {
   profiles,
   users,
 } from "@/db/schema";
+import { callInfo } from "@/lib/chat-calls";
 import {
   directConversationKey,
   getBlockedUserIds,
@@ -128,6 +130,7 @@ export async function GET(request: Request) {
           editedAt: chatMessages.editedAt,
           createdAt: chatMessages.createdAt,
           paymentTransferId: chatMessages.paymentTransferId,
+          callId: chatMessages.callId,
         })
         .from(chatMessages)
         .where(and(visibleConvFilter((part) => part.clearedAt ?? null), notExpired, notDeletedForMe))
@@ -159,25 +162,31 @@ export async function GET(request: Request) {
     const paymentTransferIds = [
       ...new Set(latestRows.map((r) => r.paymentTransferId).filter((id): id is string => Boolean(id))),
     ];
-    const transferById = new Map(
-      (
-        paymentTransferIds.length > 0
-          ? await database
-              .select({
-                id: fazerTransfers.id,
-                amountUnits: fazerTransfers.amountUnits,
-                chain: fazerTransfers.chain,
-                networkMode: fazerTransfers.networkMode,
-                status: fazerTransfers.status,
-                txHash: fazerTransfers.txHash,
-                tokenSymbol: fazerTransfers.tokenSymbol,
-                tokenDecimals: fazerTransfers.tokenDecimals,
-              })
-              .from(fazerTransfers)
-              .where(inArray(fazerTransfers.id, paymentTransferIds))
-          : []
-      ).map((tr) => [tr.id, tr]),
-    );
+    const callIds = [
+      ...new Set(latestRows.map((r) => r.callId).filter((id): id is string => Boolean(id))),
+    ];
+    const [transferRows, callRows] = await Promise.all([
+      paymentTransferIds.length > 0
+        ? database
+            .select({
+              id: fazerTransfers.id,
+              amountUnits: fazerTransfers.amountUnits,
+              chain: fazerTransfers.chain,
+              networkMode: fazerTransfers.networkMode,
+              status: fazerTransfers.status,
+              txHash: fazerTransfers.txHash,
+              tokenSymbol: fazerTransfers.tokenSymbol,
+              tokenDecimals: fazerTransfers.tokenDecimals,
+            })
+            .from(fazerTransfers)
+            .where(inArray(fazerTransfers.id, paymentTransferIds))
+        : Promise.resolve([]),
+      callIds.length > 0
+        ? database.select().from(chatCalls).where(inArray(chatCalls.id, callIds))
+        : Promise.resolve([]),
+    ]);
+    const transferById = new Map(transferRows.map((tr) => [tr.id, tr]));
+    const callById = new Map(callRows.map((c) => [c.id, c]));
 
     // Locked chats hide their previews until the Chat Lock PIN cookie proves this session unlocked.
     const chatLockUnlocked = !mySettings.hasLockPin || verifyChatLockCookie(readChatLockCookie(request), user.id);
@@ -229,6 +238,7 @@ export async function GET(request: Request) {
                 editedAt: latest.editedAt?.toISOString() ?? null,
                 createdAt: latest.createdAt.toISOString(),
                 payment: latestPayment,
+                call: latest.callId && callById.has(latest.callId) ? callInfo(callById.get(latest.callId)!) : null,
               }
             : null,
         };

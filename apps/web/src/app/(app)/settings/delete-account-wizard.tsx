@@ -523,7 +523,7 @@ export function DeleteAccountWizard({
                     <button
                       type="button"
                       onClick={onRetryApprovals}
-                      className="w-full h-11 rounded-full bg-foreground text-background text-[14px] font-semibold tracking-tight hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full h-11 rounded-full bg-card text-foreground border border-border/80 shadow-xs hover:bg-muted/40 dark:bg-foreground dark:text-background dark:border-transparent dark:hover:opacity-90 text-[14px] font-semibold tracking-tight active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <RotateCw className="size-4" />
                       <span>Retry</span>
