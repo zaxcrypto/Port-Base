@@ -1814,3 +1814,13 @@ html[data-android-webview="true"][data-palette="base-blue"] .wallet-hero-map {
 html[data-android-webview="true"] [data-action-circle] svg {
   filter: none;
 }
+
+/* Receive QR copy feedback: smooth center-out dot tint wave using the active theme token. */
+@keyframes fazer-qr-dot-wave {
+  0%, 100% {
+    fill: currentColor;
+  }
+  38%, 62% {
+    fill: var(--hero-grad-from);
+  }
+}

@@ -29,6 +29,18 @@ describe("Minimal Receive UI across ReceiveDrawer and /receive page", () => {
       expect(drawerSrc).toContain("SUPPORTED_EVM_CHAINS.map");
       expect(drawerSrc).toContain('src="/brand/base.svg"');
     });
+
+    it("replays the QR dot theme-color wave on every copy tap with a WebView clipboard fallback", () => {
+      const qrSrc = readFileSync(resolve(webRoot, "components/qr-code.tsx"), "utf8");
+      const cssSrc = readFileSync(resolve(webRoot, "app/globals.css"), "utf8");
+      expect(cssSrc).toContain("@keyframes fazer-qr-dot-wave");
+      expect(qrSrc).toContain("pulseKey?: number");
+      expect(qrSrc).toContain('animationName: "fazer-qr-dot-wave"');
+      expect(qrSrc).toContain("<g key={waveId}>");
+      expect(drawerSrc).toContain("copyTextReliable");
+      expect(drawerSrc).toContain('document.execCommand("copy")');
+      expect(drawerSrc).toContain("pulseKey={copyPulseKey}");
+    });
   });
 
   describe("ReceivePage legacy minimal UI", () => {

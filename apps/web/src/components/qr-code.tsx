@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { encode } from "uqr";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +38,19 @@ function roundedRectPath(x: number, y: number, w: number, h: number, r: number) 
  * The color lives strictly inside the dots - no glow filters, since hundreds of overlapping
  * dot shadows merge into a wash that tints the empty space, which must stay black-on-white.
  */
-export function DottedQrCode({ value, label, className, active }: { value: string; label: string; className?: string; active?: boolean }) {
+export function DottedQrCode({
+  value,
+  label,
+  className,
+  active,
+  pulseKey,
+}: {
+  value: string;
+  label: string;
+  className?: string;
+  active?: boolean;
+  pulseKey?: number;
+}) {
   const { size, dots, finderPath } = useMemo(() => {
     const border = 2;
     const qr = encode(value, { ecc: "H", border });
@@ -73,37 +85,43 @@ export function DottedQrCode({ value, label, className, active }: { value: strin
     return { size, dots, finderPath: finder };
   }, [value]);
 
-  // A copy pulse: the tint chases itself through the dots - the leading edge tints them
-  // center-out while the trailing edge follows 300ms behind, so the whole wave passes in
-  // about a second even though the copied state (button, address expansion) lives longer.
-  const [pulse, setPulse] = useState(false);
-  // Derived-state-during-render: the rising edge of `active` starts the wave synchronously
-  // without an effect-time setState cascade; the effect only schedules the trailing edge.
+  // Copy pulse wave: incrementing `pulseKey` (or a rising edge on `active` when `pulseKey` is
+  // omitted) remounts the dot group with a fresh CSS keyframe wave from center to corners and
+  // back to `currentColor`, so every tap plays reliably on iOS WebKit and repeated taps replay.
+  const [waveId, setWaveId] = useState(0);
+  const [prevPulseKey, setPrevPulseKey] = useState(pulseKey);
   const [prevActive, setPrevActive] = useState(active);
-  if (active !== prevActive) {
+  if (pulseKey !== undefined) {
+    if (pulseKey !== prevPulseKey) {
+      setPrevPulseKey(pulseKey);
+      setWaveId(pulseKey > 0 ? pulseKey : 0);
+    }
+  } else if (active !== prevActive) {
     setPrevActive(active);
-    if (active) setPulse(true);
+    if (active) setWaveId((k) => k + 1);
   }
-  useEffect(() => {
-    if (!pulse) return;
-    const timer = setTimeout(() => setPulse(false), 350);
-    return () => clearTimeout(timer);
-  }, [pulse]);
 
   return (
     <svg role="img" aria-label={label} viewBox={`0 0 ${size} ${size}`} className={className}>
-      <g>
+      <g key={waveId}>
         {dots.map((dot, i) => (
           <circle
             key={i}
             cx={dot.cx}
             cy={dot.cy}
             r={0.5}
-            style={{
-              fill: pulse ? "var(--hero-grad-from)" : "currentColor",
-              transition: "fill 200ms ease",
-              transitionDelay: `${dot.delay}ms`,
-            }}
+            style={
+              waveId > 0
+                ? {
+                    fill: "currentColor",
+                    animationName: "fazer-qr-dot-wave",
+                    animationDuration: "680ms",
+                    animationDelay: `${dot.delay}ms`,
+                    animationTimingFunction: "ease-in-out",
+                    animationFillMode: "both",
+                  }
+                : { fill: "currentColor" }
+            }
           />
         ))}
       </g>
