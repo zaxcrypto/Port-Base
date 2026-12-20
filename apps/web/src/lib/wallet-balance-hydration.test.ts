@@ -5,9 +5,11 @@ import { isWalletPayloadForMode, seedMultichainFromPersisted } from "./use-live-
 import {
   clearWalletBalanceCacheForTests,
   getWalletBalanceSnapshot,
+  setWalletBalanceSnapshot,
 } from "./wallet-balance-cache";
 import {
   deleteWalletLkgSnapshotsForUser,
+  readWalletLkgSnapshot,
   resetWalletLkgTableReadyForTests,
   writeWalletLkgSnapshot,
 } from "./wallet-lkg-store";
@@ -280,5 +282,79 @@ describe("user-change reset ordering", () => {
     expect(stocks).toContain("const STOCKS_SHARED_TTL_MS = Infinity;");
     expect(vaultCtx).toContain("lastVaultHomeRequestKeyRef");
     expect(vaultCtx).toContain("if (lastVaultHomeRequestKeyRef.current === requestKey) return;");
+  });
+});
+
+describe("cross-mode multichain bleed prevention", () => {
+  beforeEach(() => {
+    clearWalletBalanceCacheForTests();
+    resetWalletLkgTableReadyForTests();
+  });
+
+  it("strips testnet chains when writing or reading mainnet LKG snapshots", async () => {
+    const { database } = mockDatabase();
+    setWalletBalanceSnapshot("u-bleed", "mainnet", {
+      balance: "7.9",
+      multichain: { base: { usdc: 7.9, gas: 0.0001 }, arc: { usdc: 100, gas: 0 } },
+      balanceReadAt: 1000,
+    });
+    const memRead = await readWalletLkgSnapshot(database, "u-bleed", "mainnet", "0xabc");
+    expect(memRead?.multichain).toEqual({ base: { usdc: 7.9, gas: 0.0001 } });
+
+    await writeWalletLkgSnapshot(database, {
+      userId: "u-bleed",
+      mode: "mainnet",
+      walletAddress: "0xabc",
+      balance: "7.9",
+      multichain: { base: { usdc: 7.9, gas: 0.0001 }, arc: { usdc: 100, gas: 0 }, arbitrum: { usdc: 50, gas: 0 } },
+    });
+    expect(getWalletBalanceSnapshot("u-bleed", "mainnet")?.multichain).toEqual({
+      base: { usdc: 7.9, gas: 0.0001 },
+    });
+
+    clearWalletBalanceCacheForTests();
+    const dbWithPoison = {
+      execute: vi.fn(async (stmt: unknown) => {
+        const text = String(stmt);
+        if (text.includes("CREATE TABLE")) return { rows: [] };
+        return {
+          rows: [
+            {
+              wallet_address: "0xabc",
+              balance: "7.9",
+              multichain_json: { base: { usdc: 7.9, gas: 0.0001 }, arc: { usdc: 100, gas: 0 } },
+              synced_at_ms: 1733000000000,
+            },
+          ],
+        };
+      }),
+    } as unknown as Database;
+    resetWalletLkgTableReadyForTests();
+    const pgRead = await readWalletLkgSnapshot(dbWithPoison, "u-bleed", "mainnet", "0xabc");
+    expect(pgRead?.multichain).toEqual({ base: { usdc: 7.9, gas: 0.0001 } });
+  });
+
+  it("pins mode tracking on multichain memory, broadcasts, remote sync, and SSE initialUnread", () => {
+    const liveWallet = readFileSync(join(SRC, "lib/use-live-wallet.ts"), "utf8");
+    const stream = readFileSync(join(SRC, "app/api/wallet/stream/route.ts"), "utf8");
+    expect(liveWallet).toContain("let lastMultiChainMode: NetworkMode | null = null;");
+    expect(liveWallet).toContain('{ kind: "multichain"; networkMode: NetworkMode; balances: MultiChainBalances }');
+    expect(liveWallet).toContain("if (!isWalletPayloadForMode(remote.data, initialMode)) return;");
+    expect(liveWallet).toContain("const modeChanged = previousNetworkModeRef.current !== networkMode;");
+    expect(liveWallet).toContain("opts?.auto !== true");
+    expect(stream).toContain("unreadCount: initialUnread, networkMode: mode");
+  });
+
+  it("renders #mobile-bottom-fade before TabBar in Side Panel and guards compact orb hero by mode allowlist", () => {
+    const panelApp = readFileSync(join(SRC, "app/panel/panel-app.tsx"), "utf8");
+    const sideBranch = panelApp.slice(panelApp.indexOf("// Chrome's side panel"));
+    const fadeIdx = sideBranch.indexOf('id="mobile-bottom-fade"');
+    const tabBarIdx = sideBranch.indexOf("<TabBar />");
+    expect(fadeIdx).toBeGreaterThan(-1);
+    expect(tabBarIdx).toBeGreaterThan(fadeIdx);
+
+    const compact = readFileSync(join(SRC, "app/panel/panel-compact.tsx"), "utf8");
+    expect(compact).toContain("allowedMultichainIdsForMode(networkMode)");
+    expect(compact).toContain("!allowedChains.has(chainId)");
   });
 });

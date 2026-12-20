@@ -21,7 +21,7 @@ import { openWalletInSidePanel, useInExtensionFrame } from "@/lib/use-floating-b
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { useVaults } from "@/features/vaults/vault-context";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
-import { portfolioHeroTotal, resolveChainBalanceDisplay } from "@/lib/wallet-display-state";
+import { allowedMultichainIdsForMode, portfolioHeroTotal, resolveChainBalanceDisplay } from "@/lib/wallet-display-state";
 import { cn } from "@/lib/utils";
 
 /** Round quick action inside the compact hero, matching the mobile wallet's QuickAction circle. */
@@ -89,8 +89,10 @@ export function PanelCompactHome({
   const [networkMode] = useNetworkMode();
   const primaryChain = primaryChainIdForMode(networkMode);
   const arcBalance = wallet ? Number(wallet.balance) : 0;
+  const allowedChains = allowedMultichainIdsForMode(networkMode);
   const otherChains = Object.entries(multiChainBalances).reduce(
-    (sum, [chainId, entry]) => (chainId === primaryChain ? sum : sum + (entry?.usdc ?? 0)),
+    (sum, [chainId, entry]) =>
+      chainId === primaryChain || !allowedChains.has(chainId) ? sum : sum + (entry?.usdc ?? 0),
     0,
   );
   // Same hero total as the full wallet overview: mainnet adds the Base tokenized-stock

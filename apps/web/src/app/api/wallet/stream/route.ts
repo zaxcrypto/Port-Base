@@ -26,6 +26,7 @@ import {
   WALLET_SNAPSHOT_TTL_MS,
 } from "@/lib/wallet-balance-cache";
 import { readWalletLkgSnapshot, writeWalletLkgSnapshot } from "@/lib/wallet-lkg-store";
+import { sanitizeMultichainForMode } from "@/lib/wallet-display-state";
 import { describeWalletSyncError } from "@/lib/wallet-sync-error";
 import { ensureWallet, LegacyScaWalletError, readUsdcBalance } from "@/lib/wallets";
 import { readBasePortfolioBalances } from "@/lib/base-balances";
@@ -528,7 +529,7 @@ export async function GET(request: Request) {
       if (typeof initialUnread === "number" && !closed) {
         controller.enqueue(
           encoder.encode(
-            `event: notification\ndata: ${JSON.stringify({ unreadCount: initialUnread })}\n\n`,
+            `event: notification\ndata: ${JSON.stringify({ unreadCount: initialUnread, networkMode: mode })}\n\n`,
           ),
         );
       }
@@ -538,13 +539,14 @@ export async function GET(request: Request) {
       // every balance-changing event revalidates and refreshes the cache from then on.
       const snapshot = getWalletBalanceSnapshot(user.id, mode);
       if (snapshot && !closed) {
+        const cleanMultichain = sanitizeMultichainForMode(mode, snapshot.multichain);
         lastBalance = balanceKeyFor(snapshot.balance, snapshot.solanaAddress, snapshot.evmChainAddress);
-        lastMultiChain = JSON.stringify(snapshot.multichain);
-        for (const [chainId, val] of Object.entries(snapshot.multichain)) {
+        lastMultiChain = JSON.stringify(cleanMultichain);
+        for (const [chainId, val] of Object.entries(cleanMultichain)) {
           lastKnownChainBalances[chainId] = val;
         }
         enqueueBalance(snapshot.balance, snapshot.solanaAddress, snapshot.evmChainAddress, snapshot.balanceReadAt);
-        enqueueMultichain(snapshot.multichain);
+        enqueueMultichain(cleanMultichain);
         if (!isWalletBalanceSnapshotFresh(snapshot)) {
           void pushBalances();
         }
@@ -556,18 +558,19 @@ export async function GET(request: Request) {
         // event (or the TTL expiry on a later rotation) revalidates.
         const lkg = await readWalletLkgSnapshot(db(), user.id, mode, wallet.address).catch(() => null);
         if (lkg && !closed) {
+          const cleanMultichain = sanitizeMultichainForMode(mode, lkg.multichain);
           setWalletBalanceSnapshot(user.id, mode, {
             balance: lkg.balance,
-            multichain: lkg.multichain,
+            multichain: cleanMultichain,
             balanceReadAt: lkg.readAt,
           });
           lastBalance = balanceKeyFor(lkg.balance);
-          lastMultiChain = JSON.stringify(lkg.multichain);
-          for (const [chainId, val] of Object.entries(lkg.multichain)) {
+          lastMultiChain = JSON.stringify(cleanMultichain);
+          for (const [chainId, val] of Object.entries(cleanMultichain)) {
             lastKnownChainBalances[chainId] = val;
           }
           enqueueBalance(lkg.balance, undefined, undefined, lkg.readAt, true);
-          enqueueMultichain(lkg.multichain);
+          enqueueMultichain(cleanMultichain);
           if (Date.now() - lkg.readAt >= WALLET_SNAPSHOT_TTL_MS) {
             void pushBalances();
           }

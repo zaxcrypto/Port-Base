@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  allowedMultichainIdsForMode,
   isTransientWalletFailure,
   portfolioHeroTotal,
   resolveChainBalanceDisplay,
   resolveWalletDisplay,
   resolveWalletLiveTotal,
+  sanitizeMultichainForMode,
   walletAutoRetryDelay,
   WALLET_AUTO_RETRY_DELAYS_MS,
 } from "./wallet-display-state";
@@ -249,5 +251,44 @@ describe("portfolioHeroTotal", () => {
     expect(
       portfolioHeroTotal({ stablecoinTotal: 1, tokenizedStockTotal: 0, ethUsdValue: 0, defiNetWorthUsd: -5, mainnet: true }),
     ).toBe(0);
+  });
+});
+
+describe("sanitizeMultichainForMode and allowedChainIds guard", () => {
+  it("restricts mainnet to base only and preserves all 9 testnet chains on testnet", () => {
+    expect(Array.from(allowedMultichainIdsForMode("mainnet"))).toEqual(["base"]);
+    const poisoned = {
+      base: { usdc: 7.9, gas: 0.0001 },
+      arc: { usdc: 100, gas: 0 },
+      arbitrum: { usdc: 50, gas: 0 },
+      solana: { usdc: 25, gas: 0 },
+    };
+    expect(sanitizeMultichainForMode("mainnet", poisoned)).toEqual({
+      base: { usdc: 7.9, gas: 0.0001 },
+    });
+    expect(sanitizeMultichainForMode("testnet", { ...poisoned, rogue: { usdc: 999, gas: 0 } })).toEqual(poisoned);
+  });
+
+  it("excludes leaked testnet arc/arbitrum balances from the mainnet hero total", () => {
+    const stablecoinTotal = resolveWalletLiveTotal({
+      remoteStatus: "ready",
+      walletBalance: 7.9,
+      multiChainBalances: {
+        base: { usdc: 7.9 },
+        arc: { usdc: 100 },
+        arbitrum: { usdc: 50 },
+      },
+      primaryChainId: "base",
+      allowedChainIds: allowedMultichainIdsForMode("mainnet"),
+    });
+    expect(stablecoinTotal).toBe(7.9);
+    const total = portfolioHeroTotal({
+      stablecoinTotal: stablecoinTotal!,
+      tokenizedStockTotal: 0,
+      ethUsdValue: 0.13,
+      defiNetWorthUsd: 2.48,
+      mainnet: true,
+    });
+    expect(total).toBeCloseTo(10.51, 2);
   });
 });

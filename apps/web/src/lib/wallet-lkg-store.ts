@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import type { NetworkMode } from "./network-mode";
 import { getWalletBalanceSnapshot, setWalletBalanceSnapshot } from "./wallet-balance-cache";
+import { sanitizeMultichainForMode } from "./wallet-display-state";
 
 /**
  * Persistent Last-Known-Good (LKG) wallet balance snapshot store backed by Postgres with an
@@ -60,10 +61,12 @@ export async function writeWalletLkgSnapshot(
 ): Promise<void> {
   const readAt = input.readAt ?? Date.now();
   const existing = getWalletBalanceSnapshot(input.userId, input.mode);
-  const multichain =
-    input.multichain && Object.keys(input.multichain).length > 0
-      ? { ...(existing?.multichain ?? {}), ...input.multichain }
-      : (existing?.multichain ?? {});
+  const existingMultichain = sanitizeMultichainForMode(input.mode, existing?.multichain);
+  const incomingMultichain = sanitizeMultichainForMode(input.mode, input.multichain);
+  const hasIncomingMultichain = Object.keys(incomingMultichain).length > 0;
+  const multichain = hasIncomingMultichain
+    ? (input.mode === "mainnet" ? incomingMultichain : { ...existingMultichain, ...incomingMultichain })
+    : existingMultichain;
   setWalletBalanceSnapshot(input.userId, input.mode, {
     balance: input.balance,
     multichain,
@@ -76,20 +79,34 @@ export async function writeWalletLkgSnapshot(
     if (!(await ensureLkgTable(database))) return;
     // multichain_json never regresses to empty: every real fan-out keys at least the primary
     // chain, so an empty incoming map is always a balance-only write (the REST read on a cold
-    // instance) that must not wipe the chain rows the stream fan-out persisted.
-    await database.execute(sql`
-      INSERT INTO wallet_balance_snapshots (user_id, network_mode, wallet_address, balance, multichain_json, synced_at)
-      VALUES (${input.userId}, ${input.mode}, ${input.walletAddress.toLowerCase()}, ${input.balance}, ${JSON.stringify(multichain)}::jsonb, to_timestamp(${Math.floor(readAt / 1000)}))
-      ON CONFLICT (user_id, network_mode)
-      DO UPDATE SET
-        wallet_address = EXCLUDED.wallet_address,
-        balance = EXCLUDED.balance,
-        multichain_json = CASE
-          WHEN EXCLUDED.multichain_json = '{}'::jsonb THEN wallet_balance_snapshots.multichain_json
-          ELSE wallet_balance_snapshots.multichain_json || EXCLUDED.multichain_json
-        END,
-        synced_at = EXCLUDED.synced_at
-    `);
+    // instance) that must not wipe the chain rows the stream fan-out persisted. On mainnet, a
+    // non-empty write replaces outright so any previously poisoned non-Base key self-heals.
+    if (input.mode === "mainnet" && hasIncomingMultichain) {
+      await database.execute(sql`
+        INSERT INTO wallet_balance_snapshots (user_id, network_mode, wallet_address, balance, multichain_json, synced_at)
+        VALUES (${input.userId}, ${input.mode}, ${input.walletAddress.toLowerCase()}, ${input.balance}, ${JSON.stringify(multichain)}::jsonb, to_timestamp(${Math.floor(readAt / 1000)}))
+        ON CONFLICT (user_id, network_mode)
+        DO UPDATE SET
+          wallet_address = EXCLUDED.wallet_address,
+          balance = EXCLUDED.balance,
+          multichain_json = EXCLUDED.multichain_json,
+          synced_at = EXCLUDED.synced_at
+      `);
+    } else {
+      await database.execute(sql`
+        INSERT INTO wallet_balance_snapshots (user_id, network_mode, wallet_address, balance, multichain_json, synced_at)
+        VALUES (${input.userId}, ${input.mode}, ${input.walletAddress.toLowerCase()}, ${input.balance}, ${JSON.stringify(multichain)}::jsonb, to_timestamp(${Math.floor(readAt / 1000)}))
+        ON CONFLICT (user_id, network_mode)
+        DO UPDATE SET
+          wallet_address = EXCLUDED.wallet_address,
+          balance = EXCLUDED.balance,
+          multichain_json = CASE
+            WHEN EXCLUDED.multichain_json = '{}'::jsonb THEN wallet_balance_snapshots.multichain_json
+            ELSE wallet_balance_snapshots.multichain_json || EXCLUDED.multichain_json
+          END,
+          synced_at = EXCLUDED.synced_at
+      `);
+    }
   } catch {
     // Best-effort persistence: in-memory L1 snapshot is already updated.
   }
@@ -105,7 +122,7 @@ export async function readWalletLkgSnapshot(
   if (mem) {
     return {
       balance: mem.balance,
-      multichain: mem.multichain ?? {},
+      multichain: sanitizeMultichainForMode(mode, mem.multichain),
       readAt: mem.balanceReadAt ?? mem.updatedAt,
       source: "cache",
     };
@@ -129,10 +146,11 @@ export async function readWalletLkgSnapshot(
       | undefined;
     if (!row || typeof row.balance !== "string" || typeof row.wallet_address !== "string") return null;
     if (expectedAddress && row.wallet_address.toLowerCase() !== expectedAddress.toLowerCase()) return null;
-    const multichain =
+    const rawMultichain =
       row.multichain_json && typeof row.multichain_json === "object"
         ? (row.multichain_json as Record<string, { usdc: number; gas: number }>)
         : {};
+    const multichain = sanitizeMultichainForMode(mode, rawMultichain);
     const readAtNum = Number(row.synced_at_ms);
     const readAt = Number.isFinite(readAtNum) && readAtNum > 0 ? Math.floor(readAtNum) : Date.now();
     setWalletBalanceSnapshot(userId, mode, { balance: row.balance, multichain, balanceReadAt: readAt });
