@@ -74,8 +74,8 @@ export function WalletFeatureShortcuts() {
 
   return (
     <>
-      {/* 4 Feature Shortcuts on mobile & tablet; completely hidden on desktop where sidebar Quick Actions exist */}
-      <div className="xl:hidden relative w-full pt-3 pb-2 px-4 sm:px-6 md:px-8 transition-colors">
+      {/* 4 Feature Shortcuts on mobile; completely hidden on desktop (md+) where sidebar Quick Actions exist */}
+      <div className="md:hidden relative w-full pt-3 pb-2 px-4 sm:px-6 transition-colors">
         <div className={cn("grid gap-2 sm:gap-4 md:gap-6", features.length === 3 ? "grid-cols-3" : "grid-cols-4")}>
           {features.map((feature) => {
             const Icon = feature.icon;

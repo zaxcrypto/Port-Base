@@ -69,7 +69,7 @@ describe("profile scroll viewport", () => {
     expect(src).not.toContain("pb-28");
     // Sheet mode safe-area clearance lives on a trailing inner spacer, page mode on the list.
     expect(src).toContain("pb-[max(4px,env(safe-area-inset-bottom))]");
-    expect(src).toContain("pb-32 xl:pb-12");
+    expect(src).toContain("pb-32 md:pb-12");
   });
 });
 

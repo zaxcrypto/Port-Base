@@ -15,8 +15,8 @@ export default async function InstantClaimPlatformPage({
     <>
       <PageHeader title="Claim" />
 
-      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full max-w-lg mx-auto px-4 sm:px-6 xl:px-0 pb-0 xl:pb-6">
-        <div className="space-y-4 pb-28 xl:pb-0">
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full max-w-lg mx-auto px-4 sm:px-6 md:px-0 pb-0 md:pb-6">
+        <div className="space-y-4 pb-28 md:pb-0">
           <Suspense fallback={<ClaimSkeleton />}>
             <InstantClaimClient platformParam={resolved?.platform} />
           </Suspense>

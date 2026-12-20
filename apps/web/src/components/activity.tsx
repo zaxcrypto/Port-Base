@@ -646,7 +646,7 @@ function PaymentPage({
   const validPage = Math.min(page, totalPages);
 
   return (
-    <div className={cn("space-y-3", !limit && !inDrawer && "pb-28 xl:pb-6")}>
+    <div className={cn("space-y-3", !limit && !inDrawer && "pb-28 md:pb-6")}>
       {!limit ? (
         <p className="fazer-meta whitespace-nowrap truncate">
           {total} transaction{total === 1 ? "" : "s"}

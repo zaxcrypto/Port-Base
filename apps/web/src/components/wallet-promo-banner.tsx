@@ -80,7 +80,7 @@ export function WalletPromoBanner({
     <div ref={bannerRef} className={cn("w-full", flush ? "px-0 py-0" : "px-4 sm:px-6 md:px-8 pt-2 pb-1", className)}>
       <div className="relative w-full">
         {/* Fixed height container to guarantee ZERO layout shift across slides */}
-        <div className="relative h-[88px] sm:h-[112px] w-full">
+        <div className="relative h-[88px] sm:h-[112px] w-full overflow-hidden rounded-[20px] sm:rounded-[24px]">
           <AnimatePresence mode="wait">
             {slide === 0 ? (
               /* SLIDE 1: MORPHO VAULT BANNER */

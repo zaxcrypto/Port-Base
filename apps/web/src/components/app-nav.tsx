@@ -11,7 +11,7 @@ import { useChat } from "@/features/chat/chat-context";
 import { Account } from "@/components/account";
 import { NavTransitionContext, useNavTransition } from "@/components/nav-transition-context";
 import { NetworkModeBadge } from "@/components/network-mode-badge";
-import { Wordmark } from "@/components/wordmark";
+import { LogoMark, Wordmark } from "@/components/wordmark";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { cn } from "@/lib/utils";
 
@@ -253,13 +253,14 @@ function RailNavView({
   return (
     <nav
       aria-label="Main"
-      className="sticky top-0 hidden h-dvh w-[252px] shrink-0 flex-col items-stretch gap-1 px-3 py-5 xl:flex"
+      className="sticky top-0 hidden h-dvh w-[76px] xl:w-[252px] shrink-0 flex-col items-center xl:items-stretch gap-1 px-2 xl:px-3 py-5 md:flex"
     >
       {/* A signed-in session hitting "/" is server-redirected to /wallet anyway; linking it
           directly skips the dynamic render whose app/loading.tsx flashes the boot screen. */}
-      <Link href="/wallet" prefetch={false} className={cn("mb-6 flex h-11 items-center gap-2 rounded-full px-4 justify-start", focusRing)}>
-        <Wordmark className="inline-flex" />
-        <NetworkModeBadge className="mt-1" />
+      <Link href="/wallet" prefetch={false} className={cn("mb-6 flex h-11 flex-col items-center justify-center gap-0.5 rounded-full xl:flex-row xl:justify-start xl:gap-2 xl:px-4", focusRing)}>
+        <LogoMark className="xl:hidden" />
+        <Wordmark className="hidden xl:inline-flex" />
+        <NetworkModeBadge className="text-[9.5px] xl:text-[11px] xl:mt-1" />
       </Link>
 
       {items.map(({ href, label, icon: Icon }) => {
@@ -270,21 +271,27 @@ function RailNavView({
             href={href}
             onClick={() => onNavClick?.(href)}
             title={label}
+            aria-label={label}
             aria-current={current ? "page" : undefined}
             className={cn(
-              "relative flex size-12 items-center gap-3.5 rounded-full text-[16px] text-muted-foreground transition-colors duration-200 hover:text-foreground w-full justify-start px-4",
+              "relative flex size-12 items-center justify-center rounded-full px-0 text-[16px] text-muted-foreground transition-colors duration-200 hover:text-foreground xl:w-full xl:justify-start xl:gap-3.5 xl:px-4",
               current && "bg-card font-semibold text-foreground shadow-[0_0_0_1px_var(--border),var(--shadow-soft)]",
               focusRing,
             )}
           >
-            <Icon className="size-5" strokeWidth={current ? 2.2 : 1.8} aria-hidden="true" />
-            <span>{label}</span>
+            <Icon className="size-5 shrink-0" strokeWidth={current ? 2.2 : 1.8} aria-hidden="true" />
+            <span className="hidden xl:inline">{label}</span>
           </IntentPrefetchLink>
         );
       })}
 
-      <div className="mt-auto w-full shrink-0 pb-3">
-        <Account />
+      <div className="mt-auto w-full shrink-0 pb-3 flex justify-center xl:block">
+        <div className="xl:hidden">
+          <Account compact />
+        </div>
+        <div className="hidden xl:block">
+          <Account />
+        </div>
       </div>
     </nav>
   );
@@ -452,7 +459,7 @@ function TabBarView({
           type="button"
           onClick={() => setNavRevealedPath(pathname)}
           aria-label="Show navigation bar"
-          className="fixed inset-x-0 bottom-2.5 z-40 mx-auto flex justify-center py-1.5 text-muted-foreground/70 hover:text-foreground transition-colors xl:hidden cursor-pointer"
+          className="fixed inset-x-0 bottom-2.5 z-40 mx-auto flex justify-center py-1.5 text-muted-foreground/70 hover:text-foreground transition-colors md:hidden cursor-pointer"
         >
           <ChevronUp className="size-4.5" aria-hidden="true" />
         </button>
@@ -464,7 +471,7 @@ function TabBarView({
         data-nav-compact={navCompact ? "true" : undefined}
         aria-label="Main"
         className={cn(
-          "fixed bottom-5 inset-x-0 flex justify-center z-40 transition-all duration-300 ease-out xl:hidden",
+          "fixed bottom-5 inset-x-0 flex justify-center z-40 transition-all duration-300 ease-out md:hidden",
           navHidden
             ? "translate-y-36 opacity-0 pointer-events-none"
             : "translate-y-0 opacity-100 pointer-events-none"
@@ -587,7 +594,7 @@ function TabBarView({
           type="button"
           onClick={() => setNavRevealedPath(null)}
           aria-label="Hide navigation bar"
-          className="fixed inset-x-0 bottom-0 z-40 mx-auto flex justify-center pb-0.5 pt-1 text-muted-foreground/70 hover:text-foreground transition-colors xl:hidden cursor-pointer"
+          className="fixed inset-x-0 bottom-0 z-40 mx-auto flex justify-center pb-0.5 pt-1 text-muted-foreground/70 hover:text-foreground transition-colors md:hidden cursor-pointer"
         >
           <ChevronDown className="size-4.5" aria-hidden="true" />
         </button>

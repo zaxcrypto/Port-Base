@@ -100,7 +100,7 @@ describe("wallet overview wiring", () => {
   const overview = readFileSync(join(SRC, "app/(app)/wallet/wallet-overview.tsx"), "utf8");
 
   it("refresh icon is desktop-only (mobile uses pull-to-refresh)", () => {
-    expect(overview).toContain("hidden xl:flex items-center justify-center text-white/45");
+    expect(overview).toContain("hidden md:flex items-center justify-center text-white/45");
   });
 
   it("pull gesture is disabled while any sheet is open", () => {

@@ -28,24 +28,24 @@ export function BlurredHomeSkeleton() {
       data-testid="blurred-home-skeleton"
       className="pointer-events-none select-none fixed inset-0 overflow-hidden bg-white dark:bg-[#080a0f]"
     >
-      <div className="fazer-fade-in-slow mx-auto flex h-dvh w-full max-w-[1380px] justify-center px-0 xl:px-8 xl:gap-12 blur-[3px] opacity-95 dark:opacity-90 scale-[1.01] transform-gpu">
-        <div className="hidden xl:flex w-[252px] shrink-0 flex-col gap-5 pt-7">
-          <div className="flex items-center gap-2.5 px-3">
+      <div className="fazer-fade-in-slow mx-auto flex h-dvh w-full max-w-[1380px] justify-center px-0 md:px-6 lg:px-6 xl:px-8 md:gap-6 lg:gap-8 xl:gap-12 blur-[3px] opacity-95 dark:opacity-90 scale-[1.01] transform-gpu">
+        <div className="hidden md:flex w-[76px] xl:w-[252px] shrink-0 flex-col items-center xl:items-stretch gap-5 pt-7">
+          <div className="flex items-center justify-center gap-2.5 px-3 xl:justify-start">
             <Skeleton className="size-8 rounded-xl bg-neutral-300/85 dark:bg-white/[0.1]" />
-            <Skeleton className="h-5 w-20 rounded-full bg-neutral-300/85 dark:bg-white/[0.1]" />
+            <Skeleton className="hidden xl:block h-5 w-20 rounded-full bg-neutral-300/85 dark:bg-white/[0.1]" />
           </div>
           <div className="space-y-2 pt-2">
             {[0, 1, 2, 3, 4].map((i) => (
-              <div key={i} className="flex items-center gap-3 px-3 py-2.5">
+              <div key={i} className="flex items-center justify-center gap-3 px-3 py-2.5 xl:justify-start">
                 <Skeleton className="size-5 rounded-full bg-neutral-300/80 dark:bg-white/[0.09]" />
-                <Skeleton className={`h-4 rounded-full bg-neutral-300/80 dark:bg-white/[0.09] ${i === 0 ? "w-20" : "w-24"}`} />
+                <Skeleton className={`hidden xl:block h-4 rounded-full bg-neutral-300/80 dark:bg-white/[0.09] ${i === 0 ? "w-20" : "w-24"}`} />
               </div>
             ))}
           </div>
         </div>
 
         <div className="min-w-0 flex-1 flex flex-col max-w-lg w-full">
-          <div className="rounded-b-[40px] xl:rounded-[36px] xl:mt-6 bg-theme-btn/85 dark:bg-[#141720] dark:border dark:border-white/[0.08] px-6 pt-7 pb-8 shadow-sm">
+          <div className="rounded-b-[40px] md:rounded-[36px] md:mt-6 bg-theme-btn/85 dark:bg-[#141720] dark:border dark:border-white/[0.08] px-6 pt-7 pb-8 shadow-sm">
             <div className="flex items-center justify-between">
               <Skeleton className="size-9 rounded-full bg-white/30 dark:bg-white/[0.1]" />
               <Skeleton className="h-5 w-24 rounded-full bg-white/30 dark:bg-white/[0.1]" />
@@ -95,7 +95,7 @@ export function BlurredHomeSkeleton() {
           </div>
         </div>
 
-        <div className="hidden xl:flex w-[340px] shrink-0 flex-col gap-4 pt-[54px]">
+        <div className="hidden lg:flex w-[310px] xl:w-[340px] shrink-0 flex-col gap-4 pt-[54px]">
           <div className="rounded-[24px] bg-white dark:bg-[#11141c] border border-black/[0.09] dark:border-white/[0.08] p-5 space-y-4">
             <Skeleton className="h-4 w-28 rounded-full bg-neutral-300/80 dark:bg-white/[0.1]" />
             <div className="grid grid-cols-3 gap-3">
@@ -366,9 +366,9 @@ export function MfaLockGate({
       </div>
 
       {/* Canonical FAZER_WIZARD bottom-connected slide-up sheet,
-          DrawerPortal geometry: centers 1:1 over <main> on xl+ (252px rail / 340px aside) */}
-      <div className="relative z-10 mx-auto flex w-full max-w-[1380px] justify-center px-0 xl:px-8 xl:gap-12">
-        <div className="hidden w-[252px] shrink-0 xl:block" aria-hidden="true" />
+          DrawerPortal geometry: centers 1:1 over <main> across md/lg/xl */}
+      <div className="relative z-10 mx-auto flex w-full max-w-[1380px] justify-center px-0 md:px-6 lg:px-6 xl:px-8 md:gap-6 lg:gap-8 xl:gap-12">
+        <div className="hidden w-[76px] xl:w-[252px] shrink-0 md:block" aria-hidden="true" />
         <div className="min-w-0 flex-1 flex justify-center">
           {/* CSS-keyframe entrance (`.fazer-sheet-enter`): wall-clock timeline driven, so the
               sheet is never stranded off-screen when rAF is throttled in a backgrounded tab. */}
@@ -643,7 +643,7 @@ export function MfaLockGate({
         )}
           </div>
         </div>
-        <div className="hidden w-[340px] shrink-0 xl:block" aria-hidden="true" />
+        <div className="hidden w-[310px] xl:w-[340px] shrink-0 lg:block" aria-hidden="true" />
       </div>
     </div>
   );

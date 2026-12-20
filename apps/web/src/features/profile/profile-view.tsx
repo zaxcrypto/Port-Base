@@ -243,7 +243,7 @@ export function ProfileView({
       <div
         className={cn(
           "flex-1 min-h-0 flex flex-col overscroll-contain",
-          page ? "gap-3.5 overflow-y-auto no-scrollbar xl:thin-scrollbar px-4 sm:px-6 xl:px-0 pb-0" : "gap-2.5 overflow-y-auto thin-scrollbar p-3 pb-0",
+          page ? "gap-3.5 overflow-y-auto no-scrollbar md:thin-scrollbar px-4 sm:px-6 md:px-0 pb-0" : "gap-2.5 overflow-y-auto thin-scrollbar p-3 pb-0",
         )}
       >
         {/* 1. Identity Hero Card */}
@@ -373,7 +373,7 @@ export function ProfileView({
         {/* Trailing spacer: safe-area / bottom-nav clearance lives on inner content,
             never on the scroll viewport (FDS §0.6). */}
         <div
-          className={cn("shrink-0", page ? "pb-32 xl:pb-12" : "pb-[max(4px,env(safe-area-inset-bottom))]")}
+          className={cn("shrink-0", page ? "pb-32 md:pb-12" : "pb-[max(4px,env(safe-area-inset-bottom))]")}
           aria-hidden="true"
         />
 

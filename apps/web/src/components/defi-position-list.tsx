@@ -149,7 +149,7 @@ export function DefiPositionList({
 
   return (
     <>
-      <div className={cn("space-y-2.5", inDrawer ? "pb-4" : "pb-28 xl:pb-6")}>
+      <div className={cn("space-y-2.5", inDrawer ? "pb-4" : "pb-28 md:pb-6")}>
         {filteredPositions.map((pos) => {
           const isExpanded = expandedVaultId === pos.vaultId;
           const protocolName = pos.protocol || "Morpho";

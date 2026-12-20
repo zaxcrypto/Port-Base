@@ -925,7 +925,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
           </div>
         </motion.div>
       </DrawerPortal>
-      <div className="my-auto flex flex-col items-center justify-center py-5 text-center xl:my-0 xl:mt-5 xl:py-0">
+      <div className="my-auto flex flex-col items-center justify-center py-5 text-center md:my-0 md:mt-5 md:py-0">
         <div className="inline-flex max-w-full items-baseline justify-center gap-1.5 overflow-hidden">
           <span className="truncate text-[54px] font-light leading-none tracking-tight text-foreground sm:text-[62px]">{amount || "0"}</span>
           {sellSymbol ? <span className="text-[18px] font-semibold text-muted-foreground">{bareTickerOf(sellSymbol ?? "")}</span> : null}
@@ -937,7 +937,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
         )}
         {sellAsset && numericAmount > sellAsset.balance + 1e-9 ? <p className="mt-1 text-[13px] font-medium text-destructive">Insufficient {bareTickerOf(sellSymbol ?? "")} balance</p> : null}
       </div>
-      <div className="mt-auto pt-2 xl:mt-4 xl:pt-0">
+      <div className="mt-auto pt-2 md:mt-4 md:pt-0">
         <NumericKeypad value={amount} onChange={(next) => { setExecuteError(null); setAmount(next); }} balance={sellAsset?.balance ?? 0} decimals={sellAsset?.decimals ?? 8} disabled={!sellAsset || !buyAsset} compact />
         {sellSymbol || buySymbol || amount ? (
           <button type="button" onClick={clearDraft} className="mt-2 w-full cursor-pointer text-center text-[12px] font-medium text-muted-foreground hover:text-foreground transition-colors">

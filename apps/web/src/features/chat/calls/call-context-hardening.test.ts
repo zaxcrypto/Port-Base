@@ -66,11 +66,11 @@ describe("call context cross-surface hardening", () => {
 });
 
 describe("call island shell alignment", () => {
-  it("mirrors the asymmetric AppShell columns over main on xl", () => {
+  it("mirrors the asymmetric AppShell columns over main across md/lg/xl", () => {
     const islandSource = readFileSync(new URL("./call-island.tsx", import.meta.url), "utf8");
-    assert.ok(islandSource.includes("mx-auto flex w-full max-w-[1380px] justify-center px-0 xl:px-8 xl:gap-12 pointer-events-none"));
-    assert.ok(islandSource.includes("hidden w-[252px] shrink-0 xl:block"));
-    assert.ok(islandSource.includes("relative min-w-0 flex-1 xl:max-w-lg pointer-events-none"));
-    assert.ok(islandSource.includes("hidden w-[340px] shrink-0 xl:block"));
+    assert.ok(islandSource.includes("mx-auto flex w-full max-w-[1380px] justify-center px-0 md:px-6 lg:px-6 xl:px-8 md:gap-6 lg:gap-8 xl:gap-12 pointer-events-none"));
+    assert.ok(islandSource.includes("hidden w-[76px] xl:w-[252px] shrink-0 md:block"));
+    assert.ok(islandSource.includes("relative min-w-0 flex-1 md:max-w-lg pointer-events-none"));
+    assert.ok(islandSource.includes("hidden w-[310px] xl:w-[340px] shrink-0 lg:block"));
   });
 });

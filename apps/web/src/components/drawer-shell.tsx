@@ -83,13 +83,13 @@ export function DrawerPortal({
             aria-hidden="true"
           />
 
-          {/* Desktop & Mobile drawer wrapper: mirrors AppShell's asymmetric columns on xl+ so every wizard aligns 1-to-1 over <main> */}
-          <div className="relative z-10 mx-auto flex w-full max-w-[1380px] justify-center px-0 xl:px-8 xl:gap-12 pointer-events-none">
-            <div className="hidden w-[252px] shrink-0 xl:block" aria-hidden="true" />
+          {/* Desktop & Mobile drawer wrapper: mirrors AppShell's asymmetric columns across md/lg/xl so every wizard aligns 1-to-1 over <main> */}
+          <div className="relative z-10 mx-auto flex w-full max-w-[1380px] justify-center px-0 md:px-6 lg:px-6 xl:px-8 md:gap-6 lg:gap-8 xl:gap-12 pointer-events-none">
+            <div className="hidden w-[76px] xl:w-[252px] shrink-0 md:block" aria-hidden="true" />
             <div className="min-w-0 flex-1 flex justify-center pointer-events-none [&>*]:pointer-events-auto">
               {children}
             </div>
-            <div className="hidden w-[340px] shrink-0 xl:block" aria-hidden="true" />
+            <div className="hidden w-[310px] xl:w-[340px] shrink-0 lg:block" aria-hidden="true" />
           </div>
         </div>
       ) : null}

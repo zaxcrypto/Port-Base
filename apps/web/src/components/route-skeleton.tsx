@@ -20,14 +20,14 @@ export function RouteSkeleton({
     <div data-route-skeleton={variant} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden pb-0" aria-busy="true" aria-label="Loading">
       {/* Page header shape: back/title row matching every shell page's header */}
       {!hideHeader && (
-        <div className="flex items-center gap-3 px-4 xl:px-6 pt-[18px] pb-4">
+        <div className="flex items-center gap-3 px-4 md:px-6 pt-[18px] pb-4">
           <Skeleton className="h-9 w-9 rounded-full" />
           <Skeleton className="h-6 w-28 rounded-full" />
           <div className="flex-1" />
           <Skeleton className="h-9 w-9 rounded-full" />
         </div>
       )}
-      <div className="flex flex-1 flex-col gap-4 px-4 xl:px-6 pb-28 xl:pb-0">
+      <div className="flex flex-1 flex-col gap-4 px-4 md:px-6 pb-28 md:pb-0">
         {variant === "cards" && (
           <>
             <Skeleton className="h-36 w-full rounded-[28px]" />

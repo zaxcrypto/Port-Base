@@ -55,7 +55,7 @@ export function SendForm({
       className={cn(
         "w-full overflow-hidden transition-all flex flex-col",
         inDrawer && "flex-1 min-h-0",
-        !inDrawer && "w-full xl:max-w-lg mx-auto surface rounded-[28px] sm:rounded-[32px] border border-border/80 shadow-xs xl:min-h-[calc(100dvh-130px)] xl:max-h-[820px]",
+        !inDrawer && "w-full md:max-w-lg mx-auto surface rounded-[28px] sm:rounded-[32px] border border-border/80 shadow-xs md:min-h-[calc(100dvh-130px)] md:max-h-[820px]",
         className
       )}
     >

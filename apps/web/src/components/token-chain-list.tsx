@@ -347,7 +347,7 @@ function BaseMainnetTokenList({
     });
 
   return (
-    <div className={cn("flex flex-col", inDrawer ? "pb-4" : "pb-32 xl:pb-6")}>
+    <div className={cn("flex flex-col", inDrawer ? "pb-4" : "pb-32 md:pb-6")}>
       {rows.map((asset, index) => {
         const displayName = "displayName" in asset && asset.displayName
           ? asset.displayName
@@ -491,7 +491,7 @@ export function TokenChainList({
   const sortedChains = [...filteredChains].sort((a, b) => b.balanceUsdc - a.balanceUsdc);
 
   return (
-    <div className={cn("flex flex-col", inDrawer ? "pb-4" : "pb-32 xl:pb-6")}>
+    <div className={cn("flex flex-col", inDrawer ? "pb-4" : "pb-32 md:pb-6")}>
       {/* Chain Tokens Cards List */}
       {sortedChains.map((chain, chainIndex) => {
         const isChainBalanceLoading =
