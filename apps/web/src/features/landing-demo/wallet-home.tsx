@@ -31,7 +31,7 @@ export function DemoWalletHome({ arcBalance, onSend }: { arcBalance: number; onS
     <WalletShellLayout
       rootRef={rootRef}
       hero={
-        <div ref={heroRef} className="pointer-events-none xl:pointer-events-auto">
+        <div ref={heroRef} className="pointer-events-none md:pointer-events-auto">
           <WalletHeroCard
             avatarUrl={DEMO_AVATAR}
             balance={

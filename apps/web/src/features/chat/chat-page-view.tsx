@@ -734,13 +734,13 @@ export function ChatPageView({
         id="chat-page-root"
         data-testid="chat-locked-gate"
         className={cn(
-          "w-full max-w-none xl:max-w-lg mx-auto select-none flex-1 min-h-0 flex flex-col h-full",
+          "w-full max-w-none md:max-w-lg mx-auto select-none flex-1 min-h-0 flex flex-col h-full",
           inDrawer && "h-full border-none shadow-none"
         )}
       >
         <div
           className={cn(
-            "w-full flex-1 min-h-0 flex flex-col bg-card border-0 xl:border xl:border-border/80 rounded-none xl:rounded-[32px] shadow-none xl:shadow-xs overflow-hidden h-full",
+            "w-full flex-1 min-h-0 flex flex-col bg-card border-0 md:border md:border-border/80 rounded-none md:rounded-[32px] shadow-none md:shadow-xs overflow-hidden h-full",
             inDrawer && "border-none rounded-none shadow-none"
           )}
           aria-hidden="true"
@@ -768,17 +768,17 @@ export function ChatPageView({
       id="chat-page-root"
       data-chat-active={Boolean(activeConversation)}
       className={cn(
-        "w-full max-w-none xl:max-w-lg mx-auto select-none flex-1 min-h-0 flex flex-col h-full",
+        "w-full max-w-none md:max-w-lg mx-auto select-none flex-1 min-h-0 flex flex-col h-full",
         inDrawer && "h-full border-none shadow-none"
       )}
     >
       {/* Main Single Box: Full bleed edge-to-edge on mobile, clean rounded card on desktop */}
       <div
         className={cn(
-          "w-full flex-1 min-h-0 flex flex-col bg-card border-0 xl:border xl:border-border/80 rounded-none xl:rounded-[32px] shadow-none xl:shadow-xs overflow-hidden transition-all h-full",
+          "w-full flex-1 min-h-0 flex flex-col bg-card border-0 md:border md:border-border/80 rounded-none md:rounded-[32px] shadow-none md:shadow-xs overflow-hidden transition-all h-full",
           inDrawer
-            ? "h-full xl:h-full border-none rounded-none shadow-none"
-            : "xl:h-[calc(100dvh-108px)]"
+            ? "h-full md:h-full border-none rounded-none shadow-none"
+            : "md:h-[calc(100dvh-108px)]"
         )}
       >
         {activeConversation ? (
@@ -792,7 +792,7 @@ export function ChatPageView({
                 style={{ paddingTop: inDrawer ? "6px" : "max(env(safe-area-inset-top, 0px), 12px)" }}
                 className={cn(
                   "px-4 pb-3 border-b border-border/70 flex items-center justify-between shrink-0 bg-card relative z-30 min-h-[64px]",
-                  inDrawer ? "pt-1.5 pb-2 min-h-[56px] h-14 xl:pt-1.5 xl:h-14" : "xl:pt-0 xl:h-16 xl:pb-0"
+                  inDrawer ? "pt-1.5 pb-2 min-h-[56px] h-14 md:pt-1.5 md:h-14" : "md:pt-0 md:h-16 md:pb-0"
                 )}
               >
                 {/* Left: Close selection & count */}
@@ -836,7 +836,7 @@ export function ChatPageView({
                 style={{ paddingTop: inDrawer ? "6px" : "max(env(safe-area-inset-top, 0px), 12px)" }}
                 className={cn(
                   "px-4 pb-3 border-b border-border/70 flex items-center justify-between shrink-0 bg-card relative z-30 min-h-[64px]",
-                  inDrawer ? "pt-1.5 pb-2 min-h-[56px] h-14 xl:pt-1.5 xl:h-14" : "xl:pt-0 xl:h-16 xl:pb-0"
+                  inDrawer ? "pt-1.5 pb-2 min-h-[56px] h-14 md:pt-1.5 md:h-14" : "md:pt-0 md:h-16 md:pb-0"
                 )}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1515,7 +1515,7 @@ export function ChatPageView({
             >
               {/* Clean Quick Actions Arrow Trigger: Minimalist chevron, NO circle, perfectly spaced without touching input */}
               {!inDrawer && (
-                <div className="xl:hidden w-full flex items-center justify-center pb-1 select-none">
+                <div className="md:hidden w-full flex items-center justify-center pb-1 select-none">
                   <button
                     type="button"
                     onClick={() => setIsMobileMoreOpen(true)}
@@ -2112,7 +2112,7 @@ export function ChatPageView({
                   </button>
                 </div>
               ) : null}
-              <div className="fazer-divide pb-28 xl:pb-6">
+              <div className="fazer-divide pb-28 md:pb-6">
                 {/* Skeleton only when there is literally nothing to show, cached/loaded
                     rows always paint while a refresh runs behind them. Only reachable in
                     the unlocked tree, where the bootstrap has already resolved ready. */}

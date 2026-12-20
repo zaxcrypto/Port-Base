@@ -28,7 +28,7 @@ export function QuickAction({
       <span
         data-action-circle=""
         className={cn(
-          "pointer-events-auto grid size-12 xl:size-14 place-items-center rounded-full hero-liquid-glass text-white active:scale-95",
+          "pointer-events-auto grid size-12 md:size-14 place-items-center rounded-full hero-liquid-glass text-white active:scale-95",
         )}
       >
         <AnimatePresence mode="wait" initial={false}>
@@ -40,7 +40,7 @@ export function QuickAction({
             transition={{ duration: 0.18, ease: "easeOut" }}
             className="grid place-items-center"
           >
-            <Icon className="size-5 xl:size-[22px] drop-shadow-[0_1px_1.5px_rgba(0,0,20,0.2)]" aria-hidden="true" />
+            <Icon className="size-5 md:size-[22px] drop-shadow-[0_1px_1.5px_rgba(0,0,20,0.2)]" aria-hidden="true" />
           </motion.span>
         </AnimatePresence>
       </span>
@@ -124,17 +124,17 @@ export function WalletHeroCard({
       ref={cardRef}
       aria-labelledby="balance"
       aria-busy={busy}
-      className="pointer-events-none xl:pointer-events-auto relative text-white w-full px-5 pb-3 sm:px-8 sm:pb-3.5 pt-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] xl:pt-6 xl:pb-6"
+      className="pointer-events-none md:pointer-events-auto relative text-white w-full px-5 pb-3 sm:px-8 sm:pb-3.5 pt-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] md:pt-6 md:pb-6"
     >
       {/* GPU-composited sliding card background + mild top fade seam (zero backdrop-blur lag). */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-0 inset-x-0 bottom-[-40px] xl:inset-0 overflow-hidden xl:overflow-visible z-0"
+        className="pointer-events-none absolute top-0 inset-x-0 bottom-[-40px] md:inset-0 overflow-hidden md:overflow-visible z-0"
       >
         {/* Mild soft fade mist beneath the rounded card edge (mirrors #mobile-bottom-fade) */}
         <div
           data-hero-motion="true"
-          className="wallet-scroll-driven pointer-events-none absolute bottom-[12px] inset-x-0 h-[56px] z-0 bg-gradient-to-b from-background via-background/60 to-transparent xl:hidden"
+          className="wallet-scroll-driven pointer-events-none absolute bottom-[12px] inset-x-0 h-[56px] z-0 bg-gradient-to-b from-background via-background/60 to-transparent md:hidden"
           style={{
             transform:
               "translate3d(0, calc(var(--p, 0) * -1 * var(--card-collapse, 0px)), 0)",
@@ -143,14 +143,14 @@ export function WalletHeroCard({
         />
         <div
           data-hero-motion="true"
-          className="wallet-scroll-driven pointer-events-none absolute top-0 inset-x-0 bottom-[40px] xl:bottom-0 z-10 bg-theme-hero rounded-b-[28px] xl:rounded-[32px]"
+          className="wallet-scroll-driven pointer-events-none absolute top-0 inset-x-0 bottom-[40px] md:bottom-0 z-10 bg-theme-hero rounded-b-[28px] md:rounded-[32px]"
           style={{
             transform:
               "translate3d(0, calc(var(--p, 0) * -1 * var(--card-collapse, 0px)), 0)",
           }}
         >
           {/* Dotted World Map Background */}
-          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-b-[28px] xl:rounded-[32px] select-none">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-b-[28px] md:rounded-[32px] select-none">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/world-map-dots.jpg"
@@ -165,7 +165,7 @@ export function WalletHeroCard({
       {/* Mobile Top-Left Profile Avatar Button (Grok-bot styled PFP); also the collapsed-row anchor. */}
       <div
         ref={topRef}
-        className="wallet-scroll-driven xl:hidden pointer-events-auto absolute top-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] left-4 sm:left-6 z-20"
+        className="wallet-scroll-driven md:hidden pointer-events-auto absolute top-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] left-4 sm:left-6 z-20"
       >
         <button
           type="button"
@@ -189,7 +189,7 @@ export function WalletHeroCard({
 
       {/* Mobile Top-Right Notifications Button (Equally spaced, glassmorphic UI) */}
       <div
-        className="wallet-scroll-driven xl:hidden pointer-events-auto absolute top-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] right-4 sm:right-6 z-20"
+        className="wallet-scroll-driven md:hidden pointer-events-auto absolute top-[max(env(safe-area-inset-top,0px),var(--fz-safe-top,16px))] right-4 sm:right-6 z-20"
       >
         <div className="flex items-center gap-2">
           <NetworkModeBadge inverted />
@@ -220,7 +220,7 @@ export function WalletHeroCard({
       <div
         ref={balRef}
         className={`relative z-10 flex flex-col items-center justify-center text-center pb-0 ${
-          balanceTopCompact ? "pt-2 sm:pt-3 xl:pt-1" : "pt-5 sm:pt-6 xl:pt-2"
+          balanceTopCompact ? "pt-2 sm:pt-3 md:pt-1" : "pt-5 sm:pt-6 md:pt-2"
         }`}
       >
         <div
@@ -241,7 +241,7 @@ export function WalletHeroCard({
         ref={navRef}
         data-hero-motion="true"
         aria-label="Wallet actions"
-        className="wallet-scroll-driven pointer-events-none relative z-10 mt-1 xl:mt-3 flex items-center justify-center gap-4 sm:gap-7 max-w-sm mx-auto"
+        className="wallet-scroll-driven pointer-events-none relative z-10 mt-1 md:mt-3 flex items-center justify-center gap-4 sm:gap-7 max-w-sm mx-auto"
         style={{
           transform:
             "translate3d(0, calc(var(--p, 0) * -1 * var(--nav-dy, 0px)), 0) scale(calc(1 - var(--p, 0) * 0.22))",

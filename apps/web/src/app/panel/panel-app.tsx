@@ -419,7 +419,7 @@ export function PanelApp({ passkeyAbove }: { passkeyAbove: string }) {
           </main>
           <div
             id="mobile-bottom-fade"
-            className="pointer-events-none fixed bottom-0 inset-x-0 h-32 z-30 bg-gradient-to-t from-background via-background/70 to-transparent xl:hidden"
+            className="pointer-events-none fixed bottom-0 inset-x-0 h-32 z-30 bg-gradient-to-t from-background via-background/70 to-transparent md:hidden"
             aria-hidden="true"
           />
           <TabBar />

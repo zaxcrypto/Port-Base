@@ -49,7 +49,7 @@ export function PageHeader({
     <>
       {/* Mobile & Tablet Header: Curved Royal Dark Blue Bar */}
       {!hideOnMobile && (
-        <header className="xl:hidden sticky top-0 z-30 w-full mb-1 select-none">
+        <header className="md:hidden sticky top-0 z-30 w-full mb-1 select-none">
           <div
             style={{ paddingTop: "max(env(safe-area-inset-top, 0px), var(--fz-safe-top, 14px))" }}
             className="pb-3.5 px-4 bg-theme-header text-white flex items-center justify-between rounded-b-[28px]"
@@ -83,7 +83,7 @@ export function PageHeader({
       )}
 
       {/* Desktop Header: Perfectly centered title with optional right action */}
-      <header className="sticky top-0 z-30 hidden xl:flex h-12 shrink-0 items-center justify-between px-6 lg:px-8 mb-1.5 select-none relative backdrop-blur-xl">
+      <header className="sticky top-0 z-30 hidden md:flex h-12 shrink-0 items-center justify-between px-6 lg:px-8 mb-1.5 select-none relative backdrop-blur-xl">
         <div className="min-w-28 shrink-0" aria-hidden="true" />
         <h1 className="text-[18px] lg:text-[19px] font-semibold tracking-[-0.02em] text-center text-foreground absolute left-1/2 -translate-x-1/2 pointer-events-none">
           {title}
@@ -95,7 +95,7 @@ export function PageHeader({
 
       {/* Description text: hidden on mobile, visible on desktop */}
       {children ? (
-        <p className="hidden xl:block px-4 pt-1 pb-6 text-[15px] text-pretty text-muted-foreground text-center sm:px-6">
+        <p className="hidden md:block px-4 pt-1 pb-6 text-[15px] text-pretty text-muted-foreground text-center sm:px-6">
           {children}
         </p>
       ) : null}

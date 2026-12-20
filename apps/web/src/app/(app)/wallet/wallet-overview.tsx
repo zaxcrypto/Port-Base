@@ -335,7 +335,7 @@ export function WalletOverview({
       scrollRef?.current ?? root?.querySelector<HTMLDivElement>('[data-wallet-scroll="true"]') ?? null;
     if (!scrollEl || !root) return;
 
-    const mobileMq = window.matchMedia("(max-width: 1279.5px)");
+    const mobileMq = window.matchMedia("(max-width: 767.5px)");
     const COLLAPSE_DISTANCE = 200;
     const ROW_GAP = 14;
     const BOTTOM_PAD = 15;
@@ -428,7 +428,7 @@ export function WalletOverview({
   }, [scrollRef, rootRef]);
 
   return (
-    <div ref={wrapRef} data-wallet-hero-wrap="true" className="pointer-events-none xl:pointer-events-auto">
+    <div ref={wrapRef} data-wallet-hero-wrap="true" className="pointer-events-none md:pointer-events-auto">
       <WalletHeroCard
         cardRef={cardRef}
         topRef={topRef}
@@ -449,7 +449,7 @@ export function WalletOverview({
           <div
             ref={pullIndicatorRef}
             aria-hidden="true"
-            className="xl:hidden pointer-events-none absolute left-1/2 top-0 z-20 size-10 rounded-full fazer-android-solid bg-background/95 dark:bg-card/95 backdrop-blur-xl border fazer-hairline text-foreground shadow-lg flex items-center justify-center will-change-transform"
+            className="md:hidden pointer-events-none absolute left-1/2 top-0 z-20 size-10 rounded-full fazer-android-solid bg-background/95 dark:bg-card/95 backdrop-blur-xl border fazer-hairline text-foreground shadow-lg flex items-center justify-center will-change-transform"
             style={{ transform: "translate3d(-50%, -64px, 0) scale(0.92)", opacity: 0 }}
           >
             <span ref={pullIconRef} className="inline-flex items-center justify-center">
@@ -462,7 +462,7 @@ export function WalletOverview({
             {display.kind === "snapshot" && syncBannerFailed && !isAutoRetrying ? (
               <div
                 role="status"
-                className="wallet-scroll-driven pointer-events-auto relative z-20 mx-auto mt-11 sm:mt-12 xl:mt-1 mb-2 w-fit max-w-[calc(100%-2rem)] flex items-center gap-2 rounded-full bg-white/15 border border-white/25 pl-3 pr-1.5 py-1 text-white shadow-sm"
+                className="wallet-scroll-driven pointer-events-auto relative z-20 mx-auto mt-11 sm:mt-12 md:mt-1 mb-2 w-fit max-w-[calc(100%-2rem)] flex items-center gap-2 rounded-full bg-white/15 border border-white/25 pl-3 pr-1.5 py-1 text-white shadow-sm"
                 style={{ opacity: "calc(1 - min(1, var(--p, 0) * 1.6))" }}
               >
                 <span className="min-w-0 truncate text-[11.5px] font-medium text-white/95">
@@ -480,7 +480,7 @@ export function WalletOverview({
             ) : syncBannerFailed && !isAutoRetrying ? (
               <div
                 role="alert"
-                className="wallet-scroll-driven pointer-events-auto relative z-20 mx-auto mt-11 sm:mt-12 xl:mt-1 mb-2 w-fit max-w-[calc(100%-2rem)] flex items-center gap-2 rounded-full bg-white/15 border border-white/25 pl-3 pr-1.5 py-1 text-white shadow-sm"
+                className="wallet-scroll-driven pointer-events-auto relative z-20 mx-auto mt-11 sm:mt-12 md:mt-1 mb-2 w-fit max-w-[calc(100%-2rem)] flex items-center gap-2 rounded-full bg-white/15 border border-white/25 pl-3 pr-1.5 py-1 text-white shadow-sm"
                 style={{ opacity: "calc(1 - min(1, var(--p, 0) * 1.6))" }}
               >
                 <span className="min-w-0 truncate text-[11.5px] font-medium text-white/95">
@@ -517,7 +517,7 @@ export function WalletOverview({
                   disabled={isRefreshing}
                   aria-label="Refresh balances"
                   title="Refresh balances across all chains"
-                  className="wallet-scroll-driven pointer-events-auto absolute left-full ml-2 top-1/2 -translate-y-1/2 size-7.5 sm:size-8 hidden xl:flex items-center justify-center text-white/45 hover:text-white/75 cursor-pointer active:scale-90 disabled:opacity-40 disabled:cursor-wait shrink-0"
+                  className="wallet-scroll-driven pointer-events-auto absolute left-full ml-2 top-1/2 -translate-y-1/2 size-7.5 sm:size-8 hidden md:flex items-center justify-center text-white/45 hover:text-white/75 cursor-pointer active:scale-90 disabled:opacity-40 disabled:cursor-wait shrink-0"
                   style={{ opacity: "calc(1 - min(1, var(--p, 0) * 2))" }}
                 >
                   <RotateCw

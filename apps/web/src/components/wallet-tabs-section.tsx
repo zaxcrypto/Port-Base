@@ -41,7 +41,7 @@ export function WalletTabsHeader({
   onChange?: (tab: WalletTab) => void;
 }) {
   return (
-    <div className="mb-1 xl:mb-3">
+    <div className="mb-1 md:mb-3">
       <GlassTabs
         tabs={WALLET_TABS.map((tab) => ({ key: tab.id, label: tab.label }))}
         active={activeTab}

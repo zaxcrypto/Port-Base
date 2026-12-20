@@ -33,10 +33,10 @@ export function RouteLoadingSkeleton({
       <>
         <span data-testid="route-loading-skeleton" hidden />
         {!hideHeader ? <PageHeader title="Home" hideOnMobile /> : null}
-        <div className="flex-1 min-h-0 flex flex-col h-full xl:h-auto overflow-hidden xl:overflow-visible w-full xl:max-w-lg mx-auto">
+        <div className="flex-1 min-h-0 flex flex-col h-full md:h-auto overflow-hidden md:overflow-visible w-full md:max-w-lg mx-auto">
           <div className="shrink-0 z-10 w-full">
-            <div className="bg-theme-hero text-white w-full px-5 pb-6 sm:px-8 rounded-b-[40px] xl:rounded-[32px] pt-[max(env(safe-area-inset-top,0px),16px)] xl:pt-6">
-              <div className="flex flex-col items-center justify-center pt-8 sm:pt-10 xl:pt-2 gap-4">
+            <div className="bg-theme-hero text-white w-full px-5 pb-6 sm:px-8 rounded-b-[40px] md:rounded-[32px] pt-[max(env(safe-area-inset-top,0px),16px)] md:pt-6">
+              <div className="flex flex-col items-center justify-center pt-8 sm:pt-10 md:pt-2 gap-4">
                 <Skeleton className="h-14 w-48 rounded-2xl bg-white/15" />
                 <div className="flex items-center justify-center gap-6 sm:gap-9 pt-2">
                   {[0, 1, 2].map((i) => (
@@ -50,8 +50,8 @@ export function RouteLoadingSkeleton({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pb-0 xl:pb-6">
-            <div className="pt-4 px-4 sm:px-6 md:px-8 xl:px-4 xl:surface xl:rounded-[28px] xl:p-6 xl:mt-3 pb-28 xl:pb-6 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pb-0 md:pb-6">
+            <div className="pt-4 px-4 sm:px-6 md:px-4 md:surface md:rounded-[28px] md:p-6 md:mt-3 pb-28 md:pb-6 space-y-4">
               <div className="flex items-center gap-6 border-b border-border/60 pb-2.5">
                 <Skeleton className="h-4 w-16 rounded-full" />
                 <Skeleton className="h-4 w-12 rounded-full" />
@@ -86,8 +86,8 @@ export function RouteLoadingSkeleton({
       <>
         <span data-testid="route-loading-skeleton" hidden />
         {!hideHeader ? <PageHeader title="Send" /> : null}
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 pb-0 xl:pb-6">
-          <div className="pb-28 xl:pb-0 space-y-4 pt-2">
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0 pb-0 md:pb-6">
+          <div className="pb-28 md:pb-0 space-y-4 pt-2">
             <div className="surface rounded-[28px] p-5 sm:p-6 space-y-5">
               <div className="flex items-center gap-2">
                 {[0, 1, 2, 3].map((i) => (
@@ -112,8 +112,8 @@ export function RouteLoadingSkeleton({
       <>
         <span data-testid="route-loading-skeleton" hidden />
         {!hideHeader ? <PageHeader title="Claim" /> : null}
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 pb-0 xl:pb-6">
-          <div className="pb-28 xl:pb-0 space-y-4 pt-2">
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0 pb-0 md:pb-6">
+          <div className="pb-28 md:pb-0 space-y-4 pt-2">
             <div className="surface rounded-[28px] p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <Skeleton className="h-5 w-36 rounded-full" />
@@ -146,8 +146,8 @@ export function RouteLoadingSkeleton({
       <>
         <span data-testid="route-loading-skeleton" hidden />
         {!hideHeader ? <PageHeader title="CCTP Bridge" /> : null}
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 pb-0 xl:pb-6">
-          <div className="pb-28 xl:pb-0 pt-2">
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0 pb-0 md:pb-6">
+          <div className="pb-28 md:pb-0 pt-2">
             <div className="surface rounded-[28px] p-5 sm:p-6 space-y-6">
               <div className="grid grid-cols-2 gap-3">
                 <Skeleton className="h-12 w-full rounded-2xl" />
@@ -180,14 +180,14 @@ export function RouteLoadingSkeleton({
       <>
         <span data-testid="route-loading-skeleton" hidden />
         {!hideHeader ? <PageHeader title="Vaults" /> : null}
-        <div className="flex-1 min-h-0 h-full xl:h-auto overflow-hidden xl:overflow-visible w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 flex flex-col">
+        <div className="flex-1 min-h-0 h-full md:h-auto overflow-hidden md:overflow-visible w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0 flex flex-col">
           <div className="flex items-center gap-2 py-2 shrink-0">
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-9 w-22 rounded-full shrink-0" />
             ))}
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pb-0 xl:pb-6">
-            <div className="pb-28 xl:pb-0 space-y-4 pt-2">
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pb-0 md:pb-6">
+            <div className="pb-28 md:pb-0 space-y-4 pt-2">
               <Skeleton className="h-48 w-full rounded-[28px]" />
               {[0, 1, 2].map((i) => (
                 <div
@@ -216,8 +216,8 @@ export function RouteLoadingSkeleton({
       <>
         <span data-testid="route-loading-skeleton" hidden />
         {!hideHeader ? <PageHeader title="Circle Gateway" /> : null}
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 pb-0 xl:pb-6">
-          <div className="pb-28 xl:pb-44 pt-2 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0 pb-0 md:pb-6">
+          <div className="pb-28 md:pb-44 pt-2 space-y-4">
             <div className="rounded-[28px] sm:rounded-[32px] bg-card border border-border/80 shadow-xs p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center justify-center gap-2 pt-0.5 pb-0.5">
                 <Skeleton className="h-4 w-36 rounded-full" />
@@ -250,7 +250,7 @@ export function RouteLoadingSkeleton({
       <>
         <span data-testid="route-loading-skeleton" hidden />
         {!hideHeader ? <PageHeader title="Chat" /> : null}
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden h-full w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0">
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden h-full w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0">
           <div className="flex-1 min-h-0 surface rounded-[28px] overflow-hidden flex flex-col mb-0">
             <div className="px-4 py-3.5 border-b border-border/50 flex items-center justify-between">
               <Skeleton className="size-9 rounded-full shrink-0" />
@@ -284,8 +284,8 @@ export function RouteLoadingSkeleton({
       <>
         <span data-testid="route-loading-skeleton" hidden />
         {!hideHeader ? <PageHeader title="Profile" /> : null}
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 pb-0 xl:pb-6">
-          <div className="space-y-4 pb-28 xl:pb-0 pt-2">
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0 pb-0 md:pb-6">
+          <div className="space-y-4 pb-28 md:pb-0 pt-2">
             <Skeleton className="h-48 w-full rounded-[24px]" />
             <Skeleton className="h-28 w-full rounded-[24px]" />
             <Skeleton className="h-44 w-full rounded-[24px]" />
@@ -300,8 +300,8 @@ export function RouteLoadingSkeleton({
     <>
       <span data-testid="route-loading-skeleton" hidden />
       {!hideHeader ? <PageHeader title={title} /> : null}
-      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 pb-0 xl:pb-6">
-        <div className="pb-28 xl:pb-0 pt-2">
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0 pb-0 md:pb-6">
+        <div className="pb-28 md:pb-0 pt-2">
           <div className="surface rounded-[28px] p-5 space-y-3.5">
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <div

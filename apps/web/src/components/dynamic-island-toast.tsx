@@ -322,14 +322,14 @@ function DynamicIslandContainer({
       case "bottom-right":
         // Exactly centered over the Quick Actions panel:
         // By positioning right at the center of the card and using -translate-x-1/2, it is 100% mathematically centered regardless of pill width!
-        return "bottom-6 sm:bottom-8 inset-x-0 justify-center xl:inset-x-auto xl:right-[calc(max(0px,(100vw-1280px)/2)+166px)] xl:translate-x-1/2";
+        return "bottom-6 sm:bottom-8 inset-x-0 justify-center lg:inset-x-auto lg:right-[calc(max(0px,(100vw-1380px)/2)+179px)] lg:translate-x-1/2 xl:inset-x-auto xl:right-[calc(max(0px,(100vw-1280px)/2)+166px)] xl:translate-x-1/2";
       case "top-right":
         // Centered directly above the Quick Actions box with clear vertical space:
-        return "top-2.5 sm:top-3 inset-x-0 justify-center xl:inset-x-auto xl:right-[calc(max(0px,(100vw-1280px)/2)+166px)] xl:translate-x-1/2";
+        return "top-2.5 sm:top-3 inset-x-0 justify-center lg:inset-x-auto lg:right-[calc(max(0px,(100vw-1380px)/2)+179px)] lg:translate-x-1/2 xl:inset-x-auto xl:right-[calc(max(0px,(100vw-1280px)/2)+166px)] xl:translate-x-1/2";
       case "bottom-middle":
       default:
         // Exactly centered over middle activity card (accounting for desktop left rail & right aside)
-        return "bottom-6 sm:bottom-8 inset-x-0 justify-center md:pl-[88px] lg:pl-[252px] xl:pr-[340px]";
+        return "bottom-6 sm:bottom-8 inset-x-0 justify-center md:pl-[100px] lg:pl-0 lg:pr-[234px] xl:pl-[252px] xl:pr-[340px]";
     }
   })();
 

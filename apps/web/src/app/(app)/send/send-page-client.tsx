@@ -36,7 +36,7 @@ export function SendPageClient({
       onClick={() => setHistoryOpen(true)}
       aria-label="Payment History"
       title="Payment History"
-      className="size-9 sm:size-10 rounded-full bg-white/12 hover:bg-white/22 xl:bg-white xl:hover:bg-neutral-50 xl:text-neutral-900 xl:border xl:border-black/10 xl:dark:bg-[#12151c] xl:dark:text-white xl:dark:border-white/15 xl:dark:hover:bg-[#1a1e27] active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer backdrop-blur-xs shadow-xs shrink-0"
+      className="size-9 sm:size-10 rounded-full bg-white/12 hover:bg-white/22 md:bg-white md:hover:bg-neutral-50 md:text-neutral-900 md:border md:border-black/10 md:dark:bg-[#12151c] md:dark:text-white md:dark:border-white/15 md:dark:hover:bg-[#1a1e27] active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer backdrop-blur-xs shadow-xs shrink-0"
     >
       <History className="size-4.5" />
     </button>
@@ -45,8 +45,8 @@ export function SendPageClient({
   return (
     <>
       <PageHeader title="Send" rightAction={historyButton} />
-      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 pb-0 xl:pb-6">
-        <div className="pb-28 xl:pb-0">
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0 pb-0 md:pb-6">
+        <div className="pb-28 md:pb-0">
           <Suspense fallback={<RouteSkeleton variant="cards" hideHeader />}>
             <SendForm passkeyAbove={passkeyAbove} initialRecipient={initialRecipient} />
           </Suspense>

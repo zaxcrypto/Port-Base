@@ -31,7 +31,7 @@ export function SwapPageClient() {
       onClick={() => setHistoryOpen(true)}
       aria-label="Swap History"
       title="Swap History"
-      className="size-9 sm:size-10 rounded-full bg-white/12 hover:bg-white/22 xl:bg-white xl:hover:bg-neutral-50 xl:text-neutral-900 xl:border xl:border-black/10 xl:dark:bg-[#12151c] xl:dark:text-white xl:dark:border-white/15 xl:dark:hover:bg-[#1a1e27] active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer backdrop-blur-xs shadow-xs shrink-0"
+      className="size-9 sm:size-10 rounded-full bg-white/12 hover:bg-white/22 md:bg-white md:hover:bg-neutral-50 md:text-neutral-900 md:border md:border-black/10 md:dark:bg-[#12151c] md:dark:text-white md:dark:border-white/15 md:dark:hover:bg-[#1a1e27] active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer backdrop-blur-xs shadow-xs shrink-0"
     >
       <History className="size-4.5" />
     </button>
@@ -40,11 +40,11 @@ export function SwapPageClient() {
   return (
     <>
       <PageHeader title="Swap" rightAction={historyButton} />
-      <div className="mx-auto flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-4 pb-0 no-scrollbar sm:px-6 md:px-8 xl:max-w-lg xl:px-0 xl:pb-6">
-        <div className="flex flex-1 flex-col pb-24 xl:flex-none xl:pb-0">
+      <div className="mx-auto flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-4 pb-0 no-scrollbar sm:px-6 md:max-w-lg md:px-0 md:pb-6">
+        <div className="flex flex-1 flex-col pb-24 md:flex-none md:pb-0">
           <div
             className={cn(
-              "flex flex-col xl:flex-none rounded-[28px] sm:rounded-[32px] bg-card border border-border/80 shadow-xs p-4 sm:p-5",
+              "flex flex-col md:flex-none rounded-[28px] sm:rounded-[32px] bg-card border border-border/80 shadow-xs p-4 sm:p-5",
               stretchCard && "flex-1"
             )}
           >

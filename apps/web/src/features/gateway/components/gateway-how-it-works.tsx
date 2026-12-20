@@ -331,10 +331,10 @@ export function GatewayHowItWorksTrigger() {
         type="button"
         onClick={() => setIsOpen(true)}
         aria-label="How Circle Gateway works"
-        className="size-9 sm:size-10 rounded-full bg-white/12 hover:bg-white/22 active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer backdrop-blur-xs shadow-xs shrink-0 xl:size-auto xl:h-8 xl:px-3 xl:bg-card xl:hover:bg-muted/70 xl:border xl:border-border/80 xl:text-muted-foreground xl:hover:text-foreground xl:shadow-2xs xl:backdrop-blur-none xl:gap-1.5"
+        className="size-9 sm:size-10 rounded-full bg-white/12 hover:bg-white/22 active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer backdrop-blur-xs shadow-xs shrink-0 md:size-auto md:h-8 md:px-3 md:bg-card md:hover:bg-muted/70 md:border md:border-border/80 md:text-muted-foreground md:hover:text-foreground md:shadow-2xs md:backdrop-blur-none md:gap-1.5"
       >
-        <HelpCircle className="size-4.5 xl:size-3.5 shrink-0" />
-        <span className="hidden xl:inline text-[12px] font-medium whitespace-nowrap">
+        <HelpCircle className="size-4.5 md:size-3.5 shrink-0" />
+        <span className="hidden md:inline text-[12px] font-medium whitespace-nowrap">
           How it works
         </span>
       </button>

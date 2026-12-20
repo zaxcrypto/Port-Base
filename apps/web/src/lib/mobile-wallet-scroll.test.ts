@@ -27,16 +27,16 @@ describe("mobile wallet first-scroll stability invariants", () => {
 
   it("keeps the floating hero background non-blocking so swipes over the hero scroll smoothly while controls remain tappable", () => {
     expect(walletOverview).toContain(
-      "wallet-scroll-driven pointer-events-none absolute top-0 inset-x-0 bottom-[40px] xl:bottom-0 z-10 bg-theme-hero",
+      "wallet-scroll-driven pointer-events-none absolute top-0 inset-x-0 bottom-[40px] md:bottom-0 z-10 bg-theme-hero",
     );
     expect(walletOverview).not.toContain(
-      "wallet-scroll-driven pointer-events-auto absolute top-0 inset-x-0 bottom-[40px] xl:bottom-0 z-10 bg-theme-hero",
+      "wallet-scroll-driven pointer-events-auto absolute top-0 inset-x-0 bottom-[40px] md:bottom-0 z-10 bg-theme-hero",
     );
     // All interactive hero controls must keep pointer-events-auto.
     expect(walletOverview).toContain('aria-label="Open profile"');
     expect(walletOverview).toContain('aria-label="Open notifications"');
     expect(walletOverview).toContain("data-action-circle=");
-    expect(walletOverview).toContain("pointer-events-auto grid size-12 xl:size-14");
+    expect(walletOverview).toContain("pointer-events-auto grid size-12 md:size-14");
   });
 
   it("locks AppShell to Telegram stable viewport height when inside TMA with 100dvh fallback", () => {

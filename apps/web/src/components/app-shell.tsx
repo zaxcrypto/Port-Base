@@ -23,13 +23,13 @@ export function AppShell({
     <NavTransitionProvider>
       <div
         data-app-shell="true"
-        className="mx-auto flex h-full h-[var(--tg-viewport-stable-height,100dvh)] w-full max-w-[1380px] justify-center overflow-hidden px-0 xl:px-8 xl:gap-12"
+        className="mx-auto flex h-full h-[var(--tg-viewport-stable-height,100dvh)] w-full max-w-[1380px] justify-center overflow-hidden px-0 md:px-6 lg:px-6 xl:px-8 md:gap-6 lg:gap-8 xl:gap-12"
       >
         <RailNav currentHref={currentHref} />
-        <main className="min-w-0 flex-1 flex flex-col h-full overflow-hidden xl:overflow-y-auto no-scrollbar xl:thin-scrollbar pb-0 xl:max-w-lg">
+        <main className="min-w-0 flex-1 flex flex-col h-full overflow-hidden md:overflow-y-auto no-scrollbar md:thin-scrollbar pb-0 md:max-w-lg">
           <MainRouteViewport>{children}</MainRouteViewport>
         </main>
-        <aside className="sticky top-0 hidden h-dvh w-[340px] shrink-0 flex-col gap-4 overflow-y-auto no-scrollbar md:thin-scrollbar pt-[54px] pb-6 xl:flex">
+        <aside className="sticky top-0 hidden h-dvh w-[310px] xl:w-[340px] shrink-0 flex-col gap-4 overflow-y-auto overflow-x-hidden no-scrollbar md:thin-scrollbar pt-[54px] pb-6 lg:flex">
           <Suspense fallback={null}>
             <AsideQuickStart />
           </Suspense>
@@ -38,7 +38,7 @@ export function AppShell({
         {/* Bottom gradient fade behind the floating nav bar on mobile: smoothly fades cards out as they scroll down */}
         <div
           id="mobile-bottom-fade"
-          className="pointer-events-none fixed bottom-0 inset-x-0 h-32 z-30 bg-gradient-to-t from-background via-background/70 to-transparent xl:hidden"
+          className="pointer-events-none fixed bottom-0 inset-x-0 h-32 z-30 bg-gradient-to-t from-background via-background/70 to-transparent md:hidden"
           aria-hidden="true"
         />
         <TabBar />

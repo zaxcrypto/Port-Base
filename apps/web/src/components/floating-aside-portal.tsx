@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
 
 /**
  * Portals floating alerts/approval prompts to `document.body` above wizard backdrops:
- * - `placement="aside"` (default): on `xl+` inside `AppShell`, aligns at the bottom of the right `<aside>` (`w-[340px]`).
- * - `placement="main-center"`: on `xl+` inside `AppShell`, aligns dead-center at the bottom of `<main>` (mirroring `DrawerPortal`).
- * - On mobile/tablet (`< xl`) or standalone views (`/panel`): floats centered at the bottom.
+ * - `placement="aside"` (default): on `lg+` inside `AppShell`, aligns at the bottom of the right `<aside>` (`w-[310px] xl:w-[340px]`).
+ * - `placement="main-center"`: on `md+` inside `AppShell`, aligns dead-center at the bottom of `<main>` (mirroring `DrawerPortal`).
+ * - On mobile (`< md`, or `< lg` for `aside`) or standalone views (`/panel`): floats centered at the bottom.
  */
 export function FloatingAsidePortal({
   zIndex = "z-[105]",
@@ -38,7 +38,8 @@ export function FloatingAsidePortal({
   const [useDesktopAside, setUseDesktopAside] = useState(false);
 
   useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1280px)");
+    const minWidth = placement === "main-center" ? 768 : 1024;
+    const mq = window.matchMedia(`(min-width: ${minWidth}px)`);
 
     function update() {
       const hasAppShell = Boolean(document.querySelector('[data-app-shell="true"]'));
@@ -48,7 +49,7 @@ export function FloatingAsidePortal({
     update();
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
-  }, []);
+  }, [placement]);
 
   if (!mounted || typeof document === "undefined") return null;
 
@@ -56,15 +57,15 @@ export function FloatingAsidePortal({
     if (placement === "main-center") {
       return createPortal(
         <div
-          className="pointer-events-none fixed inset-x-0 bottom-5 flex justify-center px-8"
+          className="pointer-events-none fixed inset-x-0 bottom-5 flex justify-center px-6 xl:px-8"
           style={{ zIndex: effectiveZ }}
         >
-          <div className="mx-auto flex w-full max-w-[1380px] justify-center gap-12">
-            <div className="w-[252px] shrink-0" aria-hidden="true" />
+          <div className="mx-auto flex w-full max-w-[1380px] justify-center gap-6 lg:gap-8 xl:gap-12">
+            <div className="w-[76px] xl:w-[252px] shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1 flex justify-center pointer-events-none [&>*]:pointer-events-auto">
               {children}
             </div>
-            <div className="w-[340px] shrink-0" aria-hidden="true" />
+            <div className="hidden lg:block w-[310px] xl:w-[340px] shrink-0" aria-hidden="true" />
           </div>
         </div>,
         document.body,
@@ -73,13 +74,13 @@ export function FloatingAsidePortal({
 
     return createPortal(
       <div
-        className="pointer-events-none fixed inset-0 flex justify-center px-8"
+        className="pointer-events-none fixed inset-0 flex justify-center px-6 xl:px-8"
         style={{ zIndex: effectiveZ }}
       >
-        <div className="mx-auto flex w-full max-w-[1380px] justify-center gap-12">
-          <div className="w-[252px] shrink-0" aria-hidden="true" />
+        <div className="mx-auto flex w-full max-w-[1380px] justify-center gap-8 xl:gap-12">
+          <div className="w-[76px] xl:w-[252px] shrink-0" aria-hidden="true" />
           <div className="min-w-0 flex-1 max-w-lg" aria-hidden="true" />
-          <div className="w-[340px] shrink-0 flex flex-col justify-end pb-6">
+          <div className="w-[310px] xl:w-[340px] shrink-0 flex flex-col justify-end pb-6">
             <div className="pointer-events-auto w-full">{children}</div>
           </div>
         </div>

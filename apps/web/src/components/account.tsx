@@ -191,8 +191,18 @@ export function Account({ compact = false }: { compact?: boolean }) {
   }
 
   if (chrome === "sign-in") {
+    if (compact) {
+      return (
+        <Button asChild variant="secondary" size="icon" className="size-10 rounded-full shadow-sm">
+          <Link href="/sign-in" prefetch={false} title="Sign in" aria-label="Sign in">
+            <GoogleLogo className="size-4 shrink-0" />
+            <span className="sr-only">Sign in</span>
+          </Link>
+        </Button>
+      );
+    }
     return (
-      <Button asChild variant="secondary" size={compact ? "sm" : "default"} className={compact ? undefined : "w-full gap-2.5 shadow-sm"}>
+      <Button asChild variant="secondary" size="default" className="w-full gap-2.5 shadow-sm">
         <Link href="/sign-in" prefetch={false} className="flex items-center justify-center gap-2">
           <GoogleLogo className="size-4 shrink-0" />
           <span>Sign in</span>

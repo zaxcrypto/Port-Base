@@ -1232,8 +1232,8 @@ export function AppLockGate({
       </div>
 
       {/* Canonical FAZER_WIZARD bottom-connected slide-up sheet */}
-      <div className="relative z-10 mx-auto flex w-full max-w-[1380px] justify-center px-0 xl:px-8 xl:gap-12">
-        <div className="hidden w-[252px] shrink-0 xl:block" aria-hidden="true" />
+      <div className="relative z-10 mx-auto flex w-full max-w-[1380px] justify-center px-0 md:px-6 lg:px-6 xl:px-8 md:gap-6 lg:gap-8 xl:gap-12">
+        <div className="hidden w-[76px] xl:w-[252px] shrink-0 md:block" aria-hidden="true" />
         <div className="min-w-0 flex-1 flex justify-center">
           {/* CSS-keyframe entrance (`.fazer-sheet-enter`): wall-clock timeline driven, so the
               sheet reaches its visible resting state even when rAF is throttled or paused in a
@@ -1478,7 +1478,7 @@ export function AppLockGate({
             )}
           </div>
         </div>
-        <div className="hidden w-[340px] shrink-0 xl:block" aria-hidden="true" />
+        <div className="hidden w-[310px] xl:w-[340px] shrink-0 lg:block" aria-hidden="true" />
       </div>
     </div>
   );

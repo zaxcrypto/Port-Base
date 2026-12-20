@@ -168,7 +168,7 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
         "flex flex-col",
         inDrawer
           ? "flex-1 min-h-0 h-full overflow-hidden px-0"
-          : "flex-1 min-h-0 h-full xl:h-auto overflow-hidden xl:overflow-visible w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0"
+          : "flex-1 min-h-0 h-full md:h-auto overflow-hidden md:overflow-visible w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0"
       )}
     >
       {/* Top Segmented Navigation Tabs: Frozen in place */}
@@ -183,7 +183,7 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
           "flex flex-col",
           inDrawer
             ? "flex-1 min-h-0 pt-0.5 overflow-hidden"
-            : "flex-1 min-h-0 pt-0.5 overflow-hidden xl:overflow-visible xl:surface xl:rounded-[28px] xl:p-6 xl:mt-2 xl:shadow-sm xl:min-h-min xl:flex-initial"
+            : "flex-1 min-h-0 pt-0.5 overflow-hidden md:overflow-visible md:surface md:rounded-[28px] md:p-6 md:mt-2 md:shadow-sm md:min-h-min md:flex-initial"
         )}
       >
         {/* TAB 1: AVAILABLE VAULTS */}
@@ -193,7 +193,7 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
               "flex flex-col",
               inDrawer
                 ? "flex-1 min-h-0 overflow-hidden"
-                : "flex-1 min-h-0 overflow-hidden xl:overflow-visible xl:flex-initial xl:h-auto"
+                : "flex-1 min-h-0 overflow-hidden md:overflow-visible md:flex-initial md:h-auto"
             )}
           >
             <div className="shrink-0 z-10">
@@ -209,13 +209,13 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
 
             <div
               className={cn(
-                "pt-0.5 pb-0 xl:pb-6",
+                "pt-0.5 pb-0 md:pb-6",
                 inDrawer
                   ? "flex-1 min-h-0 overflow-y-auto thin-scrollbar overscroll-contain"
-                  : "flex-1 min-h-0 overflow-y-auto xl:overflow-visible overscroll-contain xl:overscroll-auto thin-scrollbar xl:min-h-min xl:flex-initial"
+                  : "flex-1 min-h-0 overflow-y-auto md:overflow-visible overscroll-contain md:overscroll-auto thin-scrollbar md:min-h-min md:flex-initial"
               )}
             >
-              <div className={cn("space-y-2.5 sm:space-y-3", inDrawer ? "pb-6" : "pb-28 xl:pb-0")}>
+              <div className={cn("space-y-2.5 sm:space-y-3", inDrawer ? "pb-6" : "pb-28 md:pb-0")}>
                 {/* Structured skeleton cards whenever nothing renderable exists yet - cold
                     first visit, network-mode switch reload or simply "no cache and no data" -
                     never blank empty card shells. Each skeleton mirrors the real VaultCard
@@ -260,13 +260,13 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
         {activeTab === "borrow" && isMainnet ? (
           <div
             className={cn(
-              "pb-0 xl:pb-6",
+              "pb-0 md:pb-6",
               inDrawer
                 ? "flex-1 min-h-0 overflow-y-auto thin-scrollbar overscroll-contain"
-                : "flex-1 min-h-0 overflow-y-auto xl:overflow-visible overscroll-contain xl:overscroll-auto thin-scrollbar xl:min-h-min xl:flex-initial"
+                : "flex-1 min-h-0 overflow-y-auto md:overflow-visible overscroll-contain md:overscroll-auto thin-scrollbar md:min-h-min md:flex-initial"
             )}
           >
-            <div className={cn(inDrawer ? "pb-6" : "pb-28 xl:pb-0")}>
+            <div className={cn(inDrawer ? "pb-6" : "pb-28 md:pb-0")}>
               <BorrowTab onBorrow={setBorrowMarket} onRepay={setRepayPosition} />
             </div>
           </div>
@@ -276,13 +276,13 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
         {activeTab === "positions" ? (
           <div
             className={cn(
-              "pb-0 xl:pb-6",
+              "pb-0 md:pb-6",
               inDrawer
                 ? "flex-1 min-h-0 overflow-y-auto thin-scrollbar overscroll-contain"
-                : "flex-1 min-h-0 overflow-y-auto xl:overflow-visible overscroll-contain xl:overscroll-auto thin-scrollbar xl:min-h-min xl:flex-initial"
+                : "flex-1 min-h-0 overflow-y-auto md:overflow-visible overscroll-contain md:overscroll-auto thin-scrollbar md:min-h-min md:flex-initial"
             )}
           >
-            <div className={cn(inDrawer ? "pb-6" : "pb-28 xl:pb-0")}>
+            <div className={cn(inDrawer ? "pb-6" : "pb-28 md:pb-0")}>
               <MyPositionsTab
                 onDepositMore={handleOpenDeposit}
                 onWithdraw={(vault, pos) => handleOpenWithdraw(vault, pos)}
@@ -298,13 +298,13 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
         {activeTab === "rewards" ? (
           <div
             className={cn(
-              "pb-0 xl:pb-6",
+              "pb-0 md:pb-6",
               inDrawer
                 ? "flex-1 min-h-0 overflow-y-auto thin-scrollbar overscroll-contain"
-                : "flex-1 min-h-0 overflow-y-auto xl:overflow-visible overscroll-contain xl:overscroll-auto thin-scrollbar xl:min-h-min xl:flex-initial"
+                : "flex-1 min-h-0 overflow-y-auto md:overflow-visible overscroll-contain md:overscroll-auto thin-scrollbar md:min-h-min md:flex-initial"
             )}
           >
-            <div className={cn(inDrawer ? "pb-6" : "pb-28 xl:pb-0")}>
+            <div className={cn(inDrawer ? "pb-6" : "pb-28 md:pb-0")}>
               <ClaimRewardsTab />
             </div>
           </div>
@@ -314,13 +314,13 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
         {activeTab === "portfolio" ? (
           <div
             className={cn(
-              "pt-1 pb-0 xl:pb-6",
+              "pt-1 pb-0 md:pb-6",
               inDrawer
                 ? "flex-1 min-h-0 overflow-y-auto thin-scrollbar overscroll-contain"
-                : "flex-1 min-h-0 overflow-y-auto xl:overflow-visible overscroll-contain xl:overscroll-auto thin-scrollbar xl:min-h-min xl:flex-initial"
+                : "flex-1 min-h-0 overflow-y-auto md:overflow-visible overscroll-contain md:overscroll-auto thin-scrollbar md:min-h-min md:flex-initial"
             )}
           >
-            <div className={cn("space-y-6", inDrawer ? "pb-6" : "pb-28 xl:pb-0")}>
+            <div className={cn("space-y-6", inDrawer ? "pb-6" : "pb-28 md:pb-0")}>
               <EarnOverviewHero
                 onDepositClick={handleHeroDepositClick}
                 onWithdrawClick={handleHeroWithdrawClick}

@@ -790,9 +790,9 @@ export function CallIsland() {
         onDone={dismissE2eeUnlock}
         onClose={dismissE2eeUnlock}
       />
-      <div className="mx-auto flex w-full max-w-[1380px] justify-center px-0 xl:px-8 xl:gap-12 pointer-events-none">
-        <div className="hidden w-[252px] shrink-0 xl:block" aria-hidden="true" />
-        <div className="relative min-w-0 flex-1 xl:max-w-lg pointer-events-none">
+      <div className="mx-auto flex w-full max-w-[1380px] justify-center px-0 md:px-6 lg:px-6 xl:px-8 md:gap-6 lg:gap-8 xl:gap-12 pointer-events-none">
+        <div className="hidden w-[76px] xl:w-[252px] shrink-0 md:block" aria-hidden="true" />
+        <div className="relative min-w-0 flex-1 md:max-w-lg pointer-events-none">
           <IslandSurface
             mode={mode as IslandBodyProps["mode"]}
             expanded={expanded}
@@ -820,7 +820,7 @@ export function CallIsland() {
             onExited={dismissOutcome}
           />
         </div>
-        <div className="hidden w-[340px] shrink-0 xl:block" aria-hidden="true" />
+        <div className="hidden w-[310px] xl:w-[340px] shrink-0 lg:block" aria-hidden="true" />
       </div>
     </div>
   );

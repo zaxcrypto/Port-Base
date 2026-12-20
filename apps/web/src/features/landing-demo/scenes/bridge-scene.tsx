@@ -86,8 +86,8 @@ export function BridgeScene() {
   return (
     <DemoShell currentHref="/bridge">
       <PageHeader title="CCTP Bridge" rightAction={<BridgeHistoryButton />} />
-      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full xl:max-w-lg mx-auto px-4 sm:px-6 md:px-8 xl:px-0 pb-0 xl:pb-6">
-        <div className="pb-28 xl:pb-0">
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col w-full md:max-w-lg mx-auto px-4 sm:px-6 md:px-0 pb-0 md:pb-6">
+        <div className="pb-28 md:pb-0">
           <BridgeStateProvider value={value}>
             <CctpBridgeView key={run} active={false} balances={BALANCES} />
           </BridgeStateProvider>
