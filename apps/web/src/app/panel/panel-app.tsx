@@ -417,6 +417,11 @@ export function PanelApp({ passkeyAbove }: { passkeyAbove: string }) {
           <main className="flex min-h-0 flex-1 flex-col">
             <WalletShell />
           </main>
+          <div
+            id="mobile-bottom-fade"
+            className="pointer-events-none fixed bottom-0 inset-x-0 h-32 z-30 bg-gradient-to-t from-background via-background/70 to-transparent xl:hidden"
+            aria-hidden="true"
+          />
           <TabBar />
         </>
       ) : bootState === "bootstrapping" || bootState === "locked" ? (

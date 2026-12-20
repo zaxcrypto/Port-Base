@@ -102,4 +102,39 @@ describe("wallet display snapshot persistence", () => {
     (window as unknown as { dispatch: (n: string, d: unknown) => void }).dispatch("fazer:app-lock-state", detail);
     expect(mod.readWalletDisplaySnapshot("user-a", "testnet")?.balance).toBe("101.5");
   });
+
+  it("strips non-base chains on mainnet writes and auto-heals poisoned mainnet storage on read", async () => {
+    const mod = await import("./wallet-display-snapshot");
+    const key = "fazer:u:user-a:wallet-display:mainnet";
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        userId: "user-a",
+        balance: "7.9",
+        walletAddress: "0xabc",
+        savedAt: Date.now(),
+        multichain: {
+          base: { usdc: 7.9, gas: 0.0001 },
+          arc: { usdc: 100, gas: 0 },
+          arbitrum: { usdc: 50, gas: 0 },
+        },
+      }),
+    );
+
+    const healed = mod.readWalletDisplaySnapshot("user-a", "mainnet");
+    expect(healed?.multichain).toEqual({ base: { usdc: 7.9, gas: 0.0001 } });
+    const persistedAfterRead = JSON.parse(window.localStorage.getItem(key)!) as { multichain: Record<string, unknown> };
+    expect(persistedAfterRead.multichain).toEqual({ base: { usdc: 7.9, gas: 0.0001 } });
+
+    mod.writeWalletDisplaySnapshot("user-a", "mainnet", {
+      balance: "7.9",
+      walletAddress: "0xabc",
+      multichain: {
+        base: { usdc: 7.9, gas: 0.0001 },
+        arc: { usdc: 100, gas: 0 },
+      },
+    });
+    const written = JSON.parse(window.localStorage.getItem(key)!) as { multichain: Record<string, unknown> };
+    expect(written.multichain).toEqual({ base: { usdc: 7.9, gas: 0.0001 } });
+  });
 });

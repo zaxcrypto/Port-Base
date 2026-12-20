@@ -1,8 +1,45 @@
+import type { NetworkMode } from "./network-mode";
+
 /**
  * Pure decision logic for wallet balance rendering, extracted so the rules are unit-testable
  * without rendering React. The hero invariant under test: a transient load or failure must NEVER
  * render `$0.00` - zero only appears when the server explicitly verified it with a 200.
  */
+
+/**
+ * Allowed multichain balance keys per network mode. Mainnet is Base-only (CDP Smart Account);
+ * testnet spans Arc Testnet + the 8 CCTP testnet rails. Any key outside the active mode's
+ * allowlist is cross-mode contamination and must be stripped before caching, merging, or summing.
+ */
+export const MAINNET_ALLOWED_MULTICHAIN_IDS: ReadonlySet<string> = new Set(["base"]);
+export const TESTNET_ALLOWED_MULTICHAIN_IDS: ReadonlySet<string> = new Set([
+  "arc",
+  "base",
+  "arbitrum",
+  "optimism",
+  "avalanche",
+  "polygon",
+  "unichain",
+  "monad",
+  "solana",
+]);
+
+export function allowedMultichainIdsForMode(mode: NetworkMode): ReadonlySet<string> {
+  return mode === "mainnet" ? MAINNET_ALLOWED_MULTICHAIN_IDS : TESTNET_ALLOWED_MULTICHAIN_IDS;
+}
+
+export function sanitizeMultichainForMode<T>(
+  mode: NetworkMode,
+  balances: Readonly<Record<string, T>> | null | undefined,
+): Record<string, T> {
+  const out: Record<string, T> = {};
+  if (!balances) return out;
+  const allowed = allowedMultichainIdsForMode(mode);
+  for (const [chainId, entry] of Object.entries(balances)) {
+    if (allowed.has(chainId)) out[chainId] = entry;
+  }
+  return out;
+}
 
 export type WalletDisplayKind = "live" | "snapshot" | "skeleton";
 
@@ -49,6 +86,8 @@ export function resolveWalletLiveTotal(input: {
   multiChainLoading?: boolean;
   /** The mode's primary chain id, whose USDC row is already covered by walletBalance. */
   primaryChainId?: string;
+  /** Optional allowlist of chain IDs belonging to the active mode (drops cross-mode keys). */
+  allowedChainIds?: ReadonlySet<string>;
 }): number | null {
   if (input.remoteStatus !== "ready") return null;
   // The Arc row alone is not a final total: while the first multichain payload is still in
@@ -61,6 +100,7 @@ export function resolveWalletLiveTotal(input: {
       : null;
   const primaryChainId = input.primaryChainId ?? "arc";
   const multiChainTotal = Object.entries(input.multiChainBalances).reduce((sum, [chainId, entry]) => {
+    if (input.allowedChainIds && !input.allowedChainIds.has(chainId)) return sum;
     if (walletBalance !== null && chainId === primaryChainId) return sum;
     const usdc = entry?.usdc;
     return sum + (typeof usdc === "number" && Number.isFinite(usdc) ? usdc : 0);

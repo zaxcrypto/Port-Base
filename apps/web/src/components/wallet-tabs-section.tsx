@@ -8,7 +8,7 @@ import { useLazyMount } from "@/lib/use-lazy-mount";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { useNetworkMode } from "@/lib/network-mode-client";
-import { resolveChainBalanceDisplay } from "@/lib/wallet-display-state";
+import { resolveChainBalanceDisplay, sanitizeMultichainForMode } from "@/lib/wallet-display-state";
 import { GlassTabs } from "@/components/glass-tabs";
 
 const ManageAssetsDrawer = dynamic(
@@ -79,10 +79,12 @@ export function WalletTabsSection({
   });
   const liveBalance = arcDisplay.kind === "value" ? arcDisplay.usdc : undefined;
   const isArcLoading = arcDisplay.kind === "loading";
-  const displayMultiChain =
+  const displayMultiChain = sanitizeMultichainForMode(
+    networkMode,
     persistedSnapshot?.multichain && Object.keys(persistedSnapshot.multichain).length > 0
       ? { ...persistedSnapshot.multichain, ...multiChainBalances }
-      : multiChainBalances;
+      : multiChainBalances,
+  );
   const liveWallet = remote.status === "ready" ? remote.data.wallet : null;
   const [activeTab, setActiveTab] = useState<WalletTab>("tokens");
   const [manageOpen, setManageOpen] = useState(false);

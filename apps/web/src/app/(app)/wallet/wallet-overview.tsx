@@ -18,7 +18,13 @@ import { useLiveWallet } from "@/lib/use-live-wallet";
 import { useVaults } from "@/features/vaults/vault-context";
 import { assetVisibilityKeyForAsset, assetVisibilityKeyForChain, useAssetVisibility } from "@/lib/asset-visibility";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
-import { portfolioHeroTotal, resolveWalletDisplay, resolveWalletLiveTotal } from "@/lib/wallet-display-state";
+import {
+  allowedMultichainIdsForMode,
+  portfolioHeroTotal,
+  resolveWalletDisplay,
+  resolveWalletLiveTotal,
+  sanitizeMultichainForMode,
+} from "@/lib/wallet-display-state";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { usePullToRefresh, type PullRefreshOutcome } from "@/lib/use-pull-to-refresh";
@@ -219,16 +225,20 @@ export function WalletOverview({
     networkMode === "mainnet" && !isAssetHidden(assetVisibilityKeyForAsset("ETH"))
       ? (wallet?.ethUsdValue ?? 0)
       : 0;
-  const effectiveMultiChain =
+  const allowedChains = allowedMultichainIdsForMode(networkMode);
+  const effectiveMultiChain = sanitizeMultichainForMode(
+    networkMode,
     persistedSnapshot?.multichain && Object.keys(persistedSnapshot.multichain).length > 0
       ? { ...persistedSnapshot.multichain, ...multiChainBalances }
-      : multiChainBalances;
+      : multiChainBalances,
+  );
   const usdcTotalRaw = resolveWalletLiveTotal({
     remoteStatus: remote.status,
     walletBalance,
     multiChainBalances: effectiveMultiChain,
     multiChainLoading: isMultiChainLoading,
     primaryChainId: primaryChain,
+    allowedChainIds: allowedChains,
   });
   // Hidden testnet chain rows come out of the hero sum too. This mirrors resolveWalletLiveTotal's
   // contribution rule exactly: the primary chain contributes walletBalance when it is known (its
@@ -270,7 +280,8 @@ export function WalletOverview({
     const arc = Number(persistedSnapshot.balance);
     if (!Number.isFinite(arc)) return null;
     const others = Object.entries(persistedSnapshot.multichain ?? {}).reduce(
-      (sum, [chainId, entry]) => (chainId === primaryChain ? sum : sum + (entry?.usdc ?? 0)),
+      (sum, [chainId, entry]) =>
+        chainId === primaryChain || !allowedChains.has(chainId) ? sum : sum + (entry?.usdc ?? 0),
       0,
     );
     return arc + others;

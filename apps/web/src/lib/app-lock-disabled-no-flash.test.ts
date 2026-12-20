@@ -48,6 +48,6 @@ describe("app lock disabled no-flash", () => {
     expect(gateSrc).toContain("markWalletNeedsPostUnlockRefresh()");
     expect(walletSrc).toContain("export function markWalletNeedsPostUnlockRefresh(): void");
     expect(walletSrc).toContain("pendingPostUnlockRefresh = false;");
-    expect(walletSrc).toContain("void refreshBalances({ silent: true });");
+    expect(walletSrc).toContain("void refreshBalances({ silent: true, auto: true });");
   });
 });

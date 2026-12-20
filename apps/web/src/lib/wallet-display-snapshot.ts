@@ -4,6 +4,7 @@ import { APP_LOCK_EVENT, parseSharedAppLockState } from "./app-lock-state";
 import type { NetworkMode } from "./network-mode";
 import type { MultiChainBalances } from "./use-live-wallet";
 import { scopedUserKey } from "./user-scoped-key";
+import { sanitizeMultichainForMode } from "./wallet-display-state";
 
 /**
  * Persists the last-known good wallet display state (Arc balance + multichain map) per user
@@ -46,7 +47,13 @@ export function writeWalletDisplaySnapshot(
   const ls = storage();
   if (!ls || !userId || !snapshot.walletAddress) return;
   try {
-    const full: WalletDisplaySnapshot = { ...snapshot, userId, savedAt: Date.now() };
+    const cleanMultichain = sanitizeMultichainForMode(mode, snapshot.multichain);
+    const full: WalletDisplaySnapshot = {
+      ...snapshot,
+      multichain: cleanMultichain,
+      userId,
+      savedAt: Date.now(),
+    };
     ls.setItem(storageKey(userId, mode), JSON.stringify(full));
   } catch {
     // Quota or privacy-mode failures are best-effort only; the live path still works.
@@ -73,13 +80,23 @@ export function readWalletDisplaySnapshot(expectedUserId: string | null, mode: N
       ls.removeItem(key);
       return null;
     }
-    return {
+    const rawMultichain = parsed.multichain as MultiChainBalances;
+    const cleanMultichain = sanitizeMultichainForMode(mode, rawMultichain);
+    const cleaned: WalletDisplaySnapshot = {
       userId: expectedUserId,
       balance: parsed.balance,
-      multichain: parsed.multichain as MultiChainBalances,
+      multichain: cleanMultichain,
       walletAddress: parsed.walletAddress,
       savedAt: parsed.savedAt,
     };
+    if (Object.keys(cleanMultichain).length !== Object.keys(rawMultichain).length) {
+      try {
+        ls.setItem(key, JSON.stringify(cleaned));
+      } catch {
+        // Best-effort self-heal rewrite; the in-memory return value is already sanitized.
+      }
+    }
+    return cleaned;
   } catch {
     try {
       ls.removeItem(key);
