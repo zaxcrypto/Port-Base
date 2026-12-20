@@ -221,7 +221,7 @@ export function PanelSignIn({
           ) : null}
 
           {storage.denied && cookiesBlocked ? (
-            <p className="text-[12.5px] text-pretty text-muted-foreground">Your browser blocked session access here. Open Fazer in a tab or use the toolbar popup.</p>
+            <p className="text-[12.5px] text-pretty text-muted-foreground">Your browser blocked session access here. Open Fazer in a tab to continue.</p>
           ) : null}
 
           {unlockMiss && !cookiesBlocked ? (

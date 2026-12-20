@@ -39,7 +39,7 @@ describe("dedicated /settings/<section> routes", () => {
     expect(contentSrc).toContain("PlatformAccountRows");
     expect(contentSrc).toContain("useInExtensionFrame");
     expect(contentSrc).toContain("useFloatingButton");
-    expect(contentSrc).toContain("openExtensionOrbWebsites");
+    expect(contentSrc).toContain("OrbWebsitesDrawer");
   });
 
   it("keeps /settings index on the menu with hash deep-link redirects", () => {

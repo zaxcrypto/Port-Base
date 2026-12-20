@@ -1,4 +1,6 @@
 import { asExtensionPalette, type ExtensionPalette, type ExtensionTheme } from "./brand.ts";
+import { OPEN_SIDE_PANEL_MESSAGE } from "./extension-mode.ts";
+import { OPEN_SIDE_PANEL_PAGE_EVENT } from "./install-onboarding.ts";
 import { APP_LOCK_SYNC_KEY, asAppLockSyncHint, type AppLockSyncHint, SYNC_KEY } from "./messages.ts";
 import {
   asUnifiedState,
@@ -701,6 +703,10 @@ function connectFazerSync(): void {
     requestCallStateResync();
     resyncExtensionCallOwner();
   };
+  window.addEventListener(OPEN_SIDE_PANEL_PAGE_EVENT, () => {
+    if (!extensionContextValid()) return;
+    void sendRuntimeMessage({ type: OPEN_SIDE_PANEL_MESSAGE });
+  });
   window.addEventListener("fazer:session-signed-in", resyncAfterLifecycleEvent);
   window.addEventListener(APP_LOCK_EVENT, resyncAfterLifecycleEvent);
   document.addEventListener("visibilitychange", resyncAfterLifecycleEvent);

@@ -1,3 +1,5 @@
+import { BRAND_PALETTES } from "./brand.ts";
+import { asSyncHint, SYNC_KEY } from "./messages.ts";
 import {
   ALL_SITES_ORIGINS,
   asOrbSitesPrefs,
@@ -8,7 +10,7 @@ import {
   ORB_SITES_SYNC_MESSAGE,
   type OrbSitesPrefs,
 } from "./orb-sites.ts";
-import { readLocalStorage, sendRuntimeMessage, writeLocalStorage } from "./extension-context.ts";
+import { addStorageChangedListener, readLocalStorage, sendRuntimeMessage, writeLocalStorage } from "./extension-context.ts";
 
 /**
  * The Orb Websites settings page (options.html): lists the built-in sites, lets the user add or
@@ -28,7 +30,7 @@ const allSitesEl = document.getElementById("all-sites") as HTMLInputElement;
 let prefs: OrbSitesPrefs = { customDomains: [], allSites: false };
 
 const BUILT_IN_LABELS: [pattern: string, label: string][] = [
-  ["https://x.com/*", "X (Twitter)"],
+  ["https://x.com/*", "X"],
   ["https://www.youtube.com/*", "YouTube"],
   ["https://www.twitch.tv/*", "Twitch"],
   ["https://kick.com/*", "Kick"],
@@ -38,6 +40,12 @@ const BUILT_IN_LABELS: [pattern: string, label: string][] = [
   ["https://warpcast.com/*", "Warpcast"],
   ["https://mail.google.com/*", "Gmail"],
 ];
+
+function applySyncTheme(raw: unknown): void {
+  const sync = asSyncHint(raw);
+  document.documentElement.dataset.theme = sync.theme;
+  document.documentElement.style.setProperty("--fazer-brand", BRAND_PALETTES[sync.palette].base);
+}
 
 function renderDefaults(): void {
   defaultSitesEl.replaceChildren();
@@ -58,7 +66,7 @@ function render(): void {
     name.textContent = domain;
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "ghost";
+    remove.className = "remove-btn";
     remove.textContent = "Remove";
     remove.addEventListener("click", () => void removeDomain(domain));
     item.append(name, remove);
@@ -69,6 +77,7 @@ function render(): void {
 
 function showError(message: string): void {
   errorEl.textContent = message;
+  errorEl.hidden = !message;
 }
 
 async function savePrefs(next: OrbSitesPrefs): Promise<void> {
@@ -81,18 +90,18 @@ async function savePrefs(next: OrbSitesPrefs): Promise<void> {
 async function addDomain(input: string): Promise<void> {
   const domain = normalizeCustomDomain(input);
   if (!domain) {
-    showError("Enter a valid domain like tradingview.com or notion.so.");
+    showError("Enter a valid domain like tradingview.com.");
     return;
   }
   if (prefs.customDomains.includes(domain)) {
-    showError("That website is already on the list.");
+    showError("Already added.");
     return;
   }
   showError("");
   const origins = domainToMatchPatterns(domain);
   const granted = await chrome.permissions.request({ origins }).catch(() => false);
   if (!granted) {
-    showError("Chrome did not grant access to that site, so it was not added.");
+    showError("Permission not granted.");
     return;
   }
   await savePrefs({ ...prefs, customDomains: [...prefs.customDomains, domain] });
@@ -111,12 +120,13 @@ async function toggleAllSites(checked: boolean): Promise<void> {
     const granted = await chrome.permissions.request({ origins: [...ALL_SITES_ORIGINS] }).catch(() => false);
     if (!granted) {
       allSitesEl.checked = false;
-      showError("Chrome did not grant all-websites access.");
+      showError("Permission not granted.");
       return;
     }
   } else {
     await chrome.permissions.remove({ origins: [...ALL_SITES_ORIGINS] }).catch(() => {});
   }
+  showError("");
   await savePrefs({ ...prefs, allSites: checked });
 }
 
@@ -133,8 +143,18 @@ allSitesEl.addEventListener("change", () => {
   void toggleAllSites(checked);
 });
 
+addStorageChangedListener((changes, area) => {
+  if (area !== "local") return;
+  if (SYNC_KEY in changes) applySyncTheme(changes[SYNC_KEY].newValue);
+  if (ORB_SITES_KEY in changes) {
+    prefs = asOrbSitesPrefs(changes[ORB_SITES_KEY].newValue);
+    render();
+  }
+});
+
 renderDefaults();
-void readLocalStorage(ORB_SITES_KEY).then((stored) => {
+void readLocalStorage([ORB_SITES_KEY, SYNC_KEY]).then((stored) => {
+  applySyncTheme(stored[SYNC_KEY]);
   prefs = asOrbSitesPrefs(stored[ORB_SITES_KEY]);
   render();
 });

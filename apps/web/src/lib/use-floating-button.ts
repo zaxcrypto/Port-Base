@@ -93,3 +93,87 @@ export function openExtensionOrbWebsites(): void {
   if (!frame) return;
   window.parent.postMessage({ type: "fazer/orb-sites/open-options" }, frame);
 }
+
+export interface OrbSitesPrefs {
+  customDomains: string[];
+  allSites: boolean;
+}
+
+const DEFAULT_ORB_SITES: OrbSitesPrefs = { customDomains: [], allSites: false };
+
+function parseOrbSitesPrefs(raw: unknown): OrbSitesPrefs {
+  if (typeof raw !== "object" || raw === null) return DEFAULT_ORB_SITES;
+  const data = raw as Record<string, unknown>;
+  const customDomains = Array.isArray(data.customDomains)
+    ? data.customDomains.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  return {
+    customDomains,
+    allSites: data.allSites === true,
+  };
+}
+
+/**
+ * Reads and updates the extension's Orb Websites preferences directly inside the framed Side Panel
+ * Settings UI via `window.parent` (`apps/extension/src/settings-bridge.ts`).
+ */
+export function useOrbWebsites(enabled = true): {
+  prefs: OrbSitesPrefs;
+  error: string | null;
+  busy: boolean;
+  addDomain: (domain: string) => void;
+  removeDomain: (domain: string) => void;
+  setAllSites: (allSites: boolean) => void;
+  clearError: () => void;
+} {
+  const [prefs, setPrefs] = useState<OrbSitesPrefs>(DEFAULT_ORB_SITES);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const frame = extensionFrame();
+    if (!frame) return;
+    function onMessage(event: MessageEvent) {
+      if (event.source !== window.parent || event.origin !== frame) return;
+      const data: unknown = event.data;
+      if (typeof data !== "object" || data === null) return;
+      const message = data as Record<string, unknown>;
+      if (message.type !== "fazer/orb-sites/state") return;
+      setPrefs(parseOrbSitesPrefs(message.prefs));
+      setError(typeof message.error === "string" && message.error.length > 0 ? message.error : null);
+      setBusy(false);
+    }
+    window.addEventListener("message", onMessage);
+    window.parent.postMessage({ type: "fazer/orb-sites/get" }, frame);
+    return () => window.removeEventListener("message", onMessage);
+  }, [enabled]);
+
+  const addDomain = useCallback((domain: string) => {
+    const frame = extensionFrame();
+    if (!frame) return;
+    setError(null);
+    setBusy(true);
+    window.parent.postMessage({ type: "fazer/orb-sites/add", domain }, frame);
+  }, []);
+
+  const removeDomain = useCallback((domain: string) => {
+    const frame = extensionFrame();
+    if (!frame) return;
+    setError(null);
+    setBusy(true);
+    window.parent.postMessage({ type: "fazer/orb-sites/remove", domain }, frame);
+  }, []);
+
+  const setAllSites = useCallback((allSites: boolean) => {
+    const frame = extensionFrame();
+    if (!frame) return;
+    setError(null);
+    setBusy(true);
+    window.parent.postMessage({ type: "fazer/orb-sites/set-all", allSites }, frame);
+  }, []);
+
+  const clearError = useCallback(() => setError(null), []);
+
+  return { prefs, error, busy, addDomain, removeDomain, setAllSites, clearError };
+}

@@ -7,24 +7,41 @@
     <link rel="icon" href="fazer-icon-3d.svg" type="image/svg+xml" />
     <style>
       :root {
-        color-scheme: light dark;
-        --bg: #f7f8fa;
+        color-scheme: light;
+        --bg: #f4f5f7;
         --card: #ffffff;
+        --muted: #eceef2;
         --ink: #0d1017;
-        --ink-dim: #5b6472;
-        --edge: rgba(13, 16, 23, 0.1);
-        --accent: #315cff;
-        --danger: #d92d20;
+        --ink-dim: #5e6573;
+        --edge: #e3e6eb;
+        --hairline: rgba(13, 16, 23, 0.08);
+        --fazer-brand: #33b7dd;
+        --danger: #dc2626;
+        --switch-track: #d5d9e0;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #000000;
+        --card: #0d0d11;
+        --muted: #16161c;
+        --ink: #f4f2f8;
+        --ink-dim: #a39bb2;
+        --edge: #202327;
+        --hairline: rgba(255, 255, 255, 0.08);
+        --danger: #dc2626;
+        --switch-track: #2a2d35;
       }
       @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #0d1017;
-          --card: #161b24;
-          --ink: #f2f4f7;
-          --ink-dim: #98a2b3;
-          --edge: rgba(255, 255, 255, 0.12);
-          --accent: #7c9aff;
-          --danger: #ff6b61;
+        :root:not([data-theme="light"]) {
+          color-scheme: dark;
+          --bg: #000000;
+          --card: #0d0d11;
+          --muted: #16161c;
+          --ink: #f4f2f8;
+          --ink-dim: #a39bb2;
+          --edge: #202327;
+          --hairline: rgba(255, 255, 255, 0.08);
+          --switch-track: #2a2d35;
         }
       }
       * { box-sizing: border-box; }
@@ -33,114 +50,227 @@
         padding: 40px 20px 64px;
         background: var(--bg);
         color: var(--ink);
-        font: 400 15px/1.5 "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font: 400 15px/1.45 "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         -webkit-font-smoothing: antialiased;
       }
-      main { max-width: 560px; margin: 0 auto; }
-      header { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
-      header img { width: 40px; height: 40px; border-radius: 10px; }
-      h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
-      h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
-      p.hint { margin: 0; color: var(--ink-dim); font-size: 13px; }
-      section {
-        margin-top: 20px;
-        padding: 18px;
-        background: var(--card);
-        border: 1px solid var(--edge);
-        border-radius: 16px;
+      main { max-width: 480px; margin: 0 auto; }
+      header {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 28px;
+        text-align: center;
       }
-      ul.sites { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
-      ul.sites li {
-        padding: 5px 12px;
-        border: 1px solid var(--edge);
-        border-radius: 9999px;
+      header img { width: 44px; height: 44px; border-radius: 12px; }
+      h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.03em; }
+      .group { margin-top: 24px; }
+      .group-title {
+        margin: 0 0 8px;
+        padding: 0 12px;
         font-size: 13px;
+        font-weight: 500;
         color: var(--ink-dim);
       }
-      ul.custom { margin: 14px 0 0; padding: 0; list-style: none; }
+      .surface {
+        background: var(--card);
+        border: 1px solid var(--edge);
+        border-radius: 24px;
+        overflow: hidden;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 18px;
+      }
+      .row-label { font-size: 15px; font-weight: 500; }
+      .switch {
+        position: relative;
+        display: inline-flex;
+        width: 44px;
+        height: 26px;
+        flex-shrink: 0;
+        cursor: pointer;
+      }
+      .switch input {
+        position: absolute;
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+      .switch-slider {
+        position: absolute;
+        inset: 0;
+        border-radius: 9999px;
+        background: var(--switch-track);
+        transition: background 0.18s ease;
+      }
+      .switch-slider::before {
+        content: "";
+        position: absolute;
+        left: 3px;
+        top: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 9999px;
+        background: #ffffff;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+        transition: transform 0.18s ease;
+      }
+      .switch input:checked + .switch-slider {
+        background: var(--fazer-brand);
+      }
+      .switch input:checked + .switch-slider::before {
+        transform: translateX(18px);
+      }
+      form {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 14px;
+      }
+      input[type="text"] {
+        flex: 1;
+        min-width: 0;
+        height: 40px;
+        padding: 0 16px;
+        border: 1px solid var(--edge);
+        border-radius: 9999px;
+        background: var(--muted);
+        color: var(--ink);
+        font: inherit;
+        font-size: 14px;
+        transition: border-color 0.15s ease, background 0.15s ease;
+      }
+      input[type="text"]:focus {
+        outline: none;
+        border-color: var(--fazer-brand);
+        background: var(--card);
+      }
+      button[type="submit"] {
+        height: 40px;
+        padding: 0 22px;
+        border: 0;
+        border-radius: 9999px;
+        background: var(--fazer-brand);
+        color: #ffffff;
+        font: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 2px 6px rgba(0, 0, 0, 0.18);
+      }
+      button[type="submit"]:hover { opacity: 0.92; }
+      button[type="submit"]:active { transform: scale(0.97); }
+      .error {
+        margin: 0;
+        padding: 0 18px 12px;
+        color: var(--danger);
+        font-size: 12.5px;
+        font-weight: 500;
+      }
+      .empty {
+        margin: 0;
+        padding: 14px 18px;
+        border-top: 1px solid var(--hairline);
+        color: var(--ink-dim);
+        font-size: 13px;
+      }
+      ul.custom {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
       ul.custom li {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        padding: 10px 0;
-        border-top: 1px solid var(--edge);
+        padding: 12px 18px;
+        border-top: 1px solid var(--hairline);
         font-size: 14px;
+        font-weight: 500;
       }
-      ul.custom li:first-child { border-top: 0; padding-top: 0; }
-      form { display: flex; gap: 8px; margin-top: 12px; }
-      input[type="text"] {
-        flex: 1;
-        min-width: 0;
-        padding: 9px 12px;
+      ul.custom li span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      button.remove-btn {
+        height: 28px;
+        padding: 0 12px;
         border: 1px solid var(--edge);
-        border-radius: 10px;
-        background: var(--bg);
-        color: var(--ink);
+        border-radius: 9999px;
+        background: var(--muted);
+        color: var(--ink-dim);
         font: inherit;
-        font-size: 14px;
-      }
-      input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
-      button {
-        padding: 9px 16px;
-        border: 0;
-        border-radius: 10px;
-        background: var(--accent);
-        color: #fff;
-        font: inherit;
-        font-size: 14px;
+        font-size: 12px;
         font-weight: 600;
         cursor: pointer;
+        flex-shrink: 0;
       }
-      button.ghost {
-        background: transparent;
-        color: var(--danger);
+      button.remove-btn:hover { color: var(--danger); }
+      ul.sites {
+        margin: 0;
+        padding: 14px 16px;
+        list-style: none;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      ul.sites li {
+        padding: 5px 12px;
+        border: 1px solid var(--edge);
+        border-radius: 9999px;
+        background: var(--muted);
+        font-size: 12.5px;
         font-weight: 500;
-        padding: 4px 8px;
+        color: var(--ink);
       }
-      button:disabled { opacity: 0.5; cursor: default; }
-      .error { margin: 8px 0 0; color: var(--danger); font-size: 13px; min-height: 1em; }
-      .empty { margin: 14px 0 0; color: var(--ink-dim); font-size: 13px; }
-      label.toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; cursor: pointer; }
-      label.toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
     </style>
   </head>
   <body>
     <main>
       <header>
-        <img src="fazer-icon-3d.svg" alt="" />
-        <div>
-          <h1>Orb Websites</h1>
-          <p class="hint">Where the floating Fazer orb can appear.</p>
-        </div>
+        <img src="fazer-icon-3d.svg" alt="Fazer" />
+        <h1>Orb Websites</h1>
       </header>
 
-      <section>
-        <h2>Built-in sites</h2>
-        <p class="hint">The orb always runs on these.</p>
-        <ul class="sites" id="default-sites"></ul>
-      </section>
+      <div class="group">
+        <div class="surface">
+          <label class="row" for="all-sites" style="cursor: pointer;">
+            <span class="row-label">Orb on All Websites</span>
+            <span class="switch">
+              <input type="checkbox" id="all-sites" />
+              <span class="switch-slider"></span>
+            </span>
+          </label>
+        </div>
+      </div>
 
-      <section>
-        <h2>Custom websites</h2>
-        <p class="hint">Add a domain like tradingview.com or notion.so. Chrome asks for permission once.</p>
-        <form id="add-form">
-          <input type="text" id="domain-input" placeholder="tradingview.com" autocomplete="off" spellcheck="false" />
-          <button type="submit">Add</button>
-        </form>
-        <p class="error" id="error" role="alert"></p>
-        <p class="empty" id="empty">No custom websites yet.</p>
-        <ul class="custom" id="custom-list"></ul>
-      </section>
+      <div class="group">
+        <h2 class="group-title">Custom Websites</h2>
+        <div class="surface">
+          <form id="add-form">
+            <input type="text" id="domain-input" placeholder="tradingview.com" autocomplete="off" spellcheck="false" />
+            <button type="submit">Add</button>
+          </form>
+          <p class="error" id="error" role="alert" hidden></p>
+          <p class="empty" id="empty">No custom websites yet.</p>
+          <ul class="custom" id="custom-list"></ul>
+        </div>
+      </div>
 
-      <section>
-        <h2>All websites</h2>
-        <p class="hint">Show the orb everywhere, on every site.</p>
-        <label class="toggle">
-          <span>Enable Orb on all websites</span>
-          <input type="checkbox" id="all-sites" />
-        </label>
-      </section>
+      <div class="group">
+        <h2 class="group-title">Built-in Websites</h2>
+        <div class="surface">
+          <ul class="sites" id="default-sites"></ul>
+        </div>
+      </div>
     </main>
     <script src="options.js" type="module"></script>
   </body>

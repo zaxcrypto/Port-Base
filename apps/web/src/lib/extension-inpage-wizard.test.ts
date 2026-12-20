@@ -250,7 +250,7 @@ describe("in-page Fazer Send Wizard extension integration", () => {
     const signIn = read("src/app/panel/panel-sign-in.tsx");
     expect(signIn).toContain("Unlock your Fazer session");
     expect(signIn).toContain("Signed in on fazer.pro. One tap connects it here.");
-    expect(signIn).toContain("Your browser blocked session access here. Open Fazer in a tab or use the toolbar popup.");
+    expect(signIn).toContain("Your browser blocked session access here. Open Fazer in a tab to continue.");
     expect(signIn).toContain("Sign in to Fazer");
     expect(signIn).not.toContain("Create your Fazer wallet");
   });
@@ -300,7 +300,7 @@ describe("in-page Fazer Send Wizard extension integration", () => {
     const complete = read("src/app/panel/auth-complete/auth-complete-view.tsx");
     expect(complete).toContain("FazerMark3D");
     expect(complete).toContain("You&apos;re signed in to Fazer");
-    expect(complete).toContain("You can close this tab and return to X.");
+    expect(complete).toContain("You can close this tab and return to Fazer.");
     expect(complete).toContain("Close tab");
     expect(complete).toContain("window.location.origin");
     expect(complete).not.toContain('"*"');
