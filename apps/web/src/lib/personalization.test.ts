@@ -100,10 +100,15 @@ describe("Base Blue source guards", () => {
   it("layout.tsx stamps the mode-scoped palette before first paint", () => {
     const layout = read("app/layout.tsx");
     expect(layout).toContain('data-palette="base-blue"');
+    expect(layout).toContain("<head>");
     expect(layout).toContain("fazer:network_mode");
     expect(layout).toContain("fazer-palette-mainnet-v1");
     expect(layout).toContain("fazer-palette-testnet-v1");
     expect(layout).toContain('"base-blue"');
+    // Both boot scripts must accept base-blue on testnet and fall back to localStorage when
+    // ?palette= is absent on active surfaces (e.g. ?surface=telegram).
+    expect(layout).not.toContain('var valid=["cyan","purple","blue","red","green","brown","mono"];');
+    expect(layout).toContain("if(active&&validAll.indexOf(pal)>=0)");
   });
 
   it("panel-theme.tsx accepts base-blue", () => {

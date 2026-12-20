@@ -221,7 +221,7 @@ describe("in-page Fazer Send Wizard extension integration", () => {
     expect(webSync).not.toContain("token:");
     expect(webSync).not.toContain("accessToken");
 
-    for (const file of ["src/float.ts", "src/popup.ts", "src/panel.ts", "src/content.ts", "src/pay-modal.ts"]) {
+    for (const file of ["src/float.ts", "src/panel.ts", "src/content.ts", "src/pay-modal.ts"]) {
       const source = readExtension(file);
       expect(source, file).toContain("SYNC_KEY");
       expect(source, file).not.toContain("document.cookie");
@@ -284,9 +284,9 @@ describe("in-page Fazer Send Wizard extension integration", () => {
     }
     expect(content).toContain("var(--fazer-surface-card");
     expect(content).toContain("var(--fazer-accent-rgb, 49 92 255)");
-    expect(content).toContain("SURFACE_THEMES[sync.theme]");
+    expect(content).not.toContain("applySheetTheme");
 
-    for (const file of ["public/panel.html", "public/popup.html", "public/float.html"]) {
+    for (const file of ["public/panel.html", "public/float.html"]) {
       const shell = readExtension(file);
       expect(shell, file).toContain('src="fazer-icon-3d.svg"');
       expect(shell, file).toContain('<span class="boot-wordmark">Fazer</span>');

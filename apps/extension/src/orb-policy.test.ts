@@ -42,7 +42,7 @@ test("isXHost and extension registration scope X DOM injection strictly to X", (
 
   const content = readFileSync(new URL("./content.ts", import.meta.url), "utf8");
   assert.ok(content.includes("payButtonFor(X_SITE, teardown"));
-  assert.ok(content.includes("onBeforeOpen: closeSheet"));;
+  assert.equal(content.includes("onBeforeOpen: closeSheet"), false);
   assert.ok(content.includes("observer.observe(document.documentElement, { childList: true, subtree: true })"));
   assert.ok(content.includes('themeObserver.observe(document.body, { attributes: true, attributeFilter: ["style", "class"] })'));
   // Re-observing the same target with one observer would replace the childList registration.
@@ -183,20 +183,17 @@ test("the orb never carries a wallet surface of its own outside the display mode
   assert.equal(messages.includes("OPEN_IN"), false, "no open-in storage key survives in the protocol");
 });
 
-test("the orb click in floating mode toggles the in-page sheet, with no host-site allowlist gating it", () => {
+test("the orb click opens the Side Panel directly, with no in-page wallet sheet", () => {
   const content = readFileSync(new URL("./content.ts", import.meta.url), "utf8");
   const fnStart = content.indexOf("function openOrbWallet()");
   assert.ok(fnStart > -1, "openOrbWallet exists");
   const fnEnd = content.indexOf("\n}\n", fnStart);
   assert.ok(fnEnd > fnStart, "openOrbWallet has a body");
   const fn = content.slice(fnStart, fnEnd);
-  // The floating-mode action is the sheet toggle: open when closed, close when open.
-  assert.ok(fn.includes("openSheet()"), "the orb opens the in-page sheet");
-  assert.ok(fn.includes("closeSheet()"), "the orb closes an open sheet");
-  // The sheet mounts on every web page: no host-origin allowlist may gate the click or the mount.
-  assert.equal(content.includes("ALLOWED_EMBED_ORIGINS"), false, "no host allowlist gates the wallet sheet");
-  // The sheet iframe is the extension's own page, which no host CSP can block.
-  assert.ok(content.includes('extensionUrl(`float.html'), "the sheet frames the extension page");
+  assert.ok(fn.includes("OPEN_SIDE_PANEL_MESSAGE"), "the orb asks the worker to open the Side Panel");
+  assert.equal(content.includes("openSheet("), false, "the in-page floating wallet sheet is removed");
+  assert.equal(content.includes("sheetHost"), false, "the in-page floating wallet host is removed");
+  assert.equal(content.includes("ALLOWED_EMBED_ORIGINS"), false, "no host allowlist gates the orb");
 });
 
 test("the mic permission helper never borrows the toolbar wallet popup", () => {
@@ -211,19 +208,13 @@ test("the mic permission helper never borrows the toolbar wallet popup", () => {
   assert.equal(popupRegion.includes("popup.html"), false, "the helper never opens the toolbar wallet popup");
 });
 
-test("sticky panel-era action state stays pinned off and the dead open-in key is dropped", () => {
-  // chrome.action.setPopup and setPanelBehavior persist across sessions, so a user who once picked
-  // the side panel through the removed preference would keep it forever without this enforcement.
-  // The action popup itself now follows the display mode on every startup instead of a fixed pin.
+test("Side Panel is pinned on action click and legacy popup/mode keys are dropped", () => {
   const background = readFileSync(new URL("./background.ts", import.meta.url), "utf8");
   assert.ok(
-    background.includes("setPanelBehavior({ openPanelOnActionClick: false })"),
-    "panel-on-action-click is pinned off",
+    background.includes("setPanelBehavior({ openPanelOnActionClick: true })"),
+    "Side Panel opens natively on toolbar click",
   );
-  assert.equal(background.includes("openPanelOnActionClick: true"), false, "the panel never hijacks the toolbar icon");
-  assert.ok(background.includes('chrome.storage.local.remove("openIn")'), "the dead preference key is dropped");
-  assert.ok(
-    background.includes("readExtensionMode().then((mode) => applyExtensionMode(mode))"),
-    "the persisted display mode is re-applied on every startup",
-  );
+  assert.ok(background.includes('chrome.action.setPopup({ popup: "" })'), "stale action popup override is cleared");
+  assert.ok(background.includes('"openIn"'), "dead openIn preference key is dropped");
+  assert.ok(background.includes('"extensionMode"'), "dead extensionMode preference key is dropped");
 });

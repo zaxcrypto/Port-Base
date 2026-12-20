@@ -66,6 +66,15 @@ describe("SwipeableRow GPU-driven drag", () => {
     expect(src).toContain('window.addEventListener("blur", cancel)');
     expect(src).toContain('window.addEventListener("pointerup", terminate)');
   });
+
+  it("anchors drag at capture point and disables CSS transition synchronously for smooth iOS drags", () => {
+    expect(src).toContain("anchorX: 0");
+    expect(src).toContain("state.anchorX = event.clientX;");
+    expect(src).toContain('fgRef.current.style.transition = "none";');
+    expect(src).toContain('fgRef.current.style.willChange = "transform";');
+    expect(src).toContain('rootRef.current.style.touchAction = "none";');
+    expect(src).toContain("const dragDx = event.clientX - state.anchorX;");
+  });
 });
 
 describe("Android touch ghost-click and smoothness guards", () => {

@@ -6,17 +6,26 @@ import {
   ChevronRight,
   Copy,
   EyeOff,
+  Globe,
   KeyRound,
   Link2,
   Lock,
+  Move,
   Palette,
+  Puzzle,
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "@/components/dynamic-island-toast";
+import { Switch } from "@/components/ui/switch";
 import { useNetworkMode } from "@/lib/network-mode-client";
+import {
+  openExtensionOrbWebsites,
+  useFloatingButton,
+  useInExtensionFrame,
+} from "@/lib/use-floating-button";
 import { useLiveWallet } from "@/lib/use-live-wallet";
 import { DangerZoneSection } from "./delete-account-wizard";
 import { GoogleAccountRow } from "./google-account";
@@ -35,7 +44,8 @@ export type SettingsSectionId =
   | "security"
   | "privacy"
   | "accounts"
-  | "wallet";
+  | "wallet"
+  | "extension";
 
 export const SETTINGS_MENU: {
   id: SettingsSectionId;
@@ -61,6 +71,7 @@ export const SETTINGS_SECTION_SLUG: Record<SettingsSectionId, string> = {
   privacy: "privacy",
   accounts: "accounts",
   wallet: "wallet",
+  extension: "extension",
 };
 
 /** Reverse map for parsing /settings/<slug>; legacy slugs land on their canonical section. */
@@ -78,6 +89,7 @@ export const SETTINGS_SLUG_SECTION: Record<string, SettingsSectionId> = {
   privacy: "privacy",
   accounts: "accounts",
   wallet: "wallet",
+  extension: "extension",
 };
 
 export const settingsSectionPath = (id: SettingsSectionId): string =>
@@ -135,6 +147,38 @@ function WalletKeysRows() {
   );
 }
 
+function ExtensionSettingsRows() {
+  const floating = useFloatingButton();
+  return (
+    <>
+      {floating.visible !== null ? (
+        <Row
+          icon={<RowIcon icon={Move} />}
+          label="Floating Orb"
+          end={
+            <Switch
+              checked={floating.visible}
+              onCheckedChange={floating.set}
+              aria-label="Floating Orb"
+            />
+          }
+        />
+      ) : null}
+      <button
+        type="button"
+        onClick={openExtensionOrbWebsites}
+        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/40 active:bg-muted/60 transition-colors cursor-pointer select-none"
+      >
+        <span className="flex items-center gap-3 min-w-0">
+          <RowIcon icon={Globe} />
+          <span className="text-[15px] font-medium text-foreground truncate">Orb Websites</span>
+        </span>
+        <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" aria-hidden="true" />
+      </button>
+    </>
+  );
+}
+
 export function SettingsContent({
   activeSection,
   onSelectSection,
@@ -142,6 +186,7 @@ export function SettingsContent({
   activeSection: SettingsSectionId | null;
   onSelectSection: (section: SettingsSectionId | null) => void;
 }) {
+  const inExtensionFrame = useInExtensionFrame();
   return (
     <AnimatePresence mode="wait" initial={false}>
       {activeSection === null ? (
@@ -180,6 +225,29 @@ export function SettingsContent({
                 </li>
               );
             })}
+            {inExtensionFrame ? (
+              <li key="extension">
+                <button
+                  type="button"
+                  onClick={() => onSelectSection("extension")}
+                  className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-muted/40 active:bg-muted/60 transition-colors cursor-pointer select-none"
+                >
+                  <span className="flex items-center gap-3.5 min-w-0">
+                    <Puzzle
+                      className="size-[19px] text-foreground/85 shrink-0 stroke-[1.75]"
+                      aria-hidden="true"
+                    />
+                    <span className="text-[15px] font-medium text-foreground truncate">
+                      Extension
+                    </span>
+                  </span>
+                  <ChevronRight
+                    className="size-4 text-muted-foreground/70 shrink-0"
+                    aria-hidden="true"
+                  />
+                </button>
+              </li>
+            ) : null}
           </ul>
 
           <NetworkModeSection />
@@ -223,6 +291,10 @@ export function SettingsContent({
             <Group id="accounts" title="Connected Accounts">
               <GoogleAccountRow />
               <PlatformAccountRows />
+            </Group>
+          ) : activeSection === "extension" ? (
+            <Group id="extension" title="Extension">
+              <ExtensionSettingsRows />
             </Group>
           ) : (
             <Group id="wallet" title="Wallet & Keys">

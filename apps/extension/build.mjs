@@ -47,7 +47,7 @@ rmSync("dist", { recursive: true, force: true });
 const { execFileSync } = await import("node:child_process");
 execFileSync(process.execPath, ["scripts/gen-orb-token-icons.mjs"], { stdio: "inherit" });
 await build({
-  entryPoints: ["src/content.ts", "src/farcaster.ts", "src/github.ts", "src/discord.ts", "src/gmail.ts", "src/background.ts", "src/panel.ts", "src/popup.ts", "src/float.ts", "src/fazer-sync.ts", "src/offscreen.ts", "src/mic-permission.ts", "src/options.ts"],
+  entryPoints: ["src/content.ts", "src/farcaster.ts", "src/github.ts", "src/discord.ts", "src/gmail.ts", "src/background.ts", "src/panel.ts", "src/float.ts", "src/fazer-sync.ts", "src/offscreen.ts", "src/mic-permission.ts", "src/options.ts"],
   bundle: true,
   format: "iife",
   target: "chrome120",
@@ -62,7 +62,7 @@ await build({
 cpSync("public", "dist", { recursive: true });
 // The framed shells preconnect to the site while their own script still loads, so the iframe's
 // document fetch starts with a warm connection instead of paying the handshake up front.
-for (const html of ["popup.html", "panel.html", "float.html"]) {
+for (const html of ["panel.html", "float.html"]) {
   writeFileSync(`dist/${html}`, readFileSync(`dist/${html}`, "utf8").replaceAll("__WEB_ORIGIN__", webOrigin));
 }
 cpSync("src/offscreen.html", "dist/offscreen.html");

@@ -62,7 +62,7 @@ describe("panel deterministic bootstrap", () => {
   });
 
   it("uses one official branded loader in every extension shell without placeholder blocks", () => {
-    for (const file of ["public/float.html", "public/popup.html", "public/panel.html"]) {
+    for (const file of ["public/float.html", "public/panel.html"]) {
       const shell = readExtension(file);
       expect(shell.match(/class="boot"/g)).toHaveLength(1);
       expect(shell).toContain('href="boot.css"');

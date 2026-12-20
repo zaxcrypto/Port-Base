@@ -38,7 +38,7 @@ export function WalletShellLayout({
         {/* Main Section with Tabs: Tokens (Default) & Activity */}
         <section
           aria-labelledby="wallet-tabs"
-          className="pt-1 px-4 sm:px-6 md:px-8 xl:px-4 xl:surface xl:rounded-[28px] xl:p-6 xl:mt-3 xl:shadow-sm"
+          className="pt-1 px-4 sm:px-6 md:px-8 xl:surface xl:rounded-[28px] xl:pt-3.5 xl:px-4 xl:pb-5 xl:mt-3 xl:shadow-sm"
         >
           {tabs}
         </section>

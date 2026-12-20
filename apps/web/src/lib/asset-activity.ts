@@ -152,17 +152,17 @@ export function paymentToScopedItems(payment: Payment, filter: AssetFilter): Sco
   const isRefund = payment.route === "escrow" && payment.status === "refunded";
   const kind: ScopedActivityKind = isRefund ? "refund" : payment.direction === "received" ? "received" : "sent";
   const label = payment.direction === "received" ? "Received" : isRefund ? "Refund" : "Sent";
-  const subtitle = payment.peer?.username
-    ? `@${payment.peer.username}`
-    : payment.counterparty?.handle
-      ? `@${payment.counterparty.handle}`
-      : payment.route === "wallet" && payment.to
-        ? `${payment.to.slice(0, 6)}...${payment.to.slice(-4)}`
-        : payment.status === "held"
-          ? "Pending claim"
-          : payment.status === "pending"
-            ? "Pending"
-            : null;
+  const rawHandle = payment.peer?.username ?? payment.counterparty?.handle ?? null;
+  const cleanHandle = rawHandle ? rawHandle.trim().replace(/^@+/, "") : "";
+  const subtitle = cleanHandle
+    ? `@${cleanHandle}`
+    : payment.route === "wallet" && payment.to
+      ? `${payment.to.slice(0, 6)}...${payment.to.slice(-4)}`
+      : payment.status === "held"
+        ? "Pending claim"
+        : payment.status === "pending"
+          ? "Pending"
+          : null;
   items.push({
     id: payment.id,
     kind,

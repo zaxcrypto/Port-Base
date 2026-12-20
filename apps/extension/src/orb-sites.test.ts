@@ -143,11 +143,9 @@ test("fullscreen auto-hide: content tracks fullscreenchange and exempts the tamp
   assert.ok(contentSrc.includes("tamperWatch.pause();"));
 });
 
-test("strict-CSP sheet fallback arms a watchdog and posts FLOAT_ALIVE from float.html", () => {
-  assert.ok(contentSrc.includes("createSheetAliveWatch"));
-  assert.ok(contentSrc.includes("sheetAliveWatch.arm();"));
-  assert.ok(contentSrc.includes("handleSheetFrameBlocked"));
-  assert.ok(contentSrc.includes("ORB_CSP_FALLBACK_MESSAGE"));
+test("orb click opens the Side Panel directly while float.html keeps FLOAT_ALIVE for the pay modal", () => {
+  assert.ok(contentSrc.includes("OPEN_SIDE_PANEL_MESSAGE"));
+  assert.equal(contentSrc.includes("createSheetAliveWatch"), false);
   assert.ok(floatSrc.includes("FLOAT_ALIVE_MESSAGE"));
   assert.ok(floatSrc.includes("window.parent.postMessage({ type: FLOAT_ALIVE_MESSAGE }"));
   assert.equal(ORB_CSP_FALLBACK_MESSAGE, "fazer/orb-csp-fallback");
@@ -169,4 +167,6 @@ test("options page sends the sync message and worker re-registers on prefs chang
   assert.ok(backgroundSrc.includes("ORB_SITES_SYNC_MESSAGE"));
   assert.ok(backgroundSrc.includes("ORB_OPEN_OPTIONS_MESSAGE"));
   assert.ok(backgroundSrc.includes("chrome.runtime.openOptionsPage"));
+  const bridgeSrc = readFileSync(new URL("./settings-bridge.ts", import.meta.url), "utf8");
+  assert.ok(bridgeSrc.includes("ORB_OPEN_OPTIONS_MESSAGE"));
 });

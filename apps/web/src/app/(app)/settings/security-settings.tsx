@@ -214,6 +214,7 @@ export function SecuritySettings({
     setProblem(null);
     setSaving(true);
     try {
+      let savedResponse;
       if (twoFactorEnabled) {
         // With 2FA on, one FAZER_WIZARD step-up challenge is the approval itself: the helper
         // answers STEP_UP_2FA_REQUIRED with a single-use token, and the server treats it as the
@@ -222,12 +223,20 @@ export function SecuritySettings({
         // Locked channels never go back on through a stale draft.
         delete payload.xReplies;
         delete payload.telegramBot;
-        set(await putWithMfaStepUp(payload));
+        savedResponse = await putWithMfaStepUp(payload);
       } else {
-        set(await approver.run({ type: "settings", ...next }, (approval) => put({ ...next, ...approval })));
+        savedResponse = await approver.run({ type: "settings", ...next }, (approval) => put({ ...next, ...approval }));
       }
+      set(savedResponse);
       setDraft(null);
-      window.dispatchEvent(new Event("fazer:settings-updated"));
+      window.dispatchEvent(
+        new CustomEvent("fazer:settings-updated", {
+          detail: {
+            appLockEnabled: savedResponse.settings.appLockEnabled,
+            appLockTimeoutMinutes: savedResponse.settings.appLockTimeoutMinutes,
+          },
+        }),
+      );
       toast.success("Settings saved.");
     } catch (error) {
       if (!(error instanceof ApprovalStopped && error.reason === "cancelled")) setProblem(toProblem(error, onAnotherSite));

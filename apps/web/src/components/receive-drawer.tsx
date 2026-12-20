@@ -22,9 +22,39 @@ function shortWalletAddress(value: string) {
   return value.length > 12 ? `${value.slice(0, 4)}...${value.slice(-4)}` : value;
 }
 
+async function copyTextReliable(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback for iOS WKWebView / Telegram Mini App.
+    }
+  }
+  if (typeof document === "undefined") return false;
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.left = "-9999px";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function ReceiveQrPanel({
   address,
   copied,
+  pulseKey,
   onCopy,
   icons,
   caption,
@@ -34,6 +64,7 @@ function ReceiveQrPanel({
 }: {
   address: string | null;
   copied: boolean;
+  pulseKey: number;
   onCopy: () => void;
   icons: ReactNode;
   caption?: string;
@@ -47,7 +78,7 @@ function ReceiveQrPanel({
       <div className="mt-3 w-full max-w-[340px] rounded-[32px] bg-white dark:bg-[#12151c] border border-slate-200/80 dark:border-white/10 shadow-sm px-5 pt-5 pb-4 flex flex-col items-center">
         {address ? (
           <div className="relative w-full aspect-square text-[#0f1419] dark:text-white/95">
-            <DottedQrCode value={address} label="Wallet QR code" className="size-full" active={copied} />
+            <DottedQrCode value={address} label="Wallet QR code" className="size-full" active={copied} pulseKey={pulseKey} />
             <ReceiveQrEmblem fixedIcon={emblemIcon} fixedAlt={emblemAlt} />
           </div>
         ) : (
@@ -136,6 +167,7 @@ export function ReceiveDrawer({
   const [selectedNetwork, setSelectedNetwork] = useState<ReceiveNetwork | null>(null);
   const [evmScope, setEvmScope] = useState<"arc" | "other">("arc");
   const [copied, setCopied] = useState(false);
+  const [copyPulseKey, setCopyPulseKey] = useState(0);
 
   const evmAddress = address || liveWallet?.address || null;
   const evmChainAddress = liveWallet?.evmChainAddress || null;
@@ -157,6 +189,7 @@ export function ReceiveDrawer({
     setSelectedNetwork(null);
     setEvmScope("arc");
     setCopied(false);
+    setCopyPulseKey(0);
     onClose();
   };
 
@@ -177,6 +210,7 @@ export function ReceiveDrawer({
       if (e.key === "Escape" && isOpen) {
         setSelectedNetwork(null);
         setCopied(false);
+        setCopyPulseKey(0);
         onClose();
       }
     };
@@ -188,12 +222,9 @@ export function ReceiveDrawer({
 
   const handleCopy = async () => {
     if (!activeAddress) return;
-    try {
-      await navigator.clipboard.writeText(activeAddress);
-      setCopied(true);
-    } catch {
-      // ignore
-    }
+    await copyTextReliable(activeAddress);
+    setCopied(true);
+    setCopyPulseKey((k) => k + 1);
   };
 
   if (!mounted) return null;
@@ -230,6 +261,7 @@ export function ReceiveDrawer({
               emblemAlt={emblemAlt}
               address={evmAddress}
               copied={copied}
+              pulseKey={copyPulseKey}
               onCopy={handleCopy}
               icons={
                 <Image
@@ -274,6 +306,7 @@ export function ReceiveDrawer({
                 onClick={() => {
                   setSelectedNetwork(null);
                   setCopied(false);
+                  setCopyPulseKey(0);
                 }}
                 aria-label="Back to network selection"
                 className="p-1.5 -ml-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-pointer"
@@ -380,6 +413,7 @@ export function ReceiveDrawer({
               emblemAlt={emblemAlt}
                   address={activeAddress}
                   copied={copied}
+                  pulseKey={copyPulseKey}
                   onCopy={handleCopy}
                   icons={
                     selectedNetwork === "solana" ? (

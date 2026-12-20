@@ -94,7 +94,7 @@ test("v0.2.8 notifications proxy allowlist: full read, mark-read and clear, noth
 
 test("proxy requests still require a bundled iframe-host sender URL", () => {
   const extBase = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
-  assert.equal(isIframeHostSenderUrl(`${extBase}popup.html`, extBase), true);
+  assert.equal(isIframeHostSenderUrl(`${extBase}popup.html`, extBase), false);
   assert.equal(isIframeHostSenderUrl(`${extBase}panel.html`, extBase), true);
   assert.equal(isIframeHostSenderUrl(`${extBase}float.html`, extBase), true);
   for (const url of [

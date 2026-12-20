@@ -532,11 +532,11 @@ export function isAllowedProxyRequest(method: string, pathAndQuery: string): boo
   return false;
 }
 
-const ALLOWED_IFRAME_HOST_PATHS = new Set(["/popup.html", "/panel.html", "/float.html"]);
+const ALLOWED_IFRAME_HOST_PATHS = new Set(["/panel.html", "/float.html"]);
 
 /**
- * Least-privilege sender check for `FAZER_API_PROXY_REQUEST`: only the three extension
- * iframe host documents (`popup.html`, `panel.html`, `float.html`) may proxy Fazer API calls
+ * Least-privilege sender check for `FAZER_API_PROXY_REQUEST`: only the bundled extension
+ * iframe host documents (`panel.html`, `float.html`) may proxy Fazer API calls
  * through the background service worker (never `offscreen.html`, `mic-permission.html`, or web tabs).
  */
 export function isIframeHostSenderUrl(senderUrl: unknown, extensionBaseUrl: string): boolean {

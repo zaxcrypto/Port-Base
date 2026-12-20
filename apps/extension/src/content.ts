@@ -1,7 +1,7 @@
 declare const IS_PRODUCTION: boolean;
 
 import { createOrbTamperWatch } from "./orb-tamper-watch.ts";
-import { applyBrandVars, FAZER_LOGO_PALETTE, SURFACE_THEMES } from "./brand.ts";
+import { applyBrandVars, FAZER_LOGO_PALETTE } from "./brand.ts";
 import { DOT, payButtonFor, svg } from "./pay-button.ts";
 import { X_SITE } from "./x-site.ts";
 import { createXProfileWidget, xProfileFetchMessage } from "./x-profile-widget.ts";
@@ -14,14 +14,11 @@ import {
 } from "./x-profile-shared.ts";
 import {
   asFloatingPrefs,
-  asSheetSpot,
   asSyncHint,
   DEFAULT_SYNC_HINT,
   FLOATING_KEY,
   type FloatingPrefs,
   type FloatingSpot,
-  SHEET_KEY,
-  type SheetSpot,
   SYNC_KEY,
   type SyncHint,
 } from "./messages.ts";
@@ -70,29 +67,17 @@ import {
 } from "./extension-context.ts";
 import {
   createOrbActiveResources,
-  createSheetAliveWatch,
   isDocumentFullscreen,
-  isFloatAliveMessage,
-  ORB_CSP_FALLBACK_MESSAGE,
 } from "./orb-lifecycle.ts";
-import {
-  asExtensionMode,
-  EXT_MODE_KEY,
-  isFloatingCloseMessage,
-  isFloatingToggleMessage,
-  ORB_OPEN_POPUP_MESSAGE,
-  type ExtensionMode,
-} from "./extension-mode.ts";
+import { OPEN_SIDE_PANEL_MESSAGE } from "./extension-mode.ts";
 
 /** Website origin, injected at build time (FAZER_WEB_ORIGIN). */
 declare const WEB_ORIGIN: string;
 
 /**
  * Fazer across the web & on x.com: a persistent floating Fazer orb on top-level web pages (dimming to 50%
- * opacity after 10s idle while closed), plus an X profile Pay button when browsing x.com. What an orb
- * press opens follows the extension display mode (extension-mode.ts): the in-page floating sheet in
- * `floating` mode, the toolbar popup through the background worker in `popup` mode - never both at
- * once. The orb itself stays mounted either way for notifications and calls. The Fazer website holds
+ * opacity after 10s idle while closed), plus an X profile Pay button when browsing x.com. Pressing the
+ * orb opens Chrome's Side Panel directly - the extension's single wallet surface. The Fazer website holds
  * every wallet, key, and money flow.
  */
 
@@ -104,7 +89,6 @@ function initFloatingOrb(): void {
   // The Pay button, in a profile's row of round buttons (x-site.ts), strictly scoped to X.
   const pay = onX
     ? payButtonFor(X_SITE, teardown, {
-        onBeforeOpen: closeSheet,
         // A direct-cookie payment inside the wizard settles server-side: tell the worker to drop
         // this profile's cached payload and refresh Zone B in place instead of waiting out the TTL.
         onAfterClose: () => {
@@ -346,23 +330,19 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
 
   /** The floating button's settings, from local storage; null until read, so a button that's off never flashes up. */
   let prefs: FloatingPrefs | null = null;
-  /** Which surface an orb press opens, mirrored from the mode the worker owns. */
-  let extensionMode: ExtensionMode = "floating";
   const pendingNotifyItems: OrbNotificationItem[] = [];
 
-  void readLocalStorage([FLOATING_KEY, SHEET_KEY, SYNC_KEY, EXT_MODE_KEY]).then((stored) => {
+  void readLocalStorage([FLOATING_KEY, SYNC_KEY]).then((stored) => {
     prefs = asFloatingPrefs(stored[FLOATING_KEY]);
-    sheetSpot = asSheetSpot(stored[SHEET_KEY]);
     const previousMode = sync.networkMode;
     sync = asSyncHint(stored[SYNC_KEY]);
-    extensionMode = asExtensionMode(stored[EXT_MODE_KEY]);
     applySyncedBrand();
     if (sync.networkMode !== previousMode) xProfileWidget?.setNetworkMode(sync.networkMode);
     xProfileWidget?.setSignedIn(sync.signedIn);
     syncOrbActiveState();
   });
 
-  // Changed in the settings, or moved in another X tab.
+  // Changed in the settings, or moved in another tab.
   const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string): void => {
     if (area !== "local") return;
     if (SYNC_KEY in changes) {
@@ -374,13 +354,6 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
       if (sync.networkMode !== previousMode) xProfileWidget?.setNetworkMode(sync.networkMode);
       xProfileWidget?.setSignedIn(sync.signedIn);
     }
-    if (EXT_MODE_KEY in changes) {
-      extensionMode = asExtensionMode(changes[EXT_MODE_KEY].newValue);
-      // The popup is now the one wallet surface, so a sheet left open here closes at once.
-      if (extensionMode === "popup") closeSheet();
-    }
-    // For the next time it opens: an open wallet stays where it is.
-    if (SHEET_KEY in changes) sheetSpot = asSheetSpot(changes[SHEET_KEY].newValue);
     if (!(FLOATING_KEY in changes)) return;
     prefs = asFloatingPrefs(changes[FLOATING_KEY].newValue);
     syncOrbActiveState();
@@ -481,7 +454,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   let activeNotifyItem: OrbNotificationItem | null = null;
 
   const orbPill = createOrbPillController({
-    isPanelOpen: () => sheetOpen,
+    isPanelOpen: () => false,
     onShow: (summary, item) => {
       activeNotifyItem = item;
       activeNotifyRoute = resolveOrbNotificationRoute(item);
@@ -553,7 +526,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
    * of the call pill's own lifecycle and ring timers.
    */
   const toastStack = createOrbToastStackController({
-    isPanelOpen: () => sheetOpen,
+    isPanelOpen: () => false,
     onRender: (view) => {
       notifyStackDom.render(view);
       if (typeof IS_PRODUCTION !== "undefined" && !IS_PRODUCTION) {
@@ -594,25 +567,15 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   walletButton.addEventListener("blur", () => idle.setFocused(false));
 
   /**
-   * The orb's one wallet action, routed by the display mode: in `floating` mode it toggles the
-   * in-page wallet sheet (framed through the extension's own CSP-exempt page, so no site's CSP can
-   * block it); in `popup` mode it asks the worker to open the toolbar popup and never touches the
-   * sheet, so the two surfaces can never be open at once.
+   * The orb's one wallet action: opens Chrome's Side Panel directly (the single extension wallet
+   * surface). Notifications and live calls stay on the orb itself.
    */
   function openOrbWallet(): void {
     if (!extensionContextValid()) return teardown();
     idle.notifyInteraction();
     orbPill.onPanelOpen();
     toastStack.onPanelOpen();
-    if (extensionMode === "popup") {
-      void sendRuntimeMessage({ type: ORB_OPEN_POPUP_MESSAGE });
-      return;
-    }
-    if (sheetOpen) {
-      closeSheet();
-      return;
-    }
-    openSheet();
+    void sendRuntimeMessage({ type: OPEN_SIDE_PANEL_MESSAGE });
     // Restart the ring even on a quick second press.
     clearTimeout(ringDone);
     delete walletButton.dataset.opened;
@@ -711,11 +674,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     const orb = walletOrb.getBoundingClientRect();
     const x = orb.left + orb.width / 2;
     const y = orb.top + orb.height / 2;
-    let target = pointer;
-    if (sheetOpen) {
-      const card = sheetHost.getBoundingClientRect();
-      target = { x: card.left + card.width / 2, y: card.top + card.height / 2 };
-    }
+    const target = pointer;
     let dx = 0;
     let dy = 0;
     const distance = target ? Math.hypot(target.x - x, target.y - y) : 0;
@@ -757,331 +716,14 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   /** The pill's width: its label's, which X's own font sets once it loads. */
   let pillWidth = 0;
 
-  // The wallet on X: with "On X" chosen (the default), the wallet button opens the wallet right on the page,
-  // as a card that grows out of the button and can be dragged anywhere by its top bar. The card frames an
-  // extension page (float.html) that frames the Fazer website, so X's page can't talk to the website or pass
-  // for the extension. The website sees that it's inside x.com and asks for more there, since X's page could
-  // cover the card: a passkey on every payment, and Send only while the browser reports it in plain view.
-
-  const SHEET_WIDTH = 380;
-  /** The wallet popup's 600 for the website, and the bar above it. */
-  const SHEET_HEIGHT = 626;
-  /** Kept clear between the card and the window's edges. */
-  const SHEET_EDGE = 8;
-  /** Between the card and the wallet button. */
-  const SHEET_GAP = 12;
-
-  const SHEET_STYLE = `
-:host { all: initial; position: fixed; z-index: 2147483647; display: block; }
-:host([hidden]) { display: none; }
-.card {
-  position: relative; box-sizing: border-box; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden;
-  border-radius: 20px; background: var(--dots-sheet-bg);
-  box-shadow: 0 0 0 1px var(--dots-sheet-edge), 0 24px 60px -12px rgb(0 0 0 / 0.45), 0 8px 20px -8px rgb(0 0 0 / 0.25);
-}
-.bar {
-  position: relative; flex: none; display: grid; place-items: center; height: 36px;
-  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
-}
-:host([data-dragging]) .bar { cursor: grabbing; }
-.brand { position: absolute; left: 13px; display: inline-flex; align-items: center; gap: 6px; color: var(--dots-sheet-ink); pointer-events: none; }
-.brand img { display: block; width: 16px; height: 16px; border-radius: 4.5px; flex: none; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.08); }
-.brand-title { font: 600 13px/1 "Outfit", TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.025em; font-kerning: normal; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: geometricPrecision; opacity: 0.92; }
-.grip { width: 36px; height: 4px; border-radius: 9999px; background: var(--dots-sheet-grip); }
-.close {
-  position: absolute; top: 7px; right: 6px; display: grid; place-items: center; box-sizing: border-box;
-  width: 22px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 9999px;
-  background: transparent; color: var(--dots-sheet-grip); cursor: pointer; -webkit-tap-highlight-color: transparent;
-}
-.close:hover { background: var(--dots-sheet-hover); color: var(--dots-sheet-ink); }
-.close:focus-visible { outline: 2px solid var(--fazer-ring); outline-offset: 1px; }
-.close svg { width: 14px; height: 14px; pointer-events: none; }
-iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
-/* The orb's own brand, over the card while it grows out of the orb and shrinks back in. Gone otherwise, so
-   nothing is left over the website, which only lets Send work while nothing is drawn over it. */
-.skin { position: absolute; inset: 0; z-index: 1; background: var(--fazer-sphere, ${DOT}); opacity: 0; pointer-events: none; }
-.skin[hidden] { display: none; }
-/* The pointer stays with the bar while it drags, even across the website's frame. */
-:host([data-dragging]) iframe { pointer-events: none; }
-@media print { :host { display: none; } }
-`;
-
-  function closeIcon(): SVGSVGElement {
-    return svg(
-      "svg",
-      {
-        viewBox: "0 0 24 24",
-        fill: "none",
-        stroke: "currentColor",
-        "stroke-width": "2.5",
-        "stroke-linecap": "round",
-        "aria-hidden": "true",
-      },
-      svg("path", { d: "M6 6l12 12M18 6L6 18" }),
-    );
-  }
-
-  const sheetHost = document.createElement("div");
-  sheetHost.dataset.dotsPay = "sheet";
-  sheetHost.hidden = true;
-  const sheetRoot = sheetHost.attachShadow({ mode: "closed" });
-  const sheetCard = document.createElement("div");
-  sheetCard.className = "card";
-  sheetCard.setAttribute("role", "dialog");
-  sheetCard.setAttribute("aria-label", "Your Fazer wallet");
-  const sheetBar = document.createElement("div");
-  sheetBar.className = "bar";
-  sheetBar.title = "Drag to move";
-  const sheetGrip = document.createElement("span");
-  sheetGrip.className = "grip";
-  const closeButton = document.createElement("button");
-  closeButton.type = "button";
-  closeButton.className = "close";
-  closeButton.title = "Close";
-  closeButton.setAttribute("aria-label", "Close your Fazer wallet");
-  closeButton.append(closeIcon());
-  const sheetBrand = span("brand");
-  const sheetLogo = document.createElement("img");
-  sheetLogo.src = extensionUrl("fazer-icon-3d.svg") ?? "";
-  sheetLogo.alt = "";
-  sheetLogo.draggable = false;
-  const sheetTitle = span("brand-title");
-  sheetTitle.textContent = "Fazer";
-  sheetBrand.append(sheetLogo, sheetTitle);
-  sheetBar.append(sheetBrand, sheetGrip, closeButton);
-  const sheetSkin = document.createElement("div");
-  sheetSkin.className = "skin";
-  sheetSkin.hidden = true;
-  sheetCard.append(sheetBar, sheetSkin);
-  const sheetStyle = document.createElement("style");
-  sheetStyle.textContent = SHEET_STYLE;
-  sheetRoot.append(sheetStyle, sheetCard);
-  applySyncedBrand();
-
-  /** The website's frame: made on the first open and kept while the card is closed, so it opens again at once. */
-  let sheetFrame: HTMLIFrameElement | null = null;
-  /** Where the card was dragged to, from local storage; null opens it beside the wallet button. */
-  let sheetSpot: SheetSpot | null = null;
-  let sheetOpen = false;
-  /** The card's opening or closing, and its skin's, so a quick second press cancels them rather than stacking more. */
-  let sheetMotion: Animation | null = null;
-  let skinMotion: Animation | null = null;
-  /** A drag of the card by its bar: where on the card it took hold, and where it started. */
-  let sheetDrag: { id: number; grabX: number; grabY: number; startX: number; startY: number } | null = null;
-
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-
-  /** As big as the wallet popup, or as fits the window. */
-  function sheetSize(): { w: number; h: number } {
-    const view = document.documentElement;
-    return { w: Math.min(SHEET_WIDTH, view.clientWidth - 2 * SHEET_EDGE), h: Math.min(SHEET_HEIGHT, view.clientHeight - 2 * SHEET_EDGE) };
-  }
-
-  /** How far a card of this size can move across and down the window, from the edge margin. */
-  function sheetRange(w: number, h: number): { x: number; y: number } {
-    const view = document.documentElement;
-    return { x: Math.max(0, view.clientWidth - w - 2 * SHEET_EDGE), y: Math.max(0, view.clientHeight - h - 2 * SHEET_EDGE) };
-  }
-
-  /** Beside the wallet button, lined up with its outer edge: above it if there's room, otherwise next to it. */
-  function besideButton(w: number, h: number): { x: number; y: number } {
-    const view = document.documentElement;
-    if (!walletHost.isConnected) return { x: view.clientWidth - w - 3 * SHEET_EDGE, y: view.clientHeight - h - 3 * SHEET_EDGE };
-    const button = walletHost.getBoundingClientRect();
-    const right = button.left + button.width / 2 > view.clientWidth / 2;
-    const above = button.top - SHEET_GAP - h;
-    if (above >= SHEET_EDGE) return { x: right ? button.right - w : button.left, y: above };
-    return { x: right ? button.left - SHEET_GAP - w : button.right + SHEET_GAP, y: button.bottom - h };
-  }
-
-  function spotPosition(spot: SheetSpot, w: number, h: number): { x: number; y: number } {
-    const range = sheetRange(w, h);
-    return { x: SHEET_EDGE + spot.x * range.x, y: SHEET_EDGE + spot.y * range.y };
-  }
-
-  /** Put the card here, kept inside the window at the size that fits. */
-  function fitSheet(x: number, y: number): void {
-    const { w, h } = sheetSize();
-    const range = sheetRange(w, h);
-    const host = sheetHost.style;
-    host.left = `${clamp(x, SHEET_EDGE, SHEET_EDGE + range.x)}px`;
-    host.top = `${clamp(y, SHEET_EDGE, SHEET_EDGE + range.y)}px`;
-    host.width = `${w}px`;
-    host.height = `${h}px`;
-  }
-
-  /**
-   * The card grows out of the orb and shrinks back into it, as one shape: from the orb's own box, round and
-   * Fazer blue, to the card where it sits. Without the orb on the page, or with reduced motion, it fades.
-   */
-  function morph(opening: boolean): Animation {
-    sheetMotion?.cancel();
-    skinMotion?.cancel();
-    if (reducedMotion.matches || !walletHost.isConnected) {
-      sheetSkin.hidden = true;
-      const fade = opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }];
-      return sheetCard.animate(fade, { duration: opening ? 140 : 110, easing: "linear", fill: opening ? "none" : "forwards" });
-    }
-    const orb = walletOrb.getBoundingClientRect();
-    const card = sheetHost.getBoundingClientRect();
-    const orbShape = {
-      transform: `translate(${orb.left - card.left}px, ${orb.top - card.top}px) scale(${orb.width / card.width}, ${orb.height / card.height})`,
-      borderRadius: "50%",
-    };
-    const cardShape = { transform: "none", borderRadius: "20px" };
-    const duration = opening ? 480 : 300;
-    sheetCard.style.transformOrigin = "0 0";
-    sheetSkin.hidden = false;
-    // Blue while it's small, the card as it opens up; the reverse on the way back.
-    skinMotion = sheetSkin.animate(
-      opening
-        ? [{ opacity: 1 }, { opacity: 1, offset: 0.12 }, { opacity: 0, offset: 0.55 }, { opacity: 0 }]
-        : [{ opacity: 0 }, { opacity: 0, offset: 0.3 }, { opacity: 1, offset: 0.8 }, { opacity: 1 }],
-      { duration, easing: "linear", fill: opening ? "none" : "forwards" },
-    );
-    if (opening) {
-      const skin = skinMotion;
-      skin.finished.then(
-        () => {
-          if (skinMotion === skin) sheetSkin.hidden = true;
-        },
-        () => { },
-      );
-    }
-    return sheetCard.animate(opening ? [orbShape, cardShape] : [cardShape, orbShape], {
-      duration,
-      easing: opening ? "cubic-bezier(0.16, 1, 0.3, 1)" : "cubic-bezier(0.5, 0, 0.75, 0.2)",
-      fill: opening ? "none" : "forwards",
-    });
-  }
-
-  function applySheetTheme(): void {
-    const colors = SURFACE_THEMES[sync.theme];
-    sheetHost.style.setProperty("--dots-sheet-bg", colors.bg);
-    sheetHost.style.setProperty("--dots-sheet-edge", colors.edge);
-    sheetHost.style.setProperty("--dots-sheet-grip", colors.grip);
-    sheetHost.style.setProperty("--dots-sheet-hover", colors.hover);
-    sheetHost.style.setProperty("--dots-sheet-ink", colors.ink);
-  }
 
   function applySyncedBrand(): void {
     applyBrandVars(walletHost, FAZER_LOGO_PALETTE, sync.theme);
     applyBrandVars(notifyHost, FAZER_LOGO_PALETTE, sync.theme);
-    applyBrandVars(sheetHost, FAZER_LOGO_PALETTE, sync.theme);
-    applySheetTheme();
   }
 
-  function openSheet(): void {
-    const theme = sync.theme;
-    applySheetTheme();
-    if (!sheetFrame) {
-      sheetFrame = document.createElement("iframe");
-      sheetFrame.title = "Fazer wallet";
-      sheetFrame.setAttribute(
-        "allow",
-        `publickey-credentials-get 'src' ${WEB_ORIGIN}; publickey-credentials-create 'src' ${WEB_ORIGIN}; clipboard-write 'src' ${WEB_ORIGIN}; camera 'src' ${WEB_ORIGIN}`,
-      );
-      const frameUrl = extensionUrl(`float.html?theme=${theme}`);
-      if (!frameUrl) return teardown();
-      sheetFrame.src = frameUrl;
-      sheetFrame.addEventListener("error", handleSheetFrameBlocked);
-      sheetCard.append(sheetFrame);
-      // Strict host-page CSP (or a missing web-accessible resource on a custom site) can block
-      // float.html entirely: give the frame a short window to prove it booted, then fall back.
-      sheetAliveWatch.arm();
-    }
-    sheetOpen = true;
-    idle.setPanelOpen(true);
-    orbPill.onPanelOpen();
-    sheetHost.hidden = false;
-    walletHost.dataset.open = "";
-    walletButton.setAttribute("aria-expanded", "true");
-    walletButton.setAttribute("aria-label", "Close your Fazer wallet");
-    // Outside X's own page tree and above all of it: X re-renders its tree, never the root element's children.
-    if (sheetHost.parentNode !== document.documentElement) document.documentElement.append(sheetHost);
-    const { w, h } = sheetSize();
-    const at = sheetSpot ? spotPosition(sheetSpot, w, h) : besideButton(w, h);
-    fitSheet(at.x, at.y);
-    sheetMotion = morph(true);
-    sheetFrame.focus();
-    lookSoon();
-  }
-
-  function closeSheet(restoreKeyboardFocus = false): void {
-    if (!sheetOpen) return;
-    sheetAliveWatch.cancel();
-    sheetOpen = false;
-    idle.setPanelOpen(false);
-    delete walletHost.dataset.open;
-    walletButton.setAttribute("aria-expanded", "false");
-    walletButton.setAttribute("aria-label", "Open your Fazer wallet");
-    if (restoreKeyboardFocus && walletHost.isConnected) {
-      walletButton.focus({ preventScroll: true });
-    } else {
-      walletButton.blur();
-    }
-    const motion = morph(false);
-    sheetMotion = motion;
-    lookSoon();
-    motion.finished.then(
-      () => {
-        if (sheetOpen) return;
-        sheetHost.hidden = true;
-        motion.cancel();
-        skinMotion?.cancel();
-        sheetSkin.hidden = true;
-      },
-      // Cancelled by opening again.
-      () => { },
-    );
-  }
-
-  closeButton.addEventListener("click", () => closeSheet(false));
-  sheetRoot.addEventListener("keydown", (event) => {
-    if ((event as KeyboardEvent).key === "Escape") closeSheet(true);
-  });
-
-  sheetBar.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || closeButton.contains(event.target as Node)) return;
-    const box = sheetHost.getBoundingClientRect();
-    sheetDrag = { id: event.pointerId, grabX: event.clientX - box.left, grabY: event.clientY - box.top, startX: event.clientX, startY: event.clientY };
-    sheetBar.setPointerCapture(event.pointerId);
-    sheetHost.dataset.dragging = "";
-  });
-
-  sheetBar.addEventListener("pointermove", (event) => {
-    if (!sheetDrag || event.pointerId !== sheetDrag.id) return;
-    fitSheet(event.clientX - sheetDrag.grabX, event.clientY - sheetDrag.grabY);
-  });
-
-  function endSheetDrag(event: PointerEvent): void {
-    if (!sheetDrag || event.pointerId !== sheetDrag.id) return;
-    const moved = Math.hypot(event.clientX - sheetDrag.startX, event.clientY - sheetDrag.startY) >= 3;
-    sheetDrag = null;
-    delete sheetHost.dataset.dragging;
-    if (!moved) return;
-    // Remembered as a share of the window's free space, so it stays put when the window changes size.
-    const box = sheetHost.getBoundingClientRect();
-    const range = sheetRange(box.width, box.height);
-    sheetSpot = {
-      x: range.x > 0 ? clamp((box.left - SHEET_EDGE) / range.x, 0, 1) : 0,
-      y: range.y > 0 ? clamp((box.top - SHEET_EDGE) / range.y, 0, 1) : 0,
-    };
-    if (!extensionContextValid()) return teardown();
-    void writeLocalStorage({ [SHEET_KEY]: sheetSpot });
-  }
-
-  sheetBar.addEventListener("pointerup", endSheetDrag);
-  sheetBar.addEventListener("pointercancel", endSheetDrag);
-
-  /** When the window changes size: the same spot if it was dragged to one, otherwise just kept inside it. */
-  function refitSheet(): void {
-    if (!sheetOpen || sheetDrag) return;
-    const box = sheetHost.getBoundingClientRect();
-    const { w, h } = sheetSize();
-    const at = sheetSpot ? spotPosition(sheetSpot, w, h) : { x: box.left, y: box.top };
-    fitSheet(at.x, at.y);
-  }
+  applySyncedBrand();
 
   /** Showing at the size X draws them, not opened out into a drawer, and not under a dialog. */
   function floating(button: HTMLElement): boolean {
@@ -1243,7 +885,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
       pillWidth = Math.max(walletLabel.scrollWidth, walletLabel.offsetWidth, 205);
       host.setProperty("--dots-pill", `${pillWidth}px`);
     }
-    if (pendingNotifyItems.length > 0 && !sheetOpen) {
+    if (pendingNotifyItems.length > 0) {
       const flushed = pendingNotifyItems.splice(0, pendingNotifyItems.length);
       deliverOrbNotificationItems(flushed);
     }
@@ -1278,7 +920,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
   const themeObserver = new MutationObserver(schedule);
 
   function deliverOrbNotificationItems(items: OrbNotificationItem[]): boolean {
-    if (sheetOpen || items.length === 0) return false;
+    if (items.length === 0) return false;
     if (!prefs) {
       pendingNotifyItems.push(...items);
       return true;
@@ -1304,19 +946,6 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
     if (isXProfileInvalidateMessage(message)) {
       xProfileWidget?.invalidate({ handle: message.handle ?? null, force: true });
       sendResponse({ invalidated: true });
-      return;
-    }
-    if (isFloatingToggleMessage(message)) {
-      // The toolbar click in floating mode, routed here by the worker: open when closed, close when open.
-      if (!extensionContextValid()) return;
-      if (sheetOpen) closeSheet();
-      else openSheet();
-      sendResponse({ toggled: true });
-      return;
-    }
-    if (isFloatingCloseMessage(message)) {
-      closeSheet();
-      sendResponse({ closed: true });
       return;
     }
     if (isOrbNotifyMessage(message)) {
@@ -1449,7 +1078,6 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
   function onFullscreenChange(): void {
     inFullscreen = isDocumentFullscreen(document);
     if (inFullscreen) {
-      closeSheet();
       walletHost.style.display = "none";
       notifyHost.style.display = "none";
       tamperWatch.pause();
@@ -1462,35 +1090,10 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
   }
 
   /**
-   * The sheet's frame either proves it booted (FLOAT_ALIVE ping from its own window) within
-   * SHEET_CSP_FALLBACK_MS, or the page's CSP blocked it and the worker opens the side panel
-   * instead so the user always gets a working wallet surface.
-   */
-  function handleSheetFrameBlocked(): void {
-    if (!sheetAliveWatch.isArmed()) return;
-    sheetAliveWatch.cancel();
-    closeSheet();
-    if (!extensionContextValid()) return teardown();
-    void sendRuntimeMessage({ type: ORB_CSP_FALLBACK_MESSAGE });
-  }
-
-  const sheetAliveWatch = createSheetAliveWatch({
-    setTimeoutFn: (fn, ms) => setTimeout(fn, ms),
-    clearTimeoutFn: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-    onExpired: handleSheetFrameBlocked,
-  });
-
-  function onFloatAliveMessage(event: MessageEvent): void {
-    if (isFloatAliveMessage(event.data, event.source, sheetFrame?.contentWindow)) {
-      sheetAliveWatch.cancel();
-    }
-  }
-
-  /**
    * Everything the orb needs only while it is shown: pointer tracking, geometry listeners,
-   * fullscreen handling, the blink timer, X's DOM observers, the float-alive listener and the
-   * live call-state query. A hidden orb attaches none of it; flipping the setting back on
-   * reattaches and remounts without a page reload.
+   * fullscreen handling, the blink timer, X's DOM observers and the live call-state query.
+   * A hidden orb attaches none of it; flipping the setting back on reattaches and remounts
+   * without a page reload.
    */
   const activeResources = createOrbActiveResources({
     win: window,
@@ -1500,7 +1103,7 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
       onPointerOut: (event) => onPointerOut(event as PointerEvent),
       onViewportGeometryChanged,
       onResizeSchedule: schedule,
-      onResizeRefit: refitSheet,
+      onResizeRefit: () => {},
       onFullscreenChange,
     },
     startBlink: () => {
@@ -1522,15 +1125,11 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
       themeObserver.disconnect();
     },
     onAttach: () => {
-      window.addEventListener("message", onFloatAliveMessage);
       tamperWatch.resume();
       queryLiveCallState();
       place();
     },
     onDetach: () => {
-      window.removeEventListener("message", onFloatAliveMessage);
-      sheetAliveWatch.cancel();
-      closeSheet();
       idle.teardown();
       orbPill.teardown();
       toastStack.teardown();
@@ -1541,7 +1140,6 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
       inFullscreen = false;
       notifyHost.remove();
       walletHost.remove();
-      sheetHost.remove();
       walletMounted = false;
     },
   });
@@ -1593,7 +1191,6 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
     removeStorageChangedListener(onStorageChanged);
     removeEventListener("message", onWindowMessage);
     activeResources.detach();
-    sheetAliveWatch.cancel();
     clearTimeout(blinkTimer);
     pillProbeObserver.disconnect();
     if (anchorFrame) {
@@ -1610,7 +1207,6 @@ iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
     xProfileWidget?.teardown();
     notifyHost.remove();
     walletHost.remove();
-    sheetHost.remove();
   }
 
   // The orb starts paused: the tamper watch only resumes while the orb is attached, so a hidden

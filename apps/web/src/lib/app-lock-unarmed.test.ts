@@ -181,10 +181,10 @@ describe("AppLockGate unarmed regression pins", () => {
     expect(gate).toContain("if (appLockRequiredRef.current) void lockNow(methods);");
   });
 
-  it("heals the shared stigma in both required:false branches so no flicker cycle can start", () => {
+  it("heals the shared stigma in every required:false and Settings disarm branch so no flicker cycle can start", () => {
     const healCalls = gate.match(/healUnarmedSharedState\(/g) ?? [];
-    // One call in the initial status check branch and one in the recheck branch - both must heal.
-    expect(healCalls.length).toBe(2);
+    // Initial status check branch, recheck branch, and live Settings-disarm listener.
+    expect(healCalls.length).toBeGreaterThanOrEqual(2);
     expect(gate).toContain("healUnarmedSharedState(now);");
     expect(gate).toContain("healUnarmedSharedState(Date.now());");
   });

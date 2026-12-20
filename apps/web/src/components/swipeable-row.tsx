@@ -63,6 +63,7 @@ export function SwipeableRow({
     axis: null as "x" | "y" | null,
     startX: 0,
     startY: 0,
+    anchorX: 0,
     x: 0,
     hapticFired: false,
   });
@@ -73,6 +74,7 @@ export function SwipeableRow({
     gesture.current.active = false;
     gesture.current.captured = false;
     gesture.current.axis = null;
+    gesture.current.anchorX = 0;
     gesture.current.x = 0;
     gesture.current.hapticFired = false;
   };
@@ -107,7 +109,14 @@ export function SwipeableRow({
   /** Clears every inline style the drag wrote, so the transition class animates back to rest. */
   const resetVisuals = () => {
     const fg = fgRef.current;
-    if (fg) fg.style.transform = "";
+    if (fg) {
+      fg.style.transition = "";
+      fg.style.willChange = "";
+      fg.style.transform = "";
+    }
+    if (rootRef.current) {
+      rootRef.current.style.touchAction = enabled ? "pan-y" : "";
+    }
     for (const ref of [receivePanelRef, sendPanelRef]) {
       if (ref.current) ref.current.style.opacity = "";
     }
@@ -191,6 +200,7 @@ export function SwipeableRow({
     gesture.current.axis = null;
     gesture.current.startX = event.clientX;
     gesture.current.startY = event.clientY;
+    gesture.current.anchorX = event.clientX;
     gesture.current.x = 0;
     gesture.current.hapticFired = false;
   };
@@ -208,6 +218,14 @@ export function SwipeableRow({
         if (Math.abs(dx) >= 10 && Math.abs(dx) > Math.abs(dy) * 1.25) {
           state.axis = "x";
           state.captured = true;
+          state.anchorX = event.clientX;
+          if (fgRef.current) {
+            fgRef.current.style.transition = "none";
+            fgRef.current.style.willChange = "transform";
+          }
+          if (rootRef.current) {
+            rootRef.current.style.touchAction = "none";
+          }
           setDragging(true);
           try {
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -223,7 +241,8 @@ export function SwipeableRow({
         }
       }
     }
-    let x = rubberBand(dx);
+    const dragDx = event.clientX - state.anchorX;
+    let x = rubberBand(dragDx);
     if (!onReceive && x > 0) x = 0;
     if (!onSend && x < 0) x = 0;
     state.x = x;
@@ -282,7 +301,7 @@ export function SwipeableRow({
         <div className="absolute inset-0 rounded-[24px] overflow-hidden" aria-hidden>
           <div
             ref={receivePanelRef}
-            className="absolute inset-0 flex items-center justify-start pl-5 gap-2 text-white opacity-0 transition-opacity duration-150"
+            className="absolute inset-0 flex items-center justify-start pl-5 gap-2 text-white opacity-0"
             style={{
               background:
                 "linear-gradient(135deg, #0052FF 0%, #003ab8 100%)",
@@ -295,7 +314,7 @@ export function SwipeableRow({
           </div>
           <div
             ref={sendPanelRef}
-            className="absolute inset-0 flex items-center justify-end pr-5 gap-2 text-white opacity-0 transition-opacity duration-150"
+            className="absolute inset-0 flex items-center justify-end pr-5 gap-2 text-white opacity-0"
             style={{
               background:
                 "linear-gradient(225deg, var(--destructive) 0%, var(--destructive-hover) 100%)",

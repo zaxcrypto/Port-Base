@@ -30,19 +30,16 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" data-palette="base-blue" suppressHydrationWarning className={cn("min-h-full bg-[#F7F8FA] dark:bg-[#0a0c11]", instrument.variable)}>
-      <body className="min-h-full bg-[#F7F8FA] dark:bg-[#0a0c11]">
-        {/* Theme seed for extension frames. Frames on other sites get partitioned storage, so the
-            `theme` key next-themes reads at parse time is empty there and it falls back to light,
-            stripping whatever the `?theme=` param applied - the white flash before the frame goes
-            dark seconds into hydration. This raw script runs at parse time, before the next-themes
-            script deeper in the body: it seeds the key the way the param asks, so every later read
-            resolves the same theme. The write is confined to iframes; a direct visit keeps the
-            visitor's own stored pick. */}
+      <head>
+        {/* Synchronous theme + palette boot seed: runs in <head> before stylesheets or <body>
+            paint so Testnet (Arc Cyan) and custom palettes never flash Base Blue on refresh. */}
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var fsp=new URLSearchParams(location.search);var fq=fsp.get("theme");var fpal=fsp.get("palette");var inIf=window.top!==window.self;if((fq==="light"||fq==="dark")&&inIf){try{localStorage.setItem("theme",fq)}catch(se){}var fr=document.documentElement;fr.classList.remove("light","dark");fr.classList.add(fq);fr.style.colorScheme=fq}var validAll=["base-blue","cyan","purple","blue","red","green","brown","mono"];if(inIf&&validAll.indexOf(fpal)>=0){document.documentElement.setAttribute("data-palette",fpal)}else{var pm=null;try{pm=localStorage.getItem("fazer:network_mode")}catch(e){}var pk=pm==="testnet"?"fazer-palette-testnet-v1":"fazer-palette-mainnet-v1";var pd=pm==="testnet"?"cyan":"base-blue";var pv=null;try{pv=localStorage.getItem(pk)}catch(e){}if(pm==="testnet"&&(!pv||validAll.indexOf(pv)<0)){try{var plg=localStorage.getItem("fazer-palette-v3");if(plg&&validAll.indexOf(plg)>=0)pv=plg}catch(e){}}document.documentElement.setAttribute("data-palette",pv&&validAll.indexOf(pv)>=0?pv:pd)}}catch(e){}`,
           }}
         />
+      </head>
+      <body className="min-h-full bg-[#F7F8FA] dark:bg-[#0a0c11]">
         {/* Telegram Mini App SDK: loaded only when actually inside Telegram WebView and never on
             isolated extension surfaces (/panel, /verify/*) so X/GitHub overlays don't wait on telegram.org. */}
         <Script id="tma-boot" strategy="beforeInteractive">
@@ -64,15 +61,22 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               var r=null;try{r=sessionStorage.getItem("fazer-extension-surface")}catch(e){}
               active=r==="popup"||r==="float"||r==="sidepanel";
             }
-            if(active){document.documentElement.classList.add("fazer-ext-surface");var t=p.get("theme");if(t==="light"||t==="dark"){var root=document.documentElement;root.classList.remove("light","dark");root.classList.add(t);root.style.colorScheme=t}var pal=p.get("palette");if(["base-blue","cyan","purple","blue","red","green","brown","mono"].indexOf(pal)>=0)document.documentElement.setAttribute("data-palette",pal)}
-            else{
+            var validAll=["base-blue","cyan","purple","blue","red","green","brown","mono"];
+            var pal=p.get("palette");
+            if(active){
+              document.documentElement.classList.add("fazer-ext-surface");
+              var t=p.get("theme");
+              if(t==="light"||t==="dark"){var root=document.documentElement;root.classList.remove("light","dark");root.classList.add(t);root.style.colorScheme=t}
+            }
+            if(active&&validAll.indexOf(pal)>=0){
+              document.documentElement.setAttribute("data-palette",pal)
+            }else{
               var mode=null;try{mode=localStorage.getItem("fazer:network_mode")}catch(e){}
-              var valid=["cyan","purple","blue","red","green","brown","mono"];
-              var key="fazer-palette-testnet-v1",def="cyan";
-              if(mode!=="testnet"){valid=["base-blue"].concat(valid);key="fazer-palette-mainnet-v1";def="base-blue"}
+              var key=mode==="testnet"?"fazer-palette-testnet-v1":"fazer-palette-mainnet-v1";
+              var def=mode==="testnet"?"cyan":"base-blue";
               var saved=null;try{saved=localStorage.getItem(key)}catch(e){}
-              if(mode==="testnet"&&(!saved||valid.indexOf(saved)<0)){try{var lg=localStorage.getItem("fazer-palette-v3");if(lg&&valid.indexOf(lg)>=0)saved=lg}catch(e){}}
-              document.documentElement.setAttribute("data-palette",saved&&valid.indexOf(saved)>=0?saved:def)
+              if(mode==="testnet"&&(!saved||validAll.indexOf(saved)<0)){try{var lg=localStorage.getItem("fazer-palette-v3");if(lg&&validAll.indexOf(lg)>=0)saved=lg}catch(e){}}
+              document.documentElement.setAttribute("data-palette",saved&&validAll.indexOf(saved)>=0?saved:def)
             }
           }catch(e){}`}
         </Script>
