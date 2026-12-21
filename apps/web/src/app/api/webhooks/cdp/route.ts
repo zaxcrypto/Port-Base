@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { and, eq, or, sql } from "drizzle-orm";
 import { formatUnits } from "viem";
-import { db } from "@/db/client";
+import { db, ensureDbWarm } from "@/db/client";
 import { bridgeTransfers, fazerTransfers, gatewayMints, notifications, payments, wallets } from "@/db/schema";
 import { apiError, guarded } from "@/lib/http";
 import { alreadySeen, isReplayedDelivery, markDeliveryProcessed, normalizeEvent, verifySignature, type CdpTransferEvent } from "@/lib/cdp-webhook";
@@ -44,12 +44,12 @@ export async function POST(request: Request) {
       return apiError(503, "SERVICE_UNAVAILABLE", "Webhook not configured");
     }
 
-    const capped = await readBodyCapped(request, MAX_WEBHOOK_BODY_BYTES);
-    if (!capped.ok) return apiError(413, "PAYLOAD_TOO_LARGE", "Webhook body too large");
-
     const signature =
       request.headers.get("x-webhook-signature") ?? request.headers.get("x-hook0-signature") ?? request.headers.get("x-cdp-signature") ?? "";
-    if (!signature || !verifySignature(capped.text, signature, secret, request.headers)) {
+    if (!signature.trim()) return apiError(401, "UNAUTHORIZED", "Invalid webhook signature");
+    const capped = await readBodyCapped(request, MAX_WEBHOOK_BODY_BYTES);
+    if (!capped.ok) return apiError(413, "PAYLOAD_TOO_LARGE", "Webhook body too large");
+    if (!verifySignature(capped.text, signature, secret, request.headers)) {
       return apiError(401, "UNAUTHORIZED", "Invalid webhook signature");
     }
     // Verbatim replay inside the verify window: acknowledge without re-processing.
@@ -63,7 +63,12 @@ export async function POST(request: Request) {
     }
 
     const events: CdpTransferEvent[] = payload?.events ?? (payload?.data ? [payload.data] : payload ? [payload] : []);
+    if (!Array.isArray(events) || events.some((event) => !event || typeof event !== "object" || Array.isArray(event))) {
+      return apiError(400, "BAD_REQUEST", "Malformed webhook events");
+    }
+    await ensureDbWarm();
     const database = db();
+    if (!database) return apiError(503, "SERVICE_UNAVAILABLE", "Webhook storage unavailable");
     let matched = 0;
 
     for (const raw of events) {
@@ -72,14 +77,12 @@ export async function POST(request: Request) {
       if (!TRACKED_CONTRACTS.has(contract)) continue;
       const recipient = event.to;
       if (!/^0x[0-9a-f]{40}$/.test(recipient)) continue;
-      if (!database) continue;
 
       const [row] = await database
         .select({ userId: wallets.userId })
         .from(wallets)
         .where(and(eq(wallets.networkMode, "mainnet"), sql`lower(${wallets.address}) = ${recipient}`))
-        .limit(1)
-        .catch(() => [] as Array<{ userId: string }>);
+        .limit(1);
       if (!row) continue;
       if (alreadySeen(event)) continue;
 
@@ -221,5 +224,5 @@ export async function POST(request: Request) {
     // Marked only after processing finished, so a retried failed delivery is still handled.
     markDeliveryProcessed(signature);
     return Response.json({ ok: true, matched });
-  });
+  }, { deferDbWarm: true });
 }

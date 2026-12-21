@@ -162,23 +162,27 @@ export async function POST(request: Request) {
     const replay = await findCryptoTransfer(db(), user.id, opIdempotencyKey, networkMode);
     if (
       replay &&
-      (replay.chain !== chain ||
+      (replay.tokenSymbol !== "USDC" || replay.tokenDecimals !== 6 ||
+        replay.chain !== chain ||
         (cfg.isSolana ? replay.toAddress !== to : replay.toAddress.toLowerCase() !== to.toLowerCase()) ||
         replay.amountUnits !== amountUnits)
     ) {
       return apiError(409, "CONFLICT", "Idempotency key already used with different transfer parameters");
     }
-    if (replay?.status === "completed" && replay.txHash) {
+    const replayReceipt = (txHash: string, feeMode: string, gasFeeUnits: bigint) => {
       return Response.json({
-        txHash: replay.txHash,
-        explorerUrl: explorerTxUrl(chain, replay.txHash, networkMode),
+        txHash,
+        explorerUrl: explorerTxUrl(chain, txHash, networkMode),
         chain,
         to,
         amount,
-        feeMode: replay.feeMode,
+        feeMode,
         platformFeeBps: Number(fazerSendFeeBps(networkMode, chain)),
-        sourceGasFeeUnits: replay.gasFeeUnits.toString(),
+        sourceGasFeeUnits: gasFeeUnits.toString(),
       });
+    };
+    if (replay?.status === "completed" && replay.txHash) {
+      return replayReceipt(replay.txHash, replay.feeMode, replay.gasFeeUnits);
     }
     if (replay?.status === "pending") {
       return apiError(409, "CONFLICT", "This payment is already being sent");
@@ -395,6 +399,12 @@ networkMode,
       return apiError(400, "BAD_REQUEST", sanitizeUserFacingTxError(err, cfg.shortName));
     }
 
+    if (outcome.kind === "conflict" || outcome.kind === "replay") {
+      await releaseRelayerGas(gasRes.reservationId).catch(() => {});
+      await releaseArc();
+      if (outcome.kind === "conflict") return apiError(409, "CONFLICT", "Idempotency key already used with different transfer parameters");
+      return replayReceipt(outcome.txHash, outcome.feeMode, outcome.gasFeeUnits);
+    }
     if (outcome.kind === "denied") {
       await releaseRelayerGas(gasRes.reservationId).catch(() => {});
       await releaseArc();
@@ -411,8 +421,8 @@ networkMode,
       return apiError(409, "CONFLICT", "This payment didn't go through. Start a new one.");
     }
 
-    if (outcome.kind === "sent") emitWalletBalanceEvent(user.id);
-    if (networkMode === "mainnet" && outcome.kind === "sent") {
+    emitWalletBalanceEvent(user.id);
+    if (networkMode === "mainnet") {
       await notifySafe(db(), {
         userId: user.id,
         networkMode,

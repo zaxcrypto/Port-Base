@@ -66,6 +66,8 @@ describeDb("crypto transfers record", () => {
     const done = await insertPendingCryptoTransfer(t.db, base(userId));
     if (done === "duplicate") throw new Error("unexpected duplicate");
     await markCryptoTransferCompleted(t.db, done.id, `0x${"cd".repeat(32)}`);
+    await markCryptoTransferFailed(t.db, done.id, "late failure");
+    await markCryptoTransferCompleted(t.db, done.id, `0x${"ef".repeat(32)}`);
     expect((await findCryptoTransfer(t.db, userId, done.idempotencyKey))?.status).toBe("completed");
     expect((await findCryptoTransfer(t.db, userId, done.idempotencyKey))?.txHash).toBe(`0x${"cd".repeat(32)}`);
 
@@ -108,8 +110,31 @@ describeDb("crypto transfers record", () => {
     const first = await runCryptoSend(t.db, p, deps);
     const second = await runCryptoSend(t.db, p, deps);
     expect(first).toEqual({ kind: "sent", txHash: `0x${"ef".repeat(32)}` });
-    expect(second).toEqual({ kind: "replay", txHash: `0x${"ef".repeat(32)}` });
+    expect(second).toEqual({ kind: "replay", txHash: `0x${"ef".repeat(32)}`, feeMode: "sponsored", gasFeeUnits: 0n });
     expect(calls).toEqual({ reserve: 1, release: 0, send: 1 });
+    for (const changed of [{ amountUnits: 1n }, { tokenSymbol: "ETH" }, { tokenDecimals: 18 },
+      { chain: "arc" }, { toAddress: p.fromAddress }]) {
+      expect(await runCryptoSend(t.db, { ...p, ...changed }, deps)).toEqual({ kind: "conflict" });
+    }
+    expect(calls).toEqual({ reserve: 1, release: 0, send: 1 });
+  });
+
+  it("submits once across concurrent mainnet requests and releases losing reservations", async () => {
+    const p = { ...base(await account()), networkMode: "mainnet" as const };
+    let reserved = 0;
+    let submissions = 0;
+    const results = await Promise.all(Array.from({ length: 8 }, () => runCryptoSend(t.db, p, {
+      reserve: async () => {
+        reserved++;
+        return { ok: true, reserved: true, dayUtc: "2026-12-21" };
+      },
+      release: async () => { reserved--; },
+      send: async () => { submissions++; return `0x${"ab".repeat(32)}`; },
+    })));
+    expect(results.filter((result) => result.kind === "sent")).toHaveLength(1);
+    expect(submissions).toBe(1);
+    expect(reserved).toBe(1);
+    expect(await findCryptoTransfer(t.db, p.userId, p.idempotencyKey, "testnet")).toBeNull();
   });
 
   it("answers 'pending' for an in-flight key without reserving or sending", async () => {

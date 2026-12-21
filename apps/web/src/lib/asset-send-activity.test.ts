@@ -51,9 +51,9 @@ describe("base asset sends record receipts in the transfer tables, never the pay
   });
 
   it("dedupes before any execution and inserts the pending row before moving money", () => {
-    const dedupe = baseAssetSend.indexOf('existing?.status === "completed"');
+    const dedupe = baseAssetSend.indexOf('existing.status !== "completed"');
     const pendingInsert = baseAssetSend.indexOf('status: "pending",');
-    const execution = baseAssetSend.indexOf("sendCdpSponsoredCalls({ userId: params.userId");
+    const execution = baseAssetSend.indexOf("sendCdpSponsoredCalls({");
     expect(dedupe).toBeGreaterThan(-1);
     expect(pendingInsert).toBeGreaterThan(-1);
     expect(execution).toBeGreaterThan(-1);
@@ -62,8 +62,9 @@ describe("base asset sends record receipts in the transfer tables, never the pay
   });
 
   it("a completed key replays the original outcome instead of sending again", () => {
-    expect(baseAssetSend).toContain('if (existing?.status === "completed" && existing.txHash)');
-    expect(baseAssetSend).toContain("return buildReceipt(existing.txHash)");
+    expect(baseAssetSend).toContain('existing.status !== "completed" || !existing.txHash');
+    expect(baseAssetSend).toContain("const txHash = existing.txHash");
+    expect(baseAssetSend.indexOf("return sponsoredReceipt(")).toBeLessThan(baseAssetSend.indexOf("await authorizeAndReserveSpend("));
   });
 
   it("failure marks the row failed and releases the envelope, success never releases", () => {

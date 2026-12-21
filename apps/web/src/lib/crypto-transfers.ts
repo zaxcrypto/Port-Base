@@ -89,7 +89,7 @@ export async function markCryptoTransferCompleted(
       txHash,
       ...(sponsoredGasCents !== undefined ? { sponsoredGasCents } : {}),
     })
-    .where(eq(cryptoTransfers.id, id));
+    .where(and(eq(cryptoTransfers.id, id), eq(cryptoTransfers.status, "pending")));
 }
 
 /** Records the failure reason, trimmed so no stack or secret can grow the row unbounded. */
@@ -97,14 +97,15 @@ export async function markCryptoTransferFailed(db: Database, id: string, message
   await db
     .update(cryptoTransfers)
     .set({ status: "failed", errorMessage: message.slice(0, 200) })
-    .where(eq(cryptoTransfers.id, id));
+    .where(and(eq(cryptoTransfers.id, id), eq(cryptoTransfers.status, "pending")));
 }
 
 export type CryptoSendOutcome =
+  | { kind: "conflict" }
   /** Fresh send completed; txHash is the chain transaction. */
   | { kind: "sent"; txHash: string }
   /** A retry of an already-completed send: same txHash, nothing moved again. */
-  | { kind: "replay"; txHash: string }
+  | { kind: "replay"; txHash: string; feeMode: SendFeeMode; gasFeeUnits: bigint }
   /** A row for this key is mid-flight, the caller answers 409. */
   | { kind: "pending" }
   /** A row for this key already failed, the caller answers 409, user starts a new one. */
@@ -127,10 +128,18 @@ export async function runCryptoSend(
   },
 ): Promise<CryptoSendOutcome> {
   const existing = await findCryptoTransfer(db, p.userId, p.idempotencyKey, p.networkMode);
+  // A competing request can commit between the route check and this second lookup.
+  if (existing && (
+    existing.chain !== p.chain || existing.amountUnits !== p.amountUnits ||
+    existing.tokenSymbol !== (p.tokenSymbol ?? "USDC") || existing.tokenDecimals !== (p.tokenDecimals ?? 6) ||
+    (/^0x[0-9a-f]{40}$/i.test(p.toAddress)
+      ? existing.toAddress.toLowerCase() !== p.toAddress.toLowerCase()
+      : existing.toAddress !== p.toAddress)
+  )) return { kind: "conflict" };
   if (existing?.status === "completed" && existing.txHash) {
-    return { kind: "replay", txHash: existing.txHash };
+    return { kind: "replay", txHash: existing.txHash, feeMode: existing.feeMode, gasFeeUnits: existing.gasFeeUnits };
   }
-  if (existing?.status === "pending") return { kind: "pending" };
+  if (existing && existing.status !== "failed") return { kind: "pending" };
   if (existing?.status === "failed") return { kind: "failed" };
 
   const spend = await deps.reserve();

@@ -14,15 +14,19 @@ const { coveredTables, STOCK_CONTRACT } = vi.hoisted(() => ({
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
 
+const { warm, lookup } = vi.hoisted(() => ({
+  warm: vi.fn(async () => true),
+  lookup: vi.fn(async () => [{ userId: "user-1" }]),
+}));
 vi.mock("@/db/client", () => ({
-  ensureDbWarm: async () => true,
+  ensureDbWarm: warm,
   db: () => ({
     select: () => ({
       from: (table: Parameters<typeof getTableName>[0]) => ({
         where: () => ({
           limit: async () => {
             const name = getTableName(table);
-            if (name === "wallets") return [{ userId: "user-1" }];
+            if (name === "wallets") return lookup();
             return coveredTables.has(name) ? [{ id: "existing-row" }] : [];
           },
         }),
@@ -173,10 +177,36 @@ describe("/api/webhooks/cdp POST", () => {
     expect(syncBaseUsdcWatermarkSilentMock).not.toHaveBeenCalled();
   });
 
+  it("rejects unsigned requests without consuming the stream or warming storage", async () => {
+    const unsigned = request(body);
+    expect((await POST(unsigned)).status).toBe(401);
+    expect(unsigned.bodyUsed).toBe(false);
+    expect(warm).not.toHaveBeenCalled();
+  });
+
+  it("allows retry after a failed wallet lookup and acknowledges subsequent replays", async () => {
+    const text = body.replace("ab".repeat(32), "77".repeat(32));
+    const signature = v0Header(text);
+    lookup.mockRejectedValueOnce(new Error("temporary lookup failure"));
+    expect((await POST(request(text, signature))).status).toBe(503);
+    expect(notifySafeMock).not.toHaveBeenCalled();
+    expect((await POST(request(text, signature))).status).toBe(200);
+    expect(await (await POST(request(text, signature))).json()).toMatchObject({ replay: true });
+    expect(notifySafeMock).toHaveBeenCalledTimes(1);
+    expect(warm).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects malformed signed batches before storage access", async () => {
+    const text = JSON.stringify({ events: [null] });
+    expect((await POST(request(text, v0Header(text)))).status).toBe(400);
+    expect(warm).not.toHaveBeenCalled();
+  });
+
   it("rejects an unsigned or forged delivery with 401", async () => {
     expect((await POST(request(body))).status).toBe(401);
     expect((await POST(request(body, "t=1,v0=deadbeef"))).status).toBe(401);
     expect((await POST(request(body + "tampered", v0Header(body)))).status).toBe(401);
+    expect(warm).not.toHaveBeenCalled();
     expect(emitWalletBalanceEventMock).not.toHaveBeenCalled();
     expect(notifySafeMock).not.toHaveBeenCalled();
   });

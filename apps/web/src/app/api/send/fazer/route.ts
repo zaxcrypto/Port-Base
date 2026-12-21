@@ -181,6 +181,8 @@ export async function POST(request: Request) {
 
     if (existing) {
       if (
+        existing.recipientUserId !== recipient.userId ||
+        existing.tokenSymbol !== "USDC" || existing.tokenDecimals !== 6 ||
         existing.recipientUsername !== recipient.username ||
         existing.chain !== chain ||
         existing.amountUnits !== amountUnits
@@ -203,7 +205,7 @@ export async function POST(request: Request) {
       if (existing.status === "pending") {
         return apiError(409, "CONFLICT", "Transfer is already in progress");
       }
-      return apiError(409, "CONFLICT", existing.errorMessage || "Previous transfer with this key failed");
+      return apiError(409, "CONFLICT", "Previous transfer with this key failed");
     }
 
     let expiredQuoteFeeUnits: bigint | undefined;

@@ -5,7 +5,10 @@
  */
 
 const SECRET_NAME = /secret|token|password|passkey|assertion|signature|authorization|cookie|private|api.?key|entity|email/i;
-const FREE_TEXT = /^(msg|message|error|reason|detail|details|stack)$/i;
+const FREE_TEXT = /^(msg|message|error|cause|reason|detail|details|stack)$/i;
+const AUTH_FIELD = /^(?:payment_?pin|pin|otp|totp|recovery_?code|backup_?codes?|code_?verifier)$/i;
+const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]+@/gi;
+const URL_SECRET = /([?&](?:code|state|token|access_token|refresh_token|id_token|api[_-]?key|signature)=)[^&#\s]*/gi;
 const HEX_32 = /0x[0-9a-fA-F]{64}\b/g;
 const BEARER = /Bearer\s+[A-Za-z0-9._~+/=-]+/g;
 // RPC keys embedded in provider URLs/errors (viem's request-failed messages echo the full URL).
@@ -21,6 +24,8 @@ const EMAIL_ADDR = /[^\s@]+@[^\s@]+\.[A-Za-z]{2,}/g;
 
 function scrub(text: string): string {
   return text
+    .replace(URL_CREDENTIALS, "$1[redacted]@")
+    .replace(URL_SECRET, "$1[redacted]")
     .replace(PEM_BLOCK, "[redacted-private-key]")
     .replace(PKCS8_BLOB, "[redacted-key-blob]")
     .replace(HEX_32, "[redacted]")
@@ -32,10 +37,10 @@ function scrub(text: string): string {
 }
 
 export function redact(value: unknown, key = ""): unknown {
-  if (key && SECRET_NAME.test(key)) return "[redacted]";
+  if (key && (SECRET_NAME.test(key) || AUTH_FIELD.test(key))) return "[redacted]";
   if (typeof value === "string") return FREE_TEXT.test(key) ? scrub(value) : value;
   if (typeof value === "bigint") return value.toString();
-  if (Array.isArray(value)) return value.map((v) => redact(v));
+  if (Array.isArray(value)) return value.map((v) => redact(v, key));
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, redact(v, k)]));
   }
