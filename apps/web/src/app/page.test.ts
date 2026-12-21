@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/font/google", () => ({
   Outfit: () => ({ className: "", variable: "", style: {} }),
+  Quicksand: () => ({ className: "", variable: "", style: {} }),
   Instrument_Sans: () => ({ className: "", variable: "", style: {} }),
   Plus_Jakarta_Sans: () => ({ className: "", variable: "", style: {} }),
 }));

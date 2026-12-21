@@ -87,9 +87,9 @@ function SocialProfilePage({ onPay, paid }: { onPay: () => void; paid: boolean }
           </div>
         </div>
         <p className="mt-3 flex items-center gap-1 text-[20px] font-extrabold">
-          Maya <BadgeCheck className="size-5 text-primary" aria-hidden="true" />
+          Zax <BadgeCheck className="size-5 text-primary" aria-hidden="true" />
         </p>
-        <p className="text-[14px] text-muted-foreground">@maya_design</p>
+        <p className="text-[14px] text-muted-foreground">@zax</p>
         <p className="mt-3 text-[15px]">Product designer. Making money feel human.</p>
         <div className="mt-3 flex gap-4 text-[13.5px] text-muted-foreground">
           <span className="inline-flex items-center gap-1"><MapPin className="size-4" aria-hidden="true" /> Lisbon</span>
@@ -101,11 +101,11 @@ function SocialProfilePage({ onPay, paid }: { onPay: () => void; paid: boolean }
         </div>
         <div className="mt-5 border-t fazer-hairline pt-4">
           <div className="flex items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-theme-btn text-[14px] font-bold text-white">M</span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-theme-btn text-[14px] font-bold text-white">Z</span>
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center gap-1.5 text-[14px]">
-                <span className="font-bold text-foreground">Maya</span>
-                <span className="text-muted-foreground">@maya_design · 2h</span>
+                <span className="font-bold text-foreground">Zax</span>
+                <span className="text-muted-foreground">@zax · 2h</span>
               </div>
               <p className="text-[14.5px] leading-snug text-foreground/90">
                 Shipping the new Base wallet icon set tonight. Hit Pay above if you want the Figma pack early.
@@ -150,11 +150,11 @@ export function ExtensionShowcase() {
           extensionOpen={open}
           onToolbarIcon={() => (open ? setOpen(false) : openPay())}
           page={<SocialProfilePage onPay={openPay} paid={session > 0} />}
-          extension={<DemoWalletApp key={`${mode}-${session}`} surface="extension" initialView="send" recipient="@maya_design" />}
+          extension={<DemoWalletApp key={`${mode}-${session}`} surface="extension" initialView="send" recipient="@zax" />}
         />
       </div>
       <div className="mx-auto w-full max-w-[380px] overflow-hidden rounded-[24px] border border-border bg-background shadow-[0_24px_60px_-24px_rgba(13,16,23,0.25)] sm:hidden" style={{ height: 560 }}>
-        <DemoWalletApp key={`m-${mode}`} surface="extension" initialView="send" recipient="@maya_design" />
+        <DemoWalletApp key={`m-${mode}`} surface="extension" initialView="send" recipient="@zax" />
       </div>
     </div>
   );

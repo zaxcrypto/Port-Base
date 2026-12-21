@@ -58,9 +58,9 @@ function ProfilePage() {
           </div>
         </div>
         <p className="mt-4 flex items-center gap-1 text-[22px] font-extrabold tracking-tight">
-          Maya Chen <BadgeCheck className="size-5 fill-[#315cff] text-white" aria-hidden="true" />
+          Zax <BadgeCheck className="size-5 fill-[#315cff] text-white" aria-hidden="true" />
         </p>
-        <p className="text-[15px] text-muted-foreground">@maya_design</p>
+        <p className="text-[15px] text-muted-foreground">@zax</p>
         <p className="mt-3 text-[16px]">Product designer. Making money feel human.</p>
         <div className="mt-8 space-y-6">
           {[0, 1, 2].map((i) => (

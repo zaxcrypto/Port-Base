@@ -222,7 +222,7 @@ test("floating orb and profile pay button lock to Fazer logo blue and replace $ 
   assert.equal(content.includes("sheetHost"), false);
 
   const payButton = readFileSync(new URL("./pay-button.ts", import.meta.url), "utf8");
-  assert.ok(payButton.includes('viewBox: "96 180 832 664"'));
+  assert.ok(payButton.includes('viewBox: "145 184 735 656"'));
   assert.ok(payButton.includes("fazerMarkIcon()"));
   assert.ok(!payButton.includes("dollarIcon"));
   assert.ok(!payButton.includes("M17 5H9.5"));

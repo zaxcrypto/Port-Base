@@ -297,7 +297,7 @@ export function BrowserFrame({
             </div>
             <div className="ml-4 flex h-[32px] w-[220px] items-center gap-2 rounded-t-[10px] bg-card px-3 text-[12.5px] font-medium text-foreground">
               <Image src="/brand/x.svg" alt="" width={14} height={14} className="size-[14px]" />
-              <span>Maya (@maya_design) / X</span>
+              <span>Zax (@zax) / X</span>
             </div>
           </div>
           <div className="flex h-[44px] items-center gap-3 border-b border-border bg-card px-4">
@@ -307,7 +307,7 @@ export function BrowserFrame({
             <div className="flex h-[30px] flex-1 items-center gap-2 rounded-full bg-muted px-4 text-[13px] text-muted-foreground">
               <Lock className="size-3.5" aria-hidden="true" />
               <span className="text-foreground">x.com</span>
-              <span>/maya_design</span>
+              <span>/zax</span>
             </div>
             <Puzzle className="size-4 text-muted-foreground" aria-hidden="true" />
             <button

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { LegalToc } from "@/components/legal/legal-toc";
 import { Wordmark } from "@/components/wordmark";
@@ -18,6 +19,7 @@ const SECURITY_MD_URL = "https://github.com/zaxcrypto/Fazer-Base-Pc/blob/main/do
 
 const TOC_ITEMS = [
   { id: "overview", label: "Overview & Architecture" },
+  { id: "platform-map", label: "Platform Map" },
   { id: "contracts", label: "Verified Smart Contracts" },
   { id: "security", label: "Security & Verification" },
   { id: "disclosures", label: "Legal, Risk & Disclosures" },
@@ -28,6 +30,7 @@ const SIDEBAR_GROUPS = [
     title: "DOCUMENTATION",
     links: [
       { href: "#overview", label: "Overview & Architecture", anchor: true },
+      { href: "#platform-map", label: "Platform Map", anchor: true },
       { href: "#contracts", label: "Verified Smart Contracts", anchor: true },
       { href: "#security", label: "Security & Verification", anchor: true },
       { href: "#disclosures", label: "Legal, Risk & Disclosures", anchor: true },
@@ -41,6 +44,41 @@ const SIDEBAR_GROUPS = [
       { href: "/risk-disclosure", label: "Risk Disclosure", anchor: false },
       { href: "/security", label: "Security Model", anchor: false },
     ],
+  },
+] as const;
+
+const PLATFORM_MAP = [
+  {
+    area: "Smart Wallet & Portfolio",
+    stack: "Coinbase CDP Smart Accounts, CDP Paymaster, Base Mainnet USDC, native ETH, 246 live B20 tokenized stocks, instant CDP webhook balance sync.",
+  },
+  {
+    area: "Swap Engine",
+    stack: "Jumper / LI.FI (li.quest/v1) primary + 0x v2 AllowanceHolder fallback, 2-step stock-to-stock settlement via USDC, server-signed quotes, Coinbase NAV -> cached LI.FI price fallback, 0.05% mainnet fee.",
+  },
+  {
+    area: "Vaults & Yield",
+    stack: "Morpho Blue curated vaults on Base Mainnet: earn yield on USDC, supply tokenized stocks as collateral, borrow USDC, repay/withdraw, unified portfolio accounting.",
+  },
+  {
+    area: "Social Payments",
+    stack: "X, Telegram, Discord, GitHub, and Farcaster verified numeric IDs, keccak256 onchain escrow keys, optional claim password lock, automatic refunds via Upstash QStash.",
+  },
+  {
+    area: "Chrome Extension",
+    stack: "Manifest V3 Side Panel only, zero private keys in extension, isolated fazer.pro origin, Passkey-first + 6-digit Payment PIN intent verification, X profile pending-payment card.",
+  },
+  {
+    area: "Floating Fazer Orb",
+    stack: "Zero-polling Web Push woken by POST /api/webhooks/cdp for instant Base USDC and stock deposit pills (20 bundled logos + circular Fazer logo fallback) plus live call controls.",
+  },
+  {
+    area: "E2EE Chat & Voice Calls",
+    stack: "Client-side WebCrypto E2EE messaging, PIN-gated key backup, WebRTC voice calls synced between web Dynamic Island and extension Orb with silent accept.",
+  },
+  {
+    area: "Security & Isolation",
+    stack: "WebAuthn Passkeys, Payment PIN lockout, TOTP 2FA/2SV, App Lock, Fetch Metadata CSRF enforcement, strict per-user and mainnet/testnet cache isolation.",
   },
 ] as const;
 
@@ -115,7 +153,7 @@ export default function DocsPage() {
       </a>
 
       <header className="border-b border-border print:hidden">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-6 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-3 px-4 sm:gap-6 sm:px-6">
           <Link href="/" prefetch={false} aria-label="Fazer home" className="shrink-0">
             <Wordmark className="inline-flex" />
           </Link>
@@ -124,19 +162,19 @@ export default function DocsPage() {
             <span aria-hidden="true">/</span>
             <span className="truncate text-foreground">Technical Reference</span>
           </nav>
-          <div className="ml-auto flex items-center gap-5 text-[13.5px] font-medium">
+          <div className="ml-auto flex shrink-0 items-center gap-4 text-[13.5px] font-medium sm:gap-5">
             <a
               href={REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#0052FF] underline-offset-4 transition-colors hover:underline"
+              className="whitespace-nowrap text-[#0052FF] underline-offset-4 transition-colors hover:underline"
             >
               GitHub
             </a>
             <Link
               href="/wallet"
               prefetch={false}
-              className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+              className="whitespace-nowrap text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
             >
               Back to App
             </Link>
@@ -164,10 +202,7 @@ export default function DocsPage() {
             </details>
 
             <header>
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0052FF]">
-                Base Mainnet (Chain ID 8453)
-              </p>
-              <h1 className="mt-2 text-[clamp(30px,5vw,42px)] font-semibold leading-[1.1] tracking-[-0.03em]">
+              <h1 className="text-[clamp(30px,5vw,42px)] font-semibold leading-[1.1] tracking-[-0.03em]">
                 Fazer Technical Documentation
               </h1>
               <p className="mt-3 text-[15px] leading-[1.7] text-muted-foreground">
@@ -178,6 +213,17 @@ export default function DocsPage() {
                 .
               </p>
             </header>
+
+            <div className="mt-8 overflow-hidden rounded-[20px] border border-border bg-[#0000FF] shadow-sm">
+              <Image
+                src="/brand/docs-cover.png"
+                alt="Fazer wallet on Base Mainnet showcasing tokenized stocks, USDC balance, and Side Panel interface"
+                width={1280}
+                height={800}
+                priority
+                className="h-auto w-full object-cover"
+              />
+            </div>
 
             <div className="mt-8 border-l-2 border-[#0052FF] pl-5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">
@@ -220,7 +266,7 @@ export default function DocsPage() {
                     <div>
                       <h3 className="text-[16px] font-semibold text-foreground">1.1 Gasless Execution on Base Mainnet</h3>
                       <p className="mt-1.5">
-                        Each user receives a Coinbase Developer Platform (CDP) Smart Account on Base Mainnet (Chain ID 8453),
+                        Each user receives a Coinbase Developer Platform (CDP) Smart Account on Base Mainnet,
                         eliminating raw seed phrase exposure. User operations are sponsored via the CDP Paymaster so
                         everyday sends, claims, swaps, and vault deposits execute without requiring users to hold ETH for gas.
                       </p>
@@ -234,21 +280,54 @@ export default function DocsPage() {
                         funds settle directly into their smart account. Otherwise, funds lock in the onchain escrow contract
                         keyed by <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">keccak256(platform || uint64 id || salt)</code>.
                         Recipients prove account ownership via platform OAuth, OpenID Connect, or Sign In with Farcaster to
-                        settle claims through the relayer into a Fazer wallet or external address. Unclaimed escrows expire
-                        after the sender-chosen window (1 to 30 days) and refund automatically in full, even if new deposits
-                        or claims are paused.
+                        settle claims through the relayer into a Fazer wallet or external address. Senders may optionally lock
+                        a payment behind a claim password. Unclaimed escrows expire after the sender-chosen window (1 to 30 days)
+                        and refund automatically via Upstash QStash, even if new deposits or claims are paused.
                       </p>
+                      <figure className="mt-4 overflow-hidden rounded-[18px] border border-border bg-card shadow-sm">
+                        <Image
+                          src="/brand/docs-social-pay.png"
+                          alt="Fazer social payment send flow on Base Mainnet"
+                          width={1280}
+                          height={800}
+                          className="h-auto w-full object-cover"
+                        />
+                      </figure>
                     </div>
 
                     <div>
-                      <h3 className="text-[16px] font-semibold text-foreground">1.3 Tokenized Stocks & Morpho Vaults</h3>
+                      <h3 className="text-[16px] font-semibold text-foreground">1.3 Tokenized Stocks, Swaps & Morpho Vaults</h3>
                       <p className="mt-1.5">
-                        Users swap Base USDC into Base tokenized equities (such as TSLA, NVDA, AAPL, MSFT, META, AMZN, NFLX,
-                        and SPACEX) through LI.FI routing with live market quote verification and ERC-8021 builder attribution
-                        (<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">bc_ypl0l017</code>). Idle USDC
-                        and supported tokenized equities can be supplied into curated Morpho Blue vaults and borrow markets on
-                        Base Mainnet, verified via direct onchain multicall reads.
+                        Users swap Base USDC, native ETH, and 246 live B20 tokenized equities (such as TSLA, NVDA, AAPL, MSFT,
+                        META, AMZN, NFLX, AMD, PLTR, ORCL, MSTR, NOW, and SPCX) through dual-aggregator routing (Jumper / LI.FI
+                        primary with 0x v2 AllowanceHolder fallback), including 2-step stock-to-stock settlement via USDC,
+                        server-signed quotes, and ERC-8021 builder attribution (
+                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">bc_ypl0l017</code>). Pricing
+                        uses Coinbase&apos;s tokenized stock NAV feed first and falls back to live cached LI.FI market pricing
+                        for stocks without NAV. Idle USDC and supported tokenized equities can be supplied into curated Morpho
+                        Blue vaults and borrow markets on Base Mainnet, verified via direct onchain multicall reads and
+                        counted alongside liquid wallet balances.
                       </p>
+                      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <figure className="overflow-hidden rounded-[18px] border border-border bg-card shadow-sm">
+                          <Image
+                            src="/brand/docs-swap.png"
+                            alt="Fazer Base Mainnet swap screen for USDC and tokenized stocks"
+                            width={1280}
+                            height={800}
+                            className="h-auto w-full object-cover"
+                          />
+                        </figure>
+                        <figure className="overflow-hidden rounded-[18px] border border-border bg-card shadow-sm">
+                          <Image
+                            src="/brand/docs-vaults.png"
+                            alt="Fazer curated Morpho Blue vaults on Base Mainnet"
+                            width={1280}
+                            height={800}
+                            className="h-auto w-full object-cover"
+                          />
+                        </figure>
+                      </div>
                     </div>
 
                     <div>
@@ -259,68 +338,116 @@ export default function DocsPage() {
                         composers mount, while WebRTC voice calls derive per-conversation signaling keys on the client.
                       </p>
                     </div>
+
+                    <div>
+                      <h3 className="text-[16px] font-semibold text-foreground">1.5 Chrome Extension & Floating Fazer Orb</h3>
+                      <p className="mt-1.5">
+                        The Manifest V3 Chrome Extension runs strictly as a Side Panel framing the isolated fazer.pro origin
+                        with zero private keys stored locally. Sensitive extension actions require Passkey-first WebAuthn
+                        verification or a fresh intent-bound 6-digit Payment PIN. On Base Mainnet, Coinbase CDP webhooks (
+                        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">POST /api/webhooks/cdp</code>)
+                        dispatch instant zero-polling Web Push alerts to the floating Fazer Orb for USDC deposits, tokenized
+                        stock deposits (with 20 bundled default logos and circular Fazer logo fallback), and live E2EE voice
+                        calls, while X profiles render a &quot;Powered By Fazer&quot; pending-payment card.
+                      </p>
+                      <figure className="mt-4 overflow-hidden rounded-[18px] border border-border bg-[#0b0d14] shadow-sm">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- animated GIF must not be statically re-encoded */}
+                        <img
+                          src="/brand/docs-orb-demo.gif"
+                          alt="Fazer Floating Orb animated demo showing instant USDC deposit, tokenized stock deposit, and incoming @zax E2EE call"
+                          className="h-auto w-full object-cover"
+                        />
+                      </figure>
+                    </div>
                   </div>
                 </div>
               </section>
 
-              {/* 2. Verified Smart Contracts */}
-              <section id="contracts" aria-labelledby="contracts-title" className="scroll-mt-24">
-                <h2 id="contracts-title" className="text-[22px] font-semibold tracking-[-0.02em]">
-                  2. Verified Smart Contracts (Base Mainnet - Chain ID 8453)
+              {/* 2. Platform Map (High-Level Architecture Reference) */}
+              <section id="platform-map" aria-labelledby="platform-map-title" className="scroll-mt-24">
+                <h2 id="platform-map-title" className="text-[22px] font-semibold tracking-[-0.02em]">
+                  2. Platform Architecture Map
                 </h2>
                 <div className="mt-4 space-y-5 text-[15.5px] leading-[1.75] text-foreground/85">
                   <p>
-                    Production settlement runs on Base Mainnet (Chain ID 8453). All contract addresses below are publicly
-                    verifiable on BaseScan and strictly isolated from non-production testnets at the contract, indexer,
-                    relayer, and database layers.
+                    Quick high-level index of every major subsystem built into Fazer on Base Mainnet, for
+                    developers, auditors, and AI agents reviewing the platform.
                   </p>
-
                   <div className="overflow-x-auto rounded-[16px] border border-border bg-card">
                     <table className="w-full border-collapse text-left text-[14px] leading-[1.6]">
                       <thead>
                         <tr className="border-b border-border bg-muted/40">
-                          <th scope="col" className="px-4 py-3 font-semibold text-foreground">Contract</th>
-                          <th scope="col" className="px-4 py-3 font-semibold text-foreground">Role</th>
-                          <th scope="col" className="px-4 py-3 font-semibold text-foreground">Base Mainnet Address</th>
+                          <th scope="col" className="px-4 py-3 font-semibold text-foreground whitespace-nowrap">Subsystem</th>
+                          <th scope="col" className="px-4 py-3 font-semibold text-foreground">What Is Built</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/70">
-                        {CONTRACTS.map((contract) => (
-                          <tr key={contract.address}>
-                            <td className="px-4 py-3.5 align-top">
-                              <span className="block font-semibold text-foreground whitespace-nowrap">
-                                {contract.name}
-                              </span>
-                              {contract.identifierNote ? (
-                                <span className="mt-0.5 block font-mono text-[11.5px] text-muted-foreground">
-                                  ({contract.identifierNote})
-                                </span>
-                              ) : null}
+                        {PLATFORM_MAP.map((item) => (
+                          <tr key={item.area}>
+                            <td className="px-4 py-3.5 align-top font-semibold text-foreground whitespace-nowrap">
+                              {item.area}
                             </td>
                             <td className="px-4 py-3.5 align-top text-muted-foreground">
-                              {contract.role}
-                            </td>
-                            <td className="px-4 py-3.5 align-top">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <a
-                                  href={contract.basescan}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="font-mono text-[12.5px] text-[#0052FF] underline-offset-4 hover:underline break-all"
-                                >
-                                  {contract.address}
-                                </a>
-                                <CopyAddress value={contract.address} label={contract.name} />
-                              </div>
+                              {item.stack}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                </div>
+              </section>
+
+              {/* 3. Verified Smart Contracts */}
+              <section id="contracts" aria-labelledby="contracts-title" className="scroll-mt-24">
+                <h2 id="contracts-title" className="text-[22px] font-semibold tracking-[-0.02em]">
+                  3. Verified Smart Contracts (Base Mainnet)
+                </h2>
+                <div className="mt-4 space-y-5 text-[15.5px] leading-[1.75] text-foreground/85">
+                  <p>
+                    Production settlement runs on Base Mainnet. All contract addresses below are publicly
+                    verifiable on BaseScan and strictly isolated from non-production testnets at the contract, indexer,
+                    relayer, and database layers.
+                  </p>
+
+                  <div className="divide-y divide-border/70 overflow-hidden rounded-[16px] border border-border bg-card">
+                    {CONTRACTS.map((contract) => (
+                      <div key={contract.address} className="px-4 py-3.5 sm:px-5 sm:py-4">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                          <div className="min-w-0">
+                            <span className="text-[14.5px] font-semibold text-foreground">
+                              {contract.name}
+                            </span>
+                            {contract.identifierNote ? (
+                              <span className="ml-2 font-mono text-[11.5px] text-muted-foreground">
+                                ({contract.identifierNote})
+                              </span>
+                            ) : null}
+                          </div>
+                          <span className="shrink-0 text-[12.5px] text-muted-foreground">
+                            {contract.role}
+                          </span>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-muted/40 px-3 py-2">
+                          <a
+                            href={contract.basescan}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-w-0 truncate font-mono text-[12.5px] text-[#0052FF] underline-offset-4 hover:underline"
+                            title={contract.address}
+                          >
+                            {contract.address}
+                          </a>
+                          <div className="shrink-0">
+                            <CopyAddress value={contract.address} label={contract.name} />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
 
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">2.1 Protocol Fee & Settlement Model</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">3.1 Protocol Fee & Settlement Model</h3>
                     <ul className="mt-2 list-disc space-y-2 pl-6 marker:text-muted-foreground">
                       <li>
                         <span className="font-medium text-foreground">Protocol fee:</span> 0.05% (5 bps) on Base Mainnet
@@ -344,14 +471,14 @@ export default function DocsPage() {
                 </div>
               </section>
 
-              {/* 3. Security & Verification */}
+              {/* 4. Security & Verification */}
               <section id="security" aria-labelledby="security-title" className="scroll-mt-24">
                 <h2 id="security-title" className="text-[22px] font-semibold tracking-[-0.02em]">
-                  3. Security & Verification
+                  4. Security & Verification
                 </h2>
                 <div className="mt-4 space-y-5 text-[15.5px] leading-[1.75] text-foreground/85">
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">3.1 Smart Contract Defenses</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">4.1 Smart Contract Defenses</h3>
                     <ul className="mt-2 list-disc space-y-2 pl-6 marker:text-muted-foreground">
                       <li>
                         <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">nonReentrant</code> guards and{" "}
@@ -370,7 +497,7 @@ export default function DocsPage() {
                   </div>
 
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">3.2 Application, API & Extension Controls</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">4.2 Application, API & Extension Controls</h3>
                     <ul className="mt-2 list-disc space-y-2 pl-6 marker:text-muted-foreground">
                       <li>
                         Fail-closed Fetch Metadata CSRF enforcement on all <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">/api/*</code> routes,
@@ -389,7 +516,7 @@ export default function DocsPage() {
                   </div>
 
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">3.3 Automated Test Coverage & CI</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">4.3 Automated Test Coverage & CI</h3>
                     <p className="mt-1.5">
                       Every push to <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[13px]">main</code> runs
                       public GitHub Actions CI covering Foundry contract suites (unit, fuzz, invariant, and red-team tests),
@@ -398,7 +525,7 @@ export default function DocsPage() {
                   </div>
 
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">3.4 Responsible Disclosure</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">4.4 Responsible Disclosure</h3>
                     <p className="mt-1.5">
                       Review our full threat model in{" "}
                       <a
@@ -422,14 +549,14 @@ export default function DocsPage() {
                 </div>
               </section>
 
-              {/* 4. Public Legal, Risk & Regulatory Disclosures */}
+              {/* 5. Public Legal, Risk & Regulatory Disclosures */}
               <section id="disclosures" aria-labelledby="disclosures-title" className="scroll-mt-24">
                 <h2 id="disclosures-title" className="text-[22px] font-semibold tracking-[-0.02em]">
-                  4. Public Legal, Risk & Regulatory Disclosures
+                  5. Public Legal, Risk & Regulatory Disclosures
                 </h2>
                 <div className="mt-4 space-y-5 text-[15.5px] leading-[1.75] text-foreground/85">
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">4.1 Software Interface & Key Management</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">5.1 Software Interface & Key Management</h3>
                     <p className="mt-1.5">
                       Fazer provides a web and browser-extension software interface to smart accounts and onchain smart
                       contracts deployed on Base. Users never handle seed phrases or raw keys: wallet keys are held inside
@@ -440,7 +567,7 @@ export default function DocsPage() {
                   </div>
 
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">4.2 Smart Contract & Market Risk</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">5.2 Smart Contract & Market Risk</h3>
                     <p className="mt-1.5">
                       Onchain transactions on Base are irreversible once confirmed. Digital assets, tokenized equities,
                       decentralized swap routes, and DeFi lending vaults carry market volatility, liquidity, oracle, and
@@ -449,7 +576,7 @@ export default function DocsPage() {
                   </div>
 
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">4.3 Jurisdictional & Eligibility Notice</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">5.3 Jurisdictional & Eligibility Notice</h3>
                     <p className="mt-1.5">
                       Tokenized stock trading features are not offered to U.S. persons or users located in restricted or
                       sanctioned jurisdictions. Users are solely responsible for ensuring that their use of Fazer complies
@@ -458,7 +585,7 @@ export default function DocsPage() {
                   </div>
 
                   <div>
-                    <h3 className="text-[16px] font-semibold text-foreground">4.4 Privacy & Terms</h3>
+                    <h3 className="text-[16px] font-semibold text-foreground">5.4 Privacy & Terms</h3>
                     <p className="mt-1.5">
                       Fazer follows data-minimization practices and stores chat messages end-to-end encrypted under
                       client-managed keys. Full terms and privacy commitments are published in our{" "}
