@@ -1,20 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { FazerBootScreen } from "@/components/fazer-boot";
 import { GoogleLogo } from "@/components/google-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Wordmark } from "@/components/wordmark";
 import { BrandPanel } from "./brand-panel";
 import { SignInForm } from "./sign-in-form";
+import { SignInInstallGate } from "./sign-in-install-gate";
 
 export const metadata: Metadata = { title: "Sign in to Fazer" };
 
 export default function SignInPage() {
   return (
-    <main
-      data-palette="purple"
-      className="relative grid min-h-dvh p-0 md:p-5 lg:p-6 bg-[#e8ebf2] dark:bg-[#050507]"
-    >
+    <Suspense fallback={<FazerBootScreen />}>
+      <SignInInstallGate>
+        <main
+          data-palette="purple"
+          className="relative grid min-h-dvh p-0 md:p-5 lg:p-6 bg-[#e8ebf2] dark:bg-[#050507]"
+        >
       {/* Mobile-only theme switch floating over the brand image */}
       <div className="absolute right-4 top-4 z-30 text-white md:hidden">
         <ThemeToggle />
@@ -75,5 +79,7 @@ export default function SignInPage() {
         </section>
       </div>
     </main>
+      </SignInInstallGate>
+    </Suspense>
   );
 }
