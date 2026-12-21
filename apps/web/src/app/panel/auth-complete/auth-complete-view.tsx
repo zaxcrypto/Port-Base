@@ -51,7 +51,7 @@ const DEMO_CARDS = [
   {
     id: "vaults",
     title: "Earn in curated vaults",
-    description: "Deposit idle USDC into non-custodial yield vaults.",
+    description: "Deposit idle USDC into curated yield vaults.",
     cta: "View Vaults",
     href: "/vaults",
     icon: ShieldCheck,
