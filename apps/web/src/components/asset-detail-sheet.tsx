@@ -254,29 +254,29 @@ export function TokenInfoSummaryCard({
           onOpenInfo();
         }
       }}
-      className="rounded-[24px] bg-card border border-border/90 p-4 shadow-[0_2px_14px_rgba(13,16,23,0.06),0_1px_3px_rgba(13,16,23,0.04)] dark:shadow-[0_2px_14px_rgba(0,0,0,0.38),0_1px_3px_rgba(0,0,0,0.28)] transition-all hover:border-border active:scale-[0.995] cursor-pointer"
+      className="border-t border-b border-border/60 py-3 transition-colors hover:bg-muted/20 active:bg-muted/30 cursor-pointer"
     >
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-[15px] font-bold tracking-tight text-foreground">Token info</h3>
+        <h3 className="text-[13px] font-semibold tracking-tight text-muted-foreground">Token info</h3>
         <span
-          className="grid size-7 shrink-0 place-items-center rounded-full bg-muted/75 dark:bg-muted/50 text-muted-foreground"
+          className="grid size-6 shrink-0 place-items-center rounded-full bg-muted/70 dark:bg-muted/45 text-muted-foreground"
           aria-hidden="true"
         >
           <ChevronRight className="size-3.5" />
         </span>
       </div>
       {loading ? (
-        <div className="mt-2.5 space-y-2" aria-busy="true">
-          <Skeleton className="h-3.5 w-2/3 rounded-full bg-muted" />
-          <Skeleton className="h-3.5 w-full rounded-full bg-muted" />
-          <Skeleton className="h-3.5 w-1/2 rounded-full bg-muted" />
+        <div className="mt-2 space-y-1.5" aria-busy="true">
+          <Skeleton className="h-3 w-2/3 rounded-full bg-muted" />
+          <Skeleton className="h-3 w-full rounded-full bg-muted" />
+          <Skeleton className="h-3 w-1/2 rounded-full bg-muted" />
         </div>
       ) : failed ? (
-        <p className="mt-2.5 text-[13px] text-muted-foreground">Token info unavailable right now</p>
+        <p className="mt-2 text-[12.5px] text-muted-foreground">Token info unavailable right now</p>
       ) : (
         <>
-          <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between gap-3">
-            <span className="text-[12.5px] font-medium text-muted-foreground shrink-0">Contract address</span>
+          <div className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between gap-3">
+            <span className="text-[12px] font-medium text-muted-foreground shrink-0">Contract address</span>
             {contractAddress ? (
               <button
                 type="button"
@@ -294,21 +294,21 @@ export function TokenInfoSummaryCard({
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") e.stopPropagation();
                 }}
-                className="inline-flex items-center gap-1.5 shrink-0 rounded-full bg-muted/75 hover:bg-muted dark:bg-muted/45 dark:hover:bg-muted/70 px-2.5 py-1 transition-colors cursor-pointer active:scale-95"
+                className="inline-flex items-center gap-1 shrink-0 rounded-full bg-muted/60 hover:bg-muted dark:bg-muted/40 dark:hover:bg-muted/65 border border-border/60 px-2 py-0.5 transition-colors cursor-pointer active:scale-95"
               >
-                <span className="whitespace-nowrap shrink-0 fazer-mono text-[12px] font-semibold text-foreground">
+                <span className="whitespace-nowrap shrink-0 fazer-mono text-[11px] font-semibold text-foreground">
                   {shortContractAddress(contractAddress)}
                 </span>
-                {copied ? <Check className="size-3.5 text-success shrink-0" /> : <Copy className="size-3.5 text-muted-foreground shrink-0" />}
+                {copied ? <Check className="size-3 text-success shrink-0" /> : <Copy className="size-3 text-muted-foreground shrink-0" />}
               </button>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-muted/75 dark:bg-muted/45 px-2.5 py-1 text-[12px] font-semibold text-foreground whitespace-nowrap">
+              <span className="inline-flex items-center rounded-full bg-muted/60 dark:bg-muted/40 border border-border/60 px-2 py-0.5 text-[11px] font-semibold text-foreground whitespace-nowrap">
                 Native asset
               </span>
             )}
           </div>
           {description ? (
-            <p className="mt-3 pt-3 border-t border-border/45 text-[13px] leading-[1.55] text-muted-foreground line-clamp-3">{description}</p>
+            <p className="mt-2 text-[12px] leading-[1.45] text-muted-foreground/90 line-clamp-3">{description}</p>
           ) : null}
         </>
       )}
@@ -674,11 +674,11 @@ export function TransactionHistorySummaryCard({
       <button
         type="button"
         onClick={onOpenHistory}
-        className="w-full flex items-center justify-between gap-3 px-1 pb-2.5 cursor-pointer group"
+        className="w-full flex items-center justify-between gap-3 pb-2 cursor-pointer group"
       >
-        <h3 className="text-[15px] font-bold tracking-tight text-foreground">Transaction history</h3>
+        <h3 className="text-[13px] font-semibold tracking-tight text-muted-foreground">Transaction history</h3>
         <span
-          className="grid size-7 shrink-0 place-items-center rounded-full bg-muted/75 dark:bg-muted/50 text-muted-foreground group-hover:bg-muted group-hover:text-foreground transition-colors"
+          className="grid size-6 shrink-0 place-items-center rounded-full bg-muted/70 dark:bg-muted/45 text-muted-foreground group-hover:bg-muted group-hover:text-foreground transition-colors"
           aria-hidden="true"
         >
           <ChevronRight className="size-3.5" />
@@ -1185,7 +1185,7 @@ function AssetDetailSheetFrame({
             initial={hasNavigatedView ? { opacity: 0, x: view === "overview" ? -18 : 18 } : false}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className={cn("px-5 sm:px-6 pt-5 space-y-5", view === "overview" ? "pb-28" : "pb-6")}
+            className={cn("px-5 sm:px-6 pt-3.5 space-y-3.5", view === "overview" ? "pb-24" : "pb-6")}
           >
           {view === "token-info" ? (
             detail ? (
@@ -1232,32 +1232,38 @@ function AssetDetailSheetFrame({
             )
           ) : (
           <>
-          {/* 1. Balance hero */}
-          <div className="flex flex-col items-center text-center">
-            <div className="relative size-16">
-              {shown.tile ? (
-                <div className="size-full rounded-[18px] overflow-hidden drop-shadow-xs bg-muted/40">
-                  <Image src={shown.icon} alt={symbol} width={64} height={64} unoptimized loading="eager" decoding="async" className="size-full object-cover" />
+          {/* 1. Compact editorial balance hero */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-3.5">
+              <div className="relative size-11 shrink-0">
+                {shown.tile ? (
+                  <div className="size-full rounded-[12px] overflow-hidden bg-muted/40">
+                    <Image src={shown.icon} alt={symbol} width={44} height={44} unoptimized loading="eager" decoding="async" className="size-full object-cover" />
+                  </div>
+                ) : (
+                  <Image src={shown.icon} alt={symbol} width={44} height={44} unoptimized loading="eager" decoding="async" className="size-full rounded-full object-cover" />
+                )}
+                <div className="absolute -bottom-0.5 -right-0.5 size-4 rounded-full border-[1.5px] border-card bg-card overflow-hidden flex items-center justify-center">
+                  <Image src={BASE_BADGE_ICON_DATA_URI} alt="Base" width={16} height={16} unoptimized loading="eager" decoding="async" className="size-full object-cover" />
                 </div>
-              ) : (
-                <Image src={shown.icon} alt={symbol} width={64} height={64} unoptimized loading="eager" decoding="async" className="size-full rounded-full object-cover drop-shadow-xs" />
-              )}
-              <div className="absolute -bottom-1 -right-1 size-[22px] rounded-full border-2 border-card bg-card shadow-xs overflow-hidden flex items-center justify-center">
-                <Image src={BASE_BADGE_ICON_DATA_URI} alt="Base" width={22} height={22} unoptimized loading="eager" decoding="async" className="size-full object-cover" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[26px] font-bold tracking-[-0.03em] text-foreground leading-none fazer-num truncate">
+                    {tokenAmount.format(shown.balance)}
+                  </span>
+                  <span className="shrink-0 rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground leading-none">
+                    {symbol}
+                  </span>
+                </div>
+                <span className="mt-1 block text-[13px] font-medium text-muted-foreground fazer-num leading-none">
+                  {heroUsd != null ? `$${usd.format(heroUsd)}` : "-"}
+                </span>
               </div>
             </div>
-            <div className="mt-3 flex items-baseline gap-1.5">
-              <span className="text-[30px] font-bold tracking-tight text-foreground leading-none fazer-num">
-                {tokenAmount.format(shown.balance)}
-              </span>
-              <span className="text-[16px] font-semibold text-muted-foreground">{symbol}</span>
-            </div>
-            <span className="mt-1.5 text-[15px] font-semibold text-muted-foreground fazer-num">
-              {heroUsd != null ? `$${usd.format(heroUsd)}` : "-"}
-            </span>
-            {staleNote ? <span className="mt-2 text-[12px] text-muted-foreground">{staleNote}</span> : null}
+            {staleNote ? <span className="text-[11px] text-muted-foreground/85">{staleNote}</span> : null}
             {transferPaused ? (
-              <span className="mt-2 text-[12.5px] font-medium text-destructive">
+              <span className="text-[12px] font-medium text-destructive">
                 Transfers paused by issuer - Send is unavailable
               </span>
             ) : null}

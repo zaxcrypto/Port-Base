@@ -1758,12 +1758,45 @@ html[data-android-webview="true"] {
   --grain: none;
 }
 
-/* Remove leftover software backdrop-filter blurs on hero glass pills and toasts (Android only). */
-html[data-android-webview="true"] .hero-liquid-glass,
+/* Keep hero circles lag-free on Android (no software backdrop-filter), while preserving the
+   curved liquid-glass gradient, specular top rim, and refracted bottom lip instead of a flat fill. */
+html[data-android-webview="true"] .hero-liquid-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.08) 48%,
+    rgba(255, 255, 255, 0.03) 72%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.48),
+    inset 0 -1px 1.5px rgba(255, 255, 255, 0.14),
+    0 4px 12px rgba(0, 0, 30, 0.12);
+}
+html[data-android-webview="true"] .hero-liquid-glass:active {
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.3) 0%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.18) 100%
+  );
+}
 html[data-android-webview="true"] .hero-liquid-glass-compact {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  background: rgba(255, 255, 255, 0.16);
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.07) 52%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.38),
+    inset 0 -0.5px 1px rgba(255, 255, 255, 0.1);
 }
 html[data-android-webview="true"] [data-sonner-toaster] .dynamic-island-toast {
   -webkit-backdrop-filter: none !important;

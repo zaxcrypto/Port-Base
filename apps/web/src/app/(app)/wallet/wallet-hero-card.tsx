@@ -196,7 +196,7 @@ export function WalletHeroCard({
           <button
             type="button"
             onClick={onOpenNotifications}
-          className="relative size-9 sm:size-10 rounded-full border border-white/20 bg-white/10 flex items-center justify-center text-white hover:bg-white/15 active:scale-95 cursor-pointer select-none ring-1 ring-white/10"
+          className="relative size-9 sm:size-10 rounded-full hero-liquid-glass flex items-center justify-center text-white active:scale-95 cursor-pointer select-none"
           aria-label="Open notifications"
           title="Open notifications"
         >
