@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Fazer",
     short_name: "Fazer",
     description: "Send USDC to anyone and chat on Fazer.",
-    start_url: "/",
+    start_url: "/wallet",
     display: "standalone",
     background_color: "#0a0c11",
     theme_color: "#0a0c11",
