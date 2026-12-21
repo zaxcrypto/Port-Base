@@ -1821,7 +1821,7 @@ export interface PollOutcome {
  * deduplicates globally via persisted seen IDs, and forwards unseen items only to the
  * currently active tab.
  */
-function notificationSeenKey(item: OrbNotificationItem): string {
+function notificationSeenKey(item: Pick<OrbNotificationItem, "id" | "createdAt">): string {
   // The durable ledger is keyed by notification occurrence, not just row id. Chat burst rows are
   // coalesced in place and refresh createdAt for a genuinely new message; that new occurrence must
   // still alert, while the exact same row replaying after reload must not.
@@ -1857,6 +1857,38 @@ function mergeSeenIds(existing: readonly string[], additions: readonly string[])
     merged.push(id);
   }
   return merged.slice(-MAX_SEEN_IDS);
+}
+
+/** Serialize storage updates within one worker. A poll may have started before a push. */
+export function createOrbStateWriter(
+  read: () => Promise<OrbNotifyStorageState>,
+  save: (state: OrbNotifyStorageState) => Promise<void>,
+) {
+  let tail = Promise.resolve();
+  function enqueue(update: (current: OrbNotifyStorageState) => OrbNotifyStorageState | null) {
+    const result = tail.then(async () => {
+      const next = update(await read());
+      if (next) await save(next);
+    });
+    // Keep the queue usable after a failed write while reporting it to the caller.
+    tail = result.catch(() => {});
+    return result;
+  }
+  return {
+    recordSeen(item: Pick<OrbNotificationItem, "id" | "createdAt">) {
+      if (!item.id || !item.createdAt) return Promise.resolve();
+      const key = notificationSeenKey(item);
+      return enqueue((current) => current.seenIds.includes(key)
+        ? null
+        : { ...current, seenIds: mergeSeenIds(current.seenIds, [key]) });
+    },
+    setState(next: OrbNotifyStorageState) {
+      return enqueue((current) => ({
+        ...next,
+        seenIds: mergeSeenIds(current.seenIds, next.seenIds),
+      }));
+    },
+  };
 }
 
 export function createBackgroundNotificationWatcher(deps: BackgroundWatcherDeps) {
