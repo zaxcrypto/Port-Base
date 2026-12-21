@@ -551,6 +551,7 @@ async function handleProxyRequest(message: {
         res.ok &&
         method === "POST" &&
         (/^\/api\/verify\/intents\/[^/]+\/execute$/.test(pathname) ||
+          pathname === "/api/payments" ||
           pathname === "/api/claim/linked" ||
           pathname === "/api/refunds/claim" ||
           /^\/api\/payments\/[^/]+\/refund$/.test(pathname))
@@ -2499,6 +2500,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       const rawMode = (message as { networkMode?: unknown }).networkMode;
       const mode: SyncNetworkMode =
         rawMode === "testnet" || rawMode === "mainnet" ? rawMode : unifiedState.networkMode;
+      // A payment settled from a Fazer web tab or Side Panel iframe fires balance invalidation;
+      // drop that mode's cached X-profile entries too so open X tabs repaint without waiting out
+      // the 15-minute negative cache TTL.
+      void invalidateXProfileAndNotify(mode);
       void commitUnifiedPatch({ wallets: { [mode]: null }, etag: null })
         .then(() => syncUnifiedFromServer({ force: true, mode }))
         .then((state) => sendResponse?.({ ok: true, state }))

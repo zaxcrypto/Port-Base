@@ -175,9 +175,17 @@ test("content.ts wires force fetches, invalidate messages, and the TDZ-safe sync
 
 test("background invalidates the X profile cache on every settled money route", () => {
   assert.ok(backgroundSrc.includes("invalidateXProfileAndNotify(mode)"), "the proxy completion hook calls it");
-  for (const route of ["\\/api\\/verify\\/intents\\/", 'pathname === "/api/claim/linked"', 'pathname === "/api/refunds/claim"', "\\/api\\/payments\\/"]) {
+  for (const route of ["\\/api\\/verify\\/intents\\/", 'pathname === "/api/payments"', 'pathname === "/api/claim/linked"', 'pathname === "/api/refunds/claim"', "\\/api\\/payments\\/"]) {
     assert.ok(backgroundSrc.includes(route), `missing ${route}`);
   }
+  const balanceInvalidateBlock = backgroundSrc.slice(
+    backgroundSrc.indexOf("if (type === FAZER_BALANCE_INVALIDATE)"),
+    backgroundSrc.indexOf("if (type === FAZER_API_PROXY_REQUEST)"),
+  );
+  assert.ok(
+    balanceInvalidateBlock.includes("invalidateXProfileAndNotify(mode)"),
+    "web tab and Side Panel payment invalidations also drop that mode's X-profile cache",
+  );
   assert.ok(backgroundSrc.includes("isXProfileInvalidateMessage(message)"), "worker accepts content-script invalidation");
   assert.ok(backgroundSrc.includes("listSessionKeys") && backgroundSrc.includes("removeSession"), "session pruning is wired");
   assert.ok(backgroundSrc.includes('opts?.force ? "no-store" : "default"'), "forced fetches bypass HTTP caching");
