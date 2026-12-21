@@ -1520,7 +1520,7 @@ html[data-tma-boot] [data-tma-page] {
   );
   transform: translateX(-100%);
   will-change: transform;
-  animation: fazer-wordmark-sweep 2.6s ease-in-out infinite;
+  animation: fazer-wordmark-sweep 1.8s linear infinite;
   animation-delay: var(--shimmer-delay, 0s);
 }
 @media (prefers-reduced-motion: reduce) {
