@@ -3,8 +3,8 @@ import { encode } from "uqr";
 import { cn } from "@/lib/utils";
 
 const RING_COUNT = 12;
-const MAX_RING_DELAY_MS = 360;
-const WAVE_DURATION_MS = 900;
+const MAX_RING_DELAY_MS = 520;
+const WAVE_DURATION_MS = 1400;
 
 interface QrRing {
   d: string;
@@ -30,6 +30,7 @@ function useQrWaveId(active?: boolean, pulseKey?: number): number {
 function waveOverlayStyle(delayMs: number) {
   return {
     opacity: 0,
+    willChange: "opacity",
     animationName: "fazer-qr-dot-wave",
     animationDuration: `${WAVE_DURATION_MS}ms`,
     animationDelay: `${delayMs}ms`,
@@ -194,9 +195,9 @@ export function DottedQrCode({
       {waveId > 0 ? (
         <g key={waveId}>
           {rings.map((ring) => (
-            <path key={ring.delay} d={ring.d} fill="var(--qr-wave-color)" style={waveOverlayStyle(ring.delay)} />
+            <path key={ring.delay} d={ring.d} fill="var(--qr-wave-color)" style={{ ...waveOverlayStyle(ring.delay), fill: "var(--qr-wave-color)" }} />
           ))}
-          <path d={finderPath} fill="var(--qr-wave-color)" fillRule="evenodd" style={waveOverlayStyle(MAX_RING_DELAY_MS)} />
+          <path d={finderPath} fill="var(--qr-wave-color)" fillRule="evenodd" style={{ ...waveOverlayStyle(MAX_RING_DELAY_MS), fill: "var(--qr-wave-color)" }} />
         </g>
       ) : null}
     </svg>

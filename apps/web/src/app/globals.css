@@ -1829,7 +1829,7 @@ html[data-android-webview="true"] [data-action-circle] svg {
   0%, 100% {
     opacity: 0;
   }
-  32%, 68% {
+  24%, 64% {
     opacity: 1;
   }
 }
