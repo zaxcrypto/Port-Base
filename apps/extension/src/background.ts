@@ -19,7 +19,7 @@ import {
   hasRealOrbPeerIdentity,
   isIncomingCallNotification,
   isTestOrbNotifyTrigger,
-  MAX_SEEN_IDS,
+  createOrbStateWriter,
   ORB_ACCEPT_CALL_MESSAGE,
   ORB_CALL_ENDED_MESSAGE,
   ORB_CALL_MAX_DURATION_MS,
@@ -900,18 +900,18 @@ async function hasFocusedFazerTab(): Promise<boolean> {
   return isFazerTabFocused(tabs, WEB_ORIGIN);
 }
 
+async function readOrbState() {
+  const stored = await chrome.storage.local.get(ORB_NOTIFY_STATE_KEY);
+  return asOrbNotifyState(stored[ORB_NOTIFY_STATE_KEY]);
+}
+
+const orbStateWriter = createOrbStateWriter(readOrbState, async (next) => {
+  await chrome.storage.local.set({ [ORB_NOTIFY_STATE_KEY]: next });
+});
+
 async function recordOrbNotificationSeen(item: OrbNotificationItem): Promise<void> {
-  if (!item.id || !item.createdAt) return;
-  const key = `${item.id}:${item.createdAt}`;
-  try {
-    const stored = await chrome.storage.local.get(ORB_NOTIFY_STATE_KEY);
-    const current = asOrbNotifyState(stored[ORB_NOTIFY_STATE_KEY]);
-    if (current.seenIds.includes(key)) return;
-    const seenIds = [...current.seenIds, key].slice(-MAX_SEEN_IDS);
-    await chrome.storage.local.set({ [ORB_NOTIFY_STATE_KEY]: { ...current, seenIds } });
-  } catch {
-    // Best-effort ledger write must never block push delivery.
-  }
+  // Best-effort ledger writes must never block push delivery.
+  await orbStateWriter.recordSeen(item).catch(() => {});
 }
 
 async function handleNotificationPush(payload: ExtensionPushPayload): Promise<void> {
@@ -2708,13 +2708,8 @@ const orbWatcher = createBackgroundNotificationWatcher({
   async getIdleState() {
     return chrome.idle.queryState(60);
   },
-  async getState() {
-    const stored = await chrome.storage.local.get(ORB_NOTIFY_STATE_KEY);
-    return asOrbNotifyState(stored[ORB_NOTIFY_STATE_KEY]);
-  },
-  async setState(next) {
-    await chrome.storage.local.set({ [ORB_NOTIFY_STATE_KEY]: next });
-  },
+  getState: readOrbState,
+  setState: orbStateWriter.setState,
   async setDebugState(debug) {
     await chrome.storage.local.set({ [ORB_NOTIFY_DEBUG_KEY]: debug });
   },
