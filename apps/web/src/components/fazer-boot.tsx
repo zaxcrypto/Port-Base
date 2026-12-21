@@ -2,29 +2,39 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
-const SHIMMER_PERIOD_MS = 2_600;
+const SHIMMER_PERIOD_MS = 1_800;
 const SHIMMER_ANIMATION = "fazer-wordmark-sweep";
 // Timeline time at which the first visible splash's shimmer started; every later splash instance
-// resumes the same phase instead of restarting the sweep from zero.
+// pins its compositor animation startTime to the same anchor so swapping boot views never stalls,
+// jumps, or restarts the sweep from zero.
 let shimmerAnchorMs: number | null = null;
 
 /**
  * Keeps the wordmark shimmer continuous across splash instances. The boot path legitimately swaps
  * one splash element for another (root loading, route fallback, session gate, App Lock check); each
  * mount would otherwise restart the CSS animation. The first instance records when its animation
- * began, later ones start their (looping) animation at the matching phase before first paint.
+ * began; later ones pin their live Web Animation startTime directly (zero restart/flicker) and
+ * fall back to --shimmer-delay when no live animation handle exists yet.
  */
 export function useBootShimmerSync(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || typeof document === "undefined" || typeof el.getAnimations !== "function") return;
     const now = Number(document.timeline.currentTime ?? 0);
+    const live = el
+      .getAnimations({ subtree: true })
+      .find((a) => (a as CSSAnimation).animationName === SHIMMER_ANIMATION);
     if (shimmerAnchorMs === null) {
-      const live = el
-        .getAnimations({ subtree: true })
-        .find((a) => (a as CSSAnimation).animationName === SHIMMER_ANIMATION);
-      if (live && live.startTime !== null) shimmerAnchorMs = Number(live.startTime);
+      shimmerAnchorMs = live && live.startTime !== null ? Number(live.startTime) : now;
       return;
+    }
+    if (live) {
+      try {
+        live.startTime = shimmerAnchorMs;
+        return;
+      } catch {
+        // Fall through to CSS delay fallback when startTime is read-only.
+      }
     }
     const phase = (((now - shimmerAnchorMs) % SHIMMER_PERIOD_MS) + SHIMMER_PERIOD_MS) % SHIMMER_PERIOD_MS;
     el.style.setProperty("--shimmer-delay", `-${Math.round(phase)}ms`);
