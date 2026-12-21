@@ -15,10 +15,10 @@ import { LogoMark, Wordmark } from "@/components/wordmark";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import { cn } from "@/lib/utils";
 
-const MobileMoreDrawer = dynamic(
-  () => import("@/components/mobile-more-drawer").then((m) => m.MobileMoreDrawer),
-  { ssr: false },
-);
+const loadMobileMoreDrawer = () =>
+  import("@/components/mobile-more-drawer").then((m) => m.MobileMoreDrawer);
+
+const MobileMoreDrawer = dynamic(loadMobileMoreDrawer, { ssr: false });
 
 const MAINNET_ITEMS = [
   { href: "/wallet", label: "Home", icon: House },
@@ -451,6 +451,19 @@ function TabBarView({
   const navCollapsed = hasMobileBackHeader && !navRevealed;
   const navHidden = isInActiveChat || navCollapsed;
 
+  // Warm the More drawer chunk quietly after mount so the first tap opens immediately
+  // without a 2-3s network download lag.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadMobileMoreDrawer();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const preloadMore = useCallback(() => {
+    void loadMobileMoreDrawer();
+  }, []);
+
   return (
     <>
       {/* Bare up-chevron on back-button screens: no chrome, just the hint that the bar exists. */}
@@ -523,29 +536,20 @@ function TabBarView({
             <button
               type="button"
               onClick={() => setIsMoreOpen(true)}
+              onPointerEnter={preloadMore}
+              onTouchStart={preloadMore}
               aria-label="More Quick Actions"
               aria-expanded={isMoreOpen}
               className={cn(
-                "relative h-11 min-w-[54px] px-2.5 flex flex-col items-center justify-center rounded-full transition-all duration-200 select-none cursor-pointer active:scale-95 group",
-                isMoreOpen
-                  ? "bg-theme-nav-active text-white shadow-none ring-2 ring-primary/30"
-                  : "bg-transparent hover:bg-white/35 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200",
+                "relative h-11 min-w-[54px] px-2.5 flex flex-col items-center justify-center rounded-full transition-transform duration-150 select-none cursor-pointer active:scale-95 group bg-transparent hover:bg-white/35 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200",
                 focusRing
               )}
             >
               <ChevronUp
-                className={cn(
-                  "size-4 stroke-[2.6] transition-transform duration-200 text-slate-900 dark:text-white group-hover:-translate-y-0.5",
-                  isMoreOpen && "text-white rotate-180"
-                )}
+                className="size-4 stroke-[2.6] transition-transform duration-200 text-slate-900 dark:text-white group-hover:-translate-y-0.5"
                 aria-hidden="true"
               />
-              <span
-                className={cn(
-                  "text-[10px] font-bold tracking-tight leading-none mt-0.5",
-                  isMoreOpen ? "text-white" : "text-slate-900 dark:text-slate-100"
-                )}
-              >
+              <span className="text-[10px] font-bold tracking-tight leading-none mt-0.5 text-slate-900 dark:text-slate-100">
                 More
               </span>
             </button>
