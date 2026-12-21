@@ -196,6 +196,28 @@ test("active-call poller clears only an unowned incoming ring when the server au
   assert.deepEqual(cleared, ["call-1"], "a Fazer-tab-owned ring belongs to the web ownership pipeline");
 });
 
+test("a stale empty response cannot clear a call accepted during the request", async () => {
+  const state = asActiveCallRingingIslandState(activePayload(), 20_000)!;
+  let current = state;
+  const gone: string[] = [];
+  const poller = createActiveCallPoller({
+    webOrigin: "https://fazer.pro",
+    fetchFn: async () => {
+      current = { ...state, phase: "active" };
+      return Response.json({ call: null, peer: null });
+    },
+    getCurrentCall: () => ({ state: current, ownerTabId: null }),
+    isCallEnded: () => false,
+    publishRinging: async () => false,
+    clearWorkerRinging: async () => assert.fail("ring should not be cleared"),
+    onLiveCallGone: async (id) => { gone.push(id); },
+  });
+  await poller.poll();
+  assert.deepEqual(gone, []);
+  await poller.poll();
+  assert.deepEqual(gone, ["call-1"]);
+});
+
 test("active-call poller fires onAuthoritativeEmpty when idle so lingering push call toasts clear on hangup", async () => {
   let emptyCallbacks = 0;
   const poller = createActiveCallPoller({

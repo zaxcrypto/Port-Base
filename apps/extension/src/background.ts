@@ -89,6 +89,7 @@ import {
   EXTENSION_PUSH_ENDPOINT_KEY,
   EXTENSION_PUSH_VAPID_KEY,
   handleExtensionPushPayload,
+  isPushPayloadStale,
   unsubscribeExtensionPush,
   type ExtensionPushPayload,
 } from "./extension-push.ts";
@@ -293,8 +294,12 @@ async function commitUnifiedPatch(patch: FazerUnifiedStatePatch): Promise<FazerU
   if (next.appLock.locked && !previous.appLock.locked) {
     void wipeChatKeyMaterialOnAppLock();
   }
+  const switched = previous.auth.userId && next.auth.userId && previous.auth.userId !== next.auth.userId;
+  if (switched || (!next.auth.authenticated && previous.auth.authenticated)) {
+    await wipeExtensionCallSecrets();
+    if (switched) await saveStoredPushEndpoint(null);
+  }
   if (!next.auth.authenticated && previous.auth.authenticated) {
-    void wipeExtensionCallSecrets();
     void unsubscribeStoredExtensionPush();
   }
   void broadcastUnifiedStateToFazerTabs(next);
@@ -371,6 +376,7 @@ async function syncUnifiedFromServer(
       const res = await globalThis.fetch(`${WEB_ORIGIN}/api/extension/sync`, {
         method: "GET",
         credentials: "include",
+        redirect: "error",
         cache: "no-store",
         headers: reqHeaders,
       });
@@ -494,6 +500,7 @@ async function handleProxyRequest(message: {
       const res = await globalThis.fetch(url, {
         method,
         credentials: "include",
+        redirect: "error",
         cache: "no-store",
         headers: safeHeaders,
         ...(body !== undefined ? { body } : {}),
@@ -817,12 +824,18 @@ async function showPushFallbackNotification(payload: ExtensionPushPayload): Prom
     icon: chrome.runtime.getURL("icons/icon-128.png"),
     tag: deterministicCallTag || payload.tag || `fazer-extension-${Date.now()}`,
     renotify: Boolean(payload.renotify),
-    requireInteraction: Boolean(payload.requireInteraction || payload.kind === "call"),
+    requireInteraction: payload.kind !== "call" && Boolean(payload.requireInteraction),
     data: { ...payload },
     ...(Array.isArray(payload.actions) && payload.actions.length > 0 ? { actions: payload.actions } : {}),
   } as NotificationOptions;
   try {
     await registration.showNotification(payload.title || "Fazer", options);
+    if (payload.kind === "call" && payload.callId) {
+      const id = payload.callId;
+      const started = Date.parse(payload.createdAt ?? "");
+      const remaining = Number.isFinite(started) ? started + CALL_PUSH_DISCOVERY_MS - Date.now() : CALL_PUSH_DISCOVERY_MS;
+      setTimeout(() => void closePushCallNotifications(id), Math.max(0, Math.min(remaining, CALL_PUSH_DISCOVERY_MS)));
+    }
     return true;
   } catch {
     return false;
@@ -856,20 +869,43 @@ async function closePushCallNotifications(callId: string | null, legacyTag?: str
   }
 }
 
+async function sweepRingNotifications(ids: readonly string[]) {
+  const registration = extensionWorkerRegistration();
+  if (!registration?.getNotifications) return;
+  const targets = new Set(ids);
+  const tags = new Set(ids.map((id) => `fazer-call-${id}`));
+  const now = Date.now();
+  for (const item of await registration.getNotifications().catch(() => [])) {
+    const data = item.data as ExtensionPushPayload | undefined;
+    if (tags.has(item.tag) || (data?.callId && targets.has(data.callId)) ||
+        (data?.kind === "call" && isPushPayloadStale(data, now))) item.close();
+  }
+}
+
+// Timers do not survive service worker suspension. Sweep on wake without a network request.
+void sweepRingNotifications([]);
+
 async function deliverPushPayloadToOrb(payload: ExtensionPushPayload): Promise<boolean> {
   const delivered = await deliverOrbItems(null, [orbItemFromPushPayload(payload)]).catch(() => ({ ok: false, tabId: null }));
   return delivered.ok;
 }
 
+const webCallNotifications = new Set<string>();
+const answeredRings = new Set<string>();
+
+async function dismissAnsweredRing(callId: string): Promise<void> {
+  answeredRings.add(callId);
+  if (answeredRings.size > 128) answeredRings.delete(answeredRings.values().next().value!);
+  await closePushCallNotifications(callId);
+}
+
 async function handleIncomingCallPush(payload: ExtensionPushPayload): Promise<void> {
-  callPushDiscoveryUntil = Date.now() + CALL_PUSH_DISCOVERY_MS;
-  activeCallPoller.resetBackoff();
-  void activeCallPoller.poll();
-  void orbWatcher.resetBackoff().then(() => orbWatcher.poll({ force: true }));
-  kickPollLoop();
   await Promise.all([endedCallIdsReady, initialCallStateReady]);
   const callId = asValidCallId(payload.callId);
-  if (callId && isCallIdEnded(callId)) return;
+  if (!callId || isCallIdEnded(callId) || answeredRings.has(callId) ||
+      (activeCallState && (activeCallState.callId !== callId || activeCallState.phase !== "incoming"))) return;
+  callPushDiscoveryUntil = Date.now() + CALL_PUSH_DISCOVERY_MS;
+  activeCallPoller.resetBackoff();
   if (callId && !activeCallState) {
     const peerHandle = payload.callerHandle?.trim() || "";
     const peerName = peerHandle || payload.title?.trim() || "Fazer user";
@@ -890,8 +926,14 @@ async function handleIncomingCallPush(payload: ExtensionPushPayload): Promise<vo
       );
     }
   }
+  kickPollLoop();
+  const check = activeCallPoller.pollFresh();
   const delivered = await deliverPushPayloadToOrb(payload);
-  if (!delivered) await showPushFallbackNotification(payload);
+  if (!delivered && !webCallNotifications.has(callId) && !answeredRings.has(callId) && !isCallIdEnded(callId)) await showPushFallbackNotification(payload);
+  const result = await check;
+  if ((result.polled && result.reason === "empty") || webCallNotifications.has(callId) || answeredRings.has(callId) || isCallIdEnded(callId)) {
+    await closePushCallNotifications(callId);
+  }
 }
 
 /** True when the focused window's active tab is fazer.pro: its live UI already shows the event. */
@@ -935,11 +977,11 @@ async function handleNotificationPush(payload: ExtensionPushPayload): Promise<vo
 }
 
 async function handleCallEndedPush(payload: ExtensionPushPayload): Promise<void> {
+  if (!payload.callId) return;
   callPushDiscoveryUntil = 0;
-  await closePushCallNotifications(payload.callId ?? null, payload.tag);
-  if (payload.callId) await markCallsEnded([payload.callId]);
-  if (!payload.callId && activeCallState) clearActiveCallStateEverywhere();
-  await sendCallEndedToOrbTabs(payload.callId ?? null);
+  await closePushCallNotifications(payload.callId, payload.tag);
+  await markCallsEnded([payload.callId]);
+  await sendCallEndedToOrbTabs(payload.callId);
 }
 
 self.addEventListener("push", (event) => {
@@ -954,8 +996,17 @@ self.addEventListener("push", (event) => {
       return;
     }
     await unifiedReady;
-    if (!unifiedState.auth.authenticated || unifiedState.appLock.locked) return;
+    if (payload.kind !== "call-ended" && payload.kind !== "call-answered" &&
+        (!unifiedState.auth.authenticated || unifiedState.appLock.locked)) return;
     await handleExtensionPushPayload(payload, {
+      async onCallAnswered(answered) {
+        const id = asValidCallId(answered.callId);
+        if (!id) return;
+        await dismissAnsweredRing(id);
+        if (activeCallState?.callId === id && activeCallState.phase === "incoming") {
+          await applyPublishedCallState({ ...activeCallState, phase: "connecting" }, callOwnerTabId);
+        }
+      },
       onIncomingCallWake: handleIncomingCallPush,
       onCallEnded: handleCallEndedPush,
       onNotificationWake: handleNotificationPush,
@@ -968,10 +1019,17 @@ self.addEventListener("notificationclick", (event) => {
   const payload = (clickEvent.notification.data ?? {}) as ExtensionPushPayload;
   clickEvent.notification.close();
   clickEvent.waitUntil((async () => {
+    if (payload.kind === "call") {
+      await Promise.all([endedCallIdsReady, initialCallStateReady, unifiedReady]);
+      const id = asValidCallId(payload.callId);
+      if (!id || isPushPayloadStale(payload, Date.now()) || answeredRings.has(id) || isCallIdEnded(id) ||
+          !unifiedState.auth.authenticated || (activeCallState?.callId === id && activeCallState.phase !== "incoming")) return;
+    }
     if (clickEvent.action === "decline" && payload.callId && /^[0-9a-f-]{36}$/i.test(payload.callId)) {
       await globalThis.fetch(`${WEB_ORIGIN}/api/chat/calls/${payload.callId}/decline`, {
         method: "POST",
         credentials: "include",
+        redirect: "error",
       }).catch(() => undefined);
       return;
     }
@@ -1091,6 +1149,7 @@ async function markCallsEnded(callIds: readonly string[]): Promise<void> {
   if (clean.length === 0) return;
   const fresh = clean.filter((id) => !endedCallIds.has(id));
   for (const id of clean) endedCallIds.add(id);
+  if (fresh.length) await sweepRingNotifications(fresh);
   if (fresh.length > 0) {
     const stored = await chrome.storage.local.get(ENDED_CALL_IDS_STORAGE_KEY).catch(() => null);
     const existing = asEndedCallIds(stored?.[ENDED_CALL_IDS_STORAGE_KEY]);
@@ -1361,6 +1420,9 @@ const initialCallStateReady: Promise<void> = readPersistedCallState()
 const pendingMicAcceptReady: Promise<void> = initialCallStateReady.then(() => rehydratePendingMicAccept());
 
 function noteActiveCallState(state: CallIslandState | null, ringStartedAt?: number | null): void {
+  if (state && callPhaseRank(state.phase) >= 2 && !answeredRings.has(state.callId)) {
+    void dismissAnsweredRing(state.callId);
+  }
   const ringing = state?.phase === "incoming" || state?.phase === "outgoing";
   if (!state || !ringing) {
     activeCallRingStartedAt = null;
@@ -2292,6 +2354,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
             return;
           }
           const keyRecord = asExtensionCallKeyRecord(rawKeyRecord);
+          if (keyRecord && unifiedState.auth.userId && keyRecord.userId !== unifiedState.auth.userId) {
+            sendResponse?.({ ok: false });
+            return;
+          }
           if (!keyRecord) {
             await chrome.storage.session.remove(EXTENSION_CALL_KEY_STORAGE_KEY).catch(() => undefined);
             sendResponse?.({ ok: false });
@@ -2343,7 +2409,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
         sendResponse?.({ ok: false });
         return true;
       }
-      if (state) {
+      if (state && state.callId === callId && !isCallIdEnded(callId)) {
         callStateTouchedSinceWorkerStart = true;
         noteActiveCallState(state);
         activeCallState = state;
@@ -2414,6 +2480,14 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
         .catch(() => {
           sendResponse?.({ ok: false });
         });
+      return true;
+    }
+    if (type === "fazer/web-call-notification") {
+      const id = asValidCallId((message as { callId?: unknown }).callId);
+      if (!id || !isWebOriginUrl(sender.url) || webCallNotifications.has(id)) return;
+      webCallNotifications.add(id);
+      if (webCallNotifications.size > 128) webCallNotifications.delete(webCallNotifications.values().next().value!);
+      void closePushCallNotifications(id).then(() => sendResponse?.({ ok: true }));
       return true;
     }
     if (type === CALL_ENDED_SYNC_MESSAGE) {
@@ -2601,6 +2675,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
           void globalThis.fetch(`${WEB_ORIGIN}/api/chat/calls/${callId}/end`, {
             method: "POST",
             credentials: "include",
+            redirect: "error",
             cache: "no-store",
           }).catch(() => { });
         }
@@ -2666,6 +2741,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
           .fetch(`${WEB_ORIGIN}/api/chat/calls/${callId}/decline`, {
             method: "POST",
             credentials: "include",
+            redirect: "error",
             cache: "no-store",
           })
           .then((res) => {
@@ -2676,6 +2752,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
             return globalThis.fetch(declineUrl.toString(), {
               method: "GET",
               credentials: "include",
+              redirect: "error",
               cache: "no-store",
               headers: { "x-fazer-orb-action": "decline" },
             });
@@ -2794,6 +2871,13 @@ const activeCallPoller = createActiveCallPoller({
     await markCallsEnded([callId]);
     kickPollLoop();
   },
+  async onLiveCallGone(callId) {
+    await markCallsEnded([callId]);
+    if (offscreenOwnedCallId === callId) {
+      await chrome.runtime.sendMessage({ type: OFFSCREEN_CLOSE_MESSAGE }).catch(() => {});
+      await clearOffscreenCallOwner(callId);
+    }
+  },
   async onAuthoritativeEmpty() {
     // A push-delivered incoming-call toast can outlive a caller hangup when the call-ended push
     // is delayed or coalesced by FCM. Once /active authoritatively confirms call: null during the
@@ -2888,6 +2972,16 @@ async function wipeChatKeyMaterialOnAppLock(): Promise<void> {
 }
 
 async function wipeExtensionCallSecrets(): Promise<void> {
+  const previousId = activeCallState?.callId;
+  callStateTouchedSinceWorkerStart = true;
+  clearActiveCallStateEverywhere();
+  await clearPendingMicAccept();
+  await chrome.storage.session.remove(CALL_REHYDRATION_SESSION_KEY).catch(() => {});
+  if (previousId) await closePushCallNotifications(previousId);
+  const notifications = await extensionWorkerRegistration()?.getNotifications?.().catch(() => []);
+  for (const notification of notifications ?? []) {
+    if (notification.data?.kind === "call") notification.close();
+  }
   // The E2EE key is account-bound and must be wiped on sign-out. The browser's microphone
   // permission is profile-level rather than account-bound, so its durable hint stays accurate
   // across accounts and sign-in never needs a redundant permission popup.
@@ -2948,7 +3042,6 @@ function runPollLoopTick(): void {
   if (pollingPaused()) return;
   if (!liveCallFastPathActive()) return;
   void activeCallPoller.poll();
-  void orbWatcher.poll();
 }
 
 function schedulePollLoop(): void {

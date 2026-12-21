@@ -86,12 +86,12 @@ function isParticipantOf(call: CallRow, userId: string): boolean {
 
 async function callerDisplay(db: Database, userId: string) {
   const [profile] = await db
-    .select({ displayName: profiles.displayName, username: profiles.username, avatarUrl: profiles.avatarUrl })
+    .select({ username: profiles.username, avatarUrl: profiles.avatarUrl })
     .from(profiles)
     .where(eq(profiles.userId, userId))
     .limit(1);
   return {
-    name: profile?.displayName || profile?.username || "Fazer user",
+    name: profile?.username ? `@${profile.username.replace(/^@+/, "")}` : "Fazer user",
     username: profile?.username ?? null,
     avatarUrl: profile?.avatarUrl ?? null,
   };
@@ -112,7 +112,7 @@ async function pushIncomingCall(db: Database, call: CallRow): Promise<void> {
         tag: `call-${call.id}`,
         icon: caller.avatarUrl ?? "/apple-icon.png",
         badge: "/icon.svg",
-        requireInteraction: true,
+        requireInteraction: false,
         renotify: true,
         actions: [
           { action: "accept", title: "Accept" },
@@ -256,10 +256,7 @@ async function recordCallEnd(db: Database, call: CallRow, now: Date): Promise<vo
         },
         status: "Missed call",
       },
-      pushTag: `call-${call.id}`,
-      pushTopic: `call-${call.id}`,
-      pushUrgency: "high",
-      pushTtlSeconds: 300,
+      skipPush: true,
     });
   }
 
@@ -408,7 +405,7 @@ export async function startCall(
 /** The callee picks up. After ACCEPT_WINDOW_MS the call is already on its way to "missed". */
 export async function acceptCall(
   db: Database,
-  p: { userId: string; callId: string; now?: Date },
+  p: { userId: string; callId: string; now?: Date; defer?: (work: () => Promise<void>) => void },
 ): Promise<CallResult<CallRow>> {
   const now = p.now ?? new Date();
   const [call] = await db.select().from(chatCalls).where(eq(chatCalls.id, p.callId)).limit(1);
@@ -452,6 +449,21 @@ export async function acceptCall(
     data: { call: callInfo(row) },
   });
   emitWalletNotificationEvent(row.calleeId, { unreadCount: 0, notificationId: row.id });
+  // Only the winner sends a dismissal. Reconnects must not fan out another push.
+  if (accepted) {
+    const dismiss = async () => {
+      try {
+        await sendPushToUser(db, row.calleeId, {
+          kind: "call-answered", callId: row.id, callStatus: "accepted", category: "call",
+          title: "Call answered", body: "", tag: `call-${row.id}`, createdAt: now.toISOString(),
+        }, { urgency: "high", ttlSeconds: 45, topic: `call-${row.id}` });
+      } catch {
+        log.warn("call answer dismissal failed", { callId: row.id });
+      }
+    };
+    if (p.defer) p.defer(dismiss);
+    else await dismiss();
+  }
   return { ok: true, value: row };
 }
 

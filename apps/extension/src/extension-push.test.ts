@@ -58,6 +58,7 @@ test("ensureExtensionPushSubscription creates and posts a subscription once", as
     },
   };
   const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+    assert.equal(init?.redirect, "error");
     posts.push({ url: String(url), body: JSON.parse(String(init?.body)), credentials: init?.credentials });
     return new Response("{}", { status: 200 });
   }) as typeof fetch;
@@ -201,4 +202,19 @@ test("handleExtensionPushPayload preserves assetSymbol and chain on notification
   assert.equal(received.length, 1);
   assert.equal(received[0]?.assetSymbol, "USDC");
   assert.equal(received[0]?.chain, "Base");
+});
+
+test("delayed cleanup never rings or terminates an answered call", async () => {
+  const events: string[] = [];
+  const callbacks = {
+    onIncomingCallWake: () => { events.push("ring"); },
+    onCallEnded: () => { events.push("end"); },
+    onCallAnswered: () => { events.push("dismiss"); },
+    onNotificationWake: () => { events.push("notify"); },
+  };
+  const stale = { callId: "test", title: "", body: "", createdAt: new Date(0).toISOString() };
+  for (const kind of ["call-answered", "call", "call-ended"] as const) {
+    await handleExtensionPushPayload({ ...stale, kind }, callbacks);
+  }
+  assert.deepEqual(events, ["dismiss", "end"]);
 });

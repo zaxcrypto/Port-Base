@@ -2,7 +2,7 @@ export const EXTENSION_PUSH_ENDPOINT_KEY = "fazer_ext_push_endpoint" as const;
 export const EXTENSION_PUSH_VAPID_KEY = "fazer_ext_push_vapid" as const;
 
 export interface ExtensionPushPayload {
-  kind: "notification" | "call" | "call-ended";
+  kind: "notification" | "call" | "call-ended" | "call-answered";
   title: string;
   body: string;
   url?: string;
@@ -86,6 +86,7 @@ export async function ensureExtensionPushSubscription(input: {
     const response = await fetchImpl(`${input.apiOrigin}/api/notifications/push/subscribe`, {
       method: "POST",
       credentials: "include",
+      redirect: "error",
       cache: "no-store",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ endpoint: subscription.endpoint, keys: { p256dh, auth } }),
@@ -122,6 +123,7 @@ export async function unsubscribeExtensionPush(input: {
             fetchImpl(`${input.apiOrigin}/api/notifications/push/unsubscribe`, {
               method: "DELETE",
               credentials: "include",
+              redirect: "error",
               cache: "no-store",
               headers: { "content-type": "application/json", accept: "application/json" },
               body: JSON.stringify({ endpoint }),
@@ -145,26 +147,32 @@ export async function unsubscribeExtensionPush(input: {
   }
 }
 
-export type ExtensionPushHandleResult = "call" | "call-ended" | "notification" | "stale";
+export type ExtensionPushHandleResult = ExtensionPushPayload["kind"] | "stale";
 
 export async function handleExtensionPushPayload(
   payload: ExtensionPushPayload,
   callbacks: {
     onIncomingCallWake: (payload: ExtensionPushPayload) => void | Promise<void>;
     onCallEnded: (payload: ExtensionPushPayload) => void | Promise<void>;
+    onCallAnswered?: (payload: ExtensionPushPayload) => void | Promise<void>;
     onNotificationWake: (payload: ExtensionPushPayload) => void | Promise<void>;
     now?: () => number;
   },
 ): Promise<ExtensionPushHandleResult> {
+  // Cleanup must still run when an offline device receives a delayed dismissal.
+  if (payload.kind === "call-ended") {
+    await callbacks.onCallEnded(payload);
+    return "call-ended";
+  }
+  if (payload.kind === "call-answered") {
+    await callbacks.onCallAnswered?.(payload);
+    return "call-answered";
+  }
   const nowMs = callbacks.now?.() ?? Date.now();
   if (isPushPayloadStale(payload, nowMs)) return "stale";
   if (payload.kind === "call") {
     await callbacks.onIncomingCallWake(payload);
     return "call";
-  }
-  if (payload.kind === "call-ended") {
-    await callbacks.onCallEnded(payload);
-    return "call-ended";
   }
   await callbacks.onNotificationWake(payload);
   return "notification";

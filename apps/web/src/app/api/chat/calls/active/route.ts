@@ -45,7 +45,7 @@ async function handleGet(request: Request) {
         peer: peer
           ? {
               id: peer.id,
-              name: peer.name,
+              name: peer.isVerified ? peer.handle : peer.name,
               handle: peer.handle,
               avatar: peer.avatar,
               isOnline: peer.isOnline,

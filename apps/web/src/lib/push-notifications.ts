@@ -8,7 +8,7 @@ import { log } from "./log";
 import { isAllowedPushEndpoint } from "./ssrf-guard";
 
 export interface PushNotificationPayload {
-  kind: "notification" | "call" | "call-ended";
+  kind: "notification" | "call" | "call-ended" | "call-answered";
   title: string;
   body: string;
   url?: string;

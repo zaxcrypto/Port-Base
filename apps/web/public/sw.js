@@ -5,15 +5,28 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(Promise.all([self.clients.claim(), clearExpiredRings()]));
 });
 
 /**
  * Closes every OS notification for a call: deterministic `fazer-call-<id>` tag first, then a
  * full scan matching `data.callId` (covers the legacy `call-<id>` tag and any missed edge).
  */
+async function clearExpiredRings() {
+  const notifications = await self.registration?.getNotifications?.().catch(() => []);
+  for (const notification of notifications || []) {
+    const data = notification.data;
+    if (data?.kind === "call" && Date.now() - Date.parse(data.createdAt) >= 45_000) notification.close();
+  }
+}
+
+const dismissedRings = new Set();
 async function closeCallNotifications(callId, legacyTag) {
   if (!callId && !legacyTag) return;
+  if (callId) {
+    dismissedRings.add(callId);
+    if (dismissedRings.size > 128) dismissedRings.delete(dismissedRings.values().next().value);
+  }
   const closed = new Set();
   if (callId) {
     const byTag = await self.registration.getNotifications({ tag: `fazer-call-${callId}` }).catch(() => []);
@@ -58,6 +71,16 @@ self.addEventListener("push", (event) => {
       return;
     }
 
+    if (payload.kind === "call-answered" && payload.callId) {
+      await closeCallNotifications(payload.callId, payload.tag);
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true }).catch(() => []);
+      for (const client of windows) {
+        if (new URL(client.url).origin === self.location.origin) {
+          client.postMessage({ type: "CALL_ACTION", action: "SYNC", callId: payload.callId });
+        }
+      }
+      return;
+    }
     if (payload.kind === "call-ended") {
       // Whatever the terminal state, the ringing notification (deterministic fazer-call tag)
       // always closes first. Missed/cancelled then falls through to show the missed-call card.
@@ -65,7 +88,7 @@ self.addEventListener("push", (event) => {
       if (payload.callId) {
         const windowClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true }).catch(() => []);
         for (const client of windowClients) {
-          if (client.url.startsWith(self.location.origin)) {
+          if (new URL(client.url).origin === self.location.origin) {
             client.postMessage({
               type: "CALL_ACTION",
               action: "ENDED",
@@ -95,7 +118,7 @@ self.addEventListener("push", (event) => {
       const windowClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const isViewingThread = windowClients.some(
         (client) =>
-          client.url.startsWith(self.location.origin) &&
+          new URL(client.url).origin === self.location.origin &&
           client.visibilityState === "visible" &&
           client.url.includes(payload.conversationId),
       );
@@ -105,13 +128,14 @@ self.addEventListener("push", (event) => {
     // Calls always use a deterministic tag so any accept/decline/end anywhere can close the
     // OS notification instantly, no matter which payload tag the server sent.
     const deterministicCallTag = payload.kind === "call" && payload.callId ? `fazer-call-${payload.callId}` : null;
+    if (payload.kind === "call" && (!payload.callId || dismissedRings.has(payload.callId))) return;
     const showOptions = {
       body: payload.body || "",
       icon: payload.icon || "/apple-icon.png",
       badge: payload.badge || "/icon.svg",
       tag: deterministicCallTag || payload.tag || `fazer-${Date.now()}`,
       renotify: Boolean(payload.renotify),
-      requireInteraction: Boolean(payload.requireInteraction),
+      requireInteraction: payload.kind !== "call" && Boolean(payload.requireInteraction),
       data: { ...payload, callId: payload.callId || payload.data?.callId },
       ...(payload.kind === "call" ? { silent: false } : {}),
       ...(Array.isArray(payload.actions) && payload.actions.length > 0 ? { actions: payload.actions } : {}),
@@ -120,30 +144,43 @@ self.addEventListener("push", (event) => {
     await self.registration.showNotification(payload.title || "Fazer", showOptions);
 
     if (payload.kind === "call" && payload.callId) {
+      if (dismissedRings.has(payload.callId)) return closeCallNotifications(payload.callId, null);
       // The push reaches the browser even when every Fazer tab is backgrounded, frozen or its
       // chat stream dropped - the moments polling alone rings too late or never. Wake every open
       // Fazer window so it syncs the ringing call now instead of waiting for a throttled timer.
       const windowClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true }).catch(() => []);
       for (const client of windowClients) {
-        if (client.url.startsWith(self.location.origin)) {
+        if (new URL(client.url).origin === self.location.origin) {
+          client.postMessage({ type: "CALL_NOTIFICATION_SHOWN", callId: payload.callId });
           client.postMessage({ type: "CALL_ACTION", action: "SYNC", callId: payload.callId });
         }
       }
+      // Best effort while awake. Never extend the worker lifetime to wait.
+      if (Number.isFinite(createdAtMs) && typeof self.setTimeout === "function") {
+        self.setTimeout(() => {
+          if (!dismissedRings.has(payload.callId)) void closeCallNotifications(payload.callId, null);
+        }, Math.min(45_000, Math.max(0, createdAtMs + 45_000 - Date.now())));
+      }
       if (typeof fetch === "function") {
-        await fetch(`/api/chat/calls/${payload.callId}/ringing`, {
+        const ack = await fetch(`/api/chat/calls/${payload.callId}/ringing`, {
           method: "POST",
           credentials: "same-origin",
         }).catch(() => undefined);
+        const status = ack?.ok ? (await ack.json().catch(() => null))?.call?.status : null;
+        if ([401, 403, 404, 409].includes(ack?.status) || (status && status !== "ringing")) {
+          await closeCallNotifications(payload.callId, null);
+        }
       }
     }
   })());
 });
 
 async function focusOrOpenFazer(payload) {
-  const targetUrl = payload.url || "/chat";
+  const target = new URL(payload.url || "/chat", self.location.origin);
+  const targetUrl = target.origin === self.location.origin ? target.href : "/chat";
   const allClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const origin = self.location.origin;
-  const matchingClients = allClients.filter((client) => client.url.startsWith(origin));
+  const matchingClients = allClients.filter((client) => new URL(client.url).origin === origin);
   const fazerClient =
     matchingClients.find((client) => client.visibilityState === "visible") ||
     matchingClients.find((client) => client.url.includes("/chat")) ||
@@ -179,13 +216,15 @@ async function focusOrOpenFazer(payload) {
 self.addEventListener("notificationclick", (event) => {
   const payload = event.notification.data || {};
   event.notification.close();
+  if (payload.kind === "call" && (dismissedRings.has(payload.callId) ||
+      Date.now() - Date.parse(payload.createdAt) > 45_000)) return;
 
   if (event.action === "decline" && payload.callId) {
     event.waitUntil((async () => {
       const origin = self.location.origin;
       const allClients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of allClients) {
-        if (client.url.startsWith(origin)) {
+        if (new URL(client.url).origin === origin) {
           client.postMessage({ type: "CALL_ACTION", action: "DECLINE", callId: payload.callId });
         }
       }

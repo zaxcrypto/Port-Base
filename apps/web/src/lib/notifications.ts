@@ -47,6 +47,8 @@ export interface NotifyInput {
   replaceOnConflict?: boolean;
   /** Optional Web Push tag lets a later push replace this notification (used by call lifecycle). */
   pushTag?: string;
+  /** The call lifecycle already sends a replacement OS notification. */
+  skipPush?: boolean;
   pushRenotify?: boolean;
   pushUrl?: string;
   pushTopic?: string;
@@ -262,7 +264,7 @@ export async function notify(database: Database, input: NotifyInput): Promise<No
         : "normal";
     // A durable row may be backfilled or replayed long after creation. It still belongs in
     // the notification list, but an old row must never arrive as a live OS push.
-    if (Date.now() - effectiveCreatedAt.getTime() <= 90_000) {
+    if (!input.skipPush && Date.now() - effectiveCreatedAt.getTime() <= 90_000) {
       await sendPushToUser(
         database,
         ownerId,

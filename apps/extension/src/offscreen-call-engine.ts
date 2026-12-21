@@ -532,7 +532,7 @@ export class CallEngine {
 
 /** Fetches fresh TURN/STUN servers; throws when the ICE route refused. */
 export async function fetchIceServers(): Promise<RTCIceServer[]> {
-  const res = await fetch(`${WEB_ORIGIN}/api/chat/calls/ice`, { cache: "no-store", credentials: "include" });
+  const res = await fetch(`${WEB_ORIGIN}/api/chat/calls/ice`, { cache: "no-store", credentials: "include", redirect: "error" });
   if (!res.ok) throw new Error("ICE_UNAVAILABLE");
   const data = (await res.json()) as { iceServers: RTCIceServer[] };
   return data.iceServers;

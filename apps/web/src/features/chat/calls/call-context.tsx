@@ -80,6 +80,7 @@ export interface ActiveCallPeer {
 }
 
 export interface LiveCall {
+  connectedAt?: string | null;
   id: string;
   conversationId: string;
   status: "ringing" | "accepted";
@@ -1311,7 +1312,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   /** Puts the incoming banner up, acks the ring to the caller and starts the tone. */
   const showIncoming = useCallback(
     (live: LiveCall, peerInfo: ActiveCallPeer) => {
-      if (callRef.current) return;
+      if (callRef.current || live.status !== "ringing") return;
       hadLiveCallRef.current = true;
       setCall(live);
       setPeer(peerInfo);
@@ -1368,7 +1369,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         peerRef.current = json.peer;
         setCall(live);
         setPeer(json.peer);
-        setPhase("incoming");
+        setPhase(live.status === "accepted" ? "connecting" : "incoming");
         await acceptCall();
       } finally {
         if (answeringCallIdRef.current === targetCallId) {
@@ -1410,7 +1411,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       peerRef.current = restoredPeer;
       setCall(stored.call);
       setPeer(restoredPeer);
-      setPhase(stored.phase);
+      setPhase(stored.call.status === "accepted" && stored.phase === "incoming" ? "connecting" : stored.phase);
       setConnectedAtMs(stored.startedAt);
       setMicAccessNeeded(stored.micAccessNeeded);
       setMicAcceptPending(stored.acceptWanted && stored.call.calleeId === currentUserId);
@@ -1553,6 +1554,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       lastIdleSyncAt = Date.now();
+      const requestedFor = callRef.current?.id;
       const res = await extensionFetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
       if (!res?.ok || cancelled || startingRef.current) {
         if (!cancelled && !startingRef.current && (!res || res.status === 429 || res.status >= 500 || res.status === 0)) {
@@ -1565,6 +1567,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       nextPollAllowedAt = 0;
       const json = (await res.json()) as { call: LiveCall | null; peer: ActiveCallPeer | null };
       const current = callRef.current;
+      if (cancelled || requestedFor !== current?.id) return;
 
       if (current) {
         if (!json.call || json.call.id !== current.id) {
@@ -1583,7 +1586,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           teardown();
           return;
         }
-        if (json.peer && !peerRef.current?.publicKeys) {
+        if (json.peer && (!peerRef.current?.publicKeys || json.peer.name !== peerRef.current.name ||
+            json.peer.handle !== peerRef.current.handle || json.peer.avatar !== peerRef.current.avatar)) {
           peerRef.current = json.peer;
           setPeer(json.peer);
         }
@@ -1594,13 +1598,23 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         ) {
           return;
         }
-        if (json.call.status === "accepted" && current.status === "ringing") {
+        if (json.call.status === "accepted" && (current.status === "ringing" || phaseRef.current === "incoming" ||
+            (phaseRef.current === "connecting" && json.call.connectedAt && extensionOwnedCallId() === current.id))) {
           callRef.current = json.call;
           setCall(json.call);
+          stopTone();
+          dismissCallOsNotification(current.id);
           if (json.call.callerId === currentUserId) {
             engineRef.current?.markAnswered();
-            stopTone();
             requestSignals();
+          } else if (phaseRef.current === "incoming" || phaseRef.current === "connecting") {
+            const at = Date.parse(json.call.connectedAt ?? "");
+            if (extensionOwnedCallId() === current.id && Number.isFinite(at)) {
+              setConnectedAtMs(at);
+              setPhase("active");
+            } else {
+              setPhase("connecting");
+            }
           }
         }
         return;
@@ -1639,8 +1653,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (json.call.callerId === currentUserId) {
           setPhase("outgoing");
         } else {
-          pendingAutoAcceptCallIdRef.current = json.call.id;
-          setPhase(e2eeStatusRef.current === "ready" ? "connecting" : "incoming");
+          const owned = extensionOwnedCallId() === json.call.id;
+          const at = Date.parse(json.call.connectedAt ?? "");
+          if (!owned) pendingAutoAcceptCallIdRef.current = json.call.id;
+          if (owned && Number.isFinite(at)) setConnectedAtMs(at);
+          setPhase(owned && Number.isFinite(at) ? "active" : "connecting");
         }
       }
     };
@@ -1681,6 +1698,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       if ((event.phase === "connecting" || event.phase === "active") && phaseRef.current === "incoming") {
         // Another tab accepted this incoming call: stop ringing here immediately to eliminate ghost rings.
         stopTone();
+        dismissCallOsNotification(current.id);
+        setPhase("connecting");
       }
     });
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -1924,6 +1943,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         setCall(updatedCall);
         engineRef.current?.markAnswered();
         stopTone();
+        dismissCallOsNotification(current.id);
+        if (phaseRef.current === "incoming") setPhase("connecting");
         if (shouldRenegotiate && updatedCall.callerId === currentUserId && engineRef.current) {
           void engineRef.current.makeOffer("renegotiate").catch(() => undefined);
         }
@@ -1937,6 +1958,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           const eventTs = (payload as { ts?: string }).ts;
           if (eventTs) clockOffsetRef.current = clockOffsetMs(eventTs, Date.now());
           setConnectedAtMs(Date.parse(at));
+          if (extensionOwnedCallId() === callId) setPhase("active");
         }
         return;
       }
@@ -2003,6 +2025,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   // Resume an accepted call after a reload or E2EE unlock (or finish a queued Accept click once unlocked).
   useEffect(() => {
     if (!currentUserId || e2eeStatus !== "ready" || !call) return;
+    if (extensionOwnedCallId() === call.id) return;
     if (engineRef.current || acceptInFlightRef.current) return;
     const isCaller = call.callerId === currentUserId;
     const wantsCalleeResume = !isCaller && (call.status === "accepted" || pendingAutoAcceptCallIdRef.current === call.id);

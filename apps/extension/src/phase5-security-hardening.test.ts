@@ -5,6 +5,15 @@ import { isAllowedProxyRequest, isIframeHostSenderUrl } from "./sync-store.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
+test("authenticated worker, call, push and notification requests reject redirects", () => {
+  for (const file of ["background", "active-call-poller", "offscreen", "offscreen-call-engine", "extension-push", "orb-notifications"]) {
+    const requests = read(`./${file}.ts`).match(/credentials: "include"[^}]*/g);
+    assert.ok(requests?.length, file);
+    for (const options of requests) assert.match(options, /redirect: "error"/, file);
+  }
+  assert.match(read("./offscreen.ts"), /\.\.\.init, redirect: "error"/);
+});
+
 test("proxy allowlist normalizes paths and rejects traversal, encoded separators, and prefix bypasses", () => {
   for (const path of [
     "/api/me",
