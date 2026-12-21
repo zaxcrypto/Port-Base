@@ -90,6 +90,33 @@ const nextConfig: NextConfig = {
   // can overlay them to trick a click. An extension page's frames only get the Dots session if that
   // extension was given access to this site. The panel and orb-reachable app routes alone may also sit inside
   // x.com, where the extension draws the wallet on the page. The later entries win over /:path*.
+  async redirects() {
+    // Send browsers carrying a non-empty Better Auth session cookie straight from `/` to `/wallet`
+    // at the routing layer (HTTP 307), before app/loading.tsx streams a first FazerBootScreen splash.
+    // Leaves Telegram Mini App launches untouched (startapp / tgWebAppData / tgWebAppPlatform).
+    // Stale cookies resolve cleanly on /wallet via RequireSession -> /sign-in (no redirect loop).
+    const tmaMissing = [
+      { type: "query" as const, key: "tgWebAppData" },
+      { type: "query" as const, key: "tgWebAppPlatform" },
+      { type: "query" as const, key: "startapp" },
+    ];
+    return [
+      {
+        source: "/",
+        has: [{ type: "cookie" as const, key: "__Secure-better-auth.session_token", value: ".+" }],
+        missing: tmaMissing,
+        destination: "/wallet",
+        permanent: false,
+      },
+      {
+        source: "/",
+        has: [{ type: "cookie" as const, key: "better-auth.session_token", value: ".+" }],
+        missing: tmaMissing,
+        destination: "/wallet",
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {
