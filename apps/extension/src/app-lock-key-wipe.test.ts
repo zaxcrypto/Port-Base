@@ -41,8 +41,9 @@ describe("app lock mirrored key wipe", () => {
 
   it("mirror re-evaluates immediately on lock and unlock events", () => {
     const source = read("./fazer-sync.ts");
-    assert.ok(source.includes('window.addEventListener(APP_LOCK_EVENT, () => void mirror())'));
-    assert.ok(source.includes('window.addEventListener(APP_LOCK_EXTERNAL_EVENT, () => void mirror())'));
+    assert.match(source, /const refreshMirror = \(\) => \{\s*lastSyncedCallKeySignature = undefined;\s*void mirror\(\);/);
+    assert.ok(source.includes('window.addEventListener(APP_LOCK_EVENT, refreshMirror)'));
+    assert.ok(source.includes('window.addEventListener(APP_LOCK_EXTERNAL_EVENT, refreshMirror)'));
   });
 
   it("broker refuses to serve the mirrored key while any synced hint is locked", () => {
@@ -65,7 +66,7 @@ describe("app lock mirrored key wipe", () => {
 
   it("load visibility and unlock force sync, key mirroring, ownership, and call-state republish", () => {
     const source = read("./fazer-sync.ts");
-    assert.ok(source.includes('document.addEventListener("visibilitychange", () => void mirror())'));
+    assert.match(source, /document.addEventListener\("visibilitychange", \(\) => \{\s*if \(document.visibilityState === "visible"\) refreshMirror\(\);/);
     assert.ok(source.includes("resyncAfterLifecycleEvent"), "lifecycle resync helper missing");
     assert.ok(source.includes("writeSync(true)"), "lifecycle events do not force the sync write");
     assert.ok(source.includes("requestCallStateResync"), "live call state republish is not requested");

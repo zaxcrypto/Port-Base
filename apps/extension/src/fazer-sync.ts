@@ -266,7 +266,7 @@ async function readActiveUnlockedChatKey(): Promise<Record<string, unknown> | nu
         const req = tx.objectStore(CHAT_KEY_STORE_NAME).get(`${userId}:latest`);
         req.onsuccess = () => {
           const row = req.result as (Record<string, unknown> & { storageKey?: string }) | undefined;
-          if (!row || row.storageKey !== `${userId}:latest`) {
+          if (!row || row.userId !== userId || row.storageKey !== `${userId}:latest`) {
             resolve(null);
             return;
           }
@@ -297,7 +297,10 @@ async function syncExtensionCallKey(keyRecord: unknown, signature: string | null
   if (signature === lastSyncedCallKeySignature) return;
   lastSyncedCallKeySignature = signature;
   await removeLocalStorage(EXTENSION_CALL_KEY_STORAGE_KEY);
-  await sendRuntimeMessage({ type: EXTENSION_CALL_KEY_SYNC_MESSAGE, keyRecord });
+  const result = await sendRuntimeMessage({ type: EXTENSION_CALL_KEY_SYNC_MESSAGE, keyRecord });
+  if (!(result as { ok?: boolean } | null)?.ok && lastSyncedCallKeySignature === signature) {
+    lastSyncedCallKeySignature = undefined;
+  }
 }
 
 function connectChatKeyMirrorSync(): void {
@@ -342,8 +345,12 @@ function connectChatKeyMirrorSync(): void {
   void mirror();
   window.addEventListener("storage", () => void mirror());
   window.addEventListener(CALL_STATE_EVENT, () => void mirror());
-  window.addEventListener(APP_LOCK_EVENT, () => void mirror());
-  window.addEventListener(APP_LOCK_EXTERNAL_EVENT, () => void mirror());
+  const refreshMirror = () => {
+    lastSyncedCallKeySignature = undefined;
+    void mirror();
+  };
+  window.addEventListener(APP_LOCK_EVENT, refreshMirror);
+  window.addEventListener(APP_LOCK_EXTERNAL_EVENT, refreshMirror);
   window.addEventListener("fazer:session-signed-in", () => {
     lastSyncedCallKeySignature = undefined;
     void mirror();
@@ -352,7 +359,9 @@ function connectChatKeyMirrorSync(): void {
     lastSyncedCallKeySignature = undefined;
     void syncExtensionCallKey(null);
   });
-  document.addEventListener("visibilitychange", () => void mirror());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshMirror();
+  });
   window.addEventListener("focus", () => void mirror());
   setInterval(() => {
     if (document.visibilityState === "visible") void mirror();
@@ -377,6 +386,12 @@ function publishExtensionCallOwner(callId: string | null): void {
 function connectFazerSync(): void {
   if (!extensionContextValid()) return;
 
+  // Yield the fallback OS alert when the website already showed this ring.
+  navigator.serviceWorker?.addEventListener("message", (event) => {
+    if (event.data?.type === "CALL_NOTIFICATION_SHOWN" && typeof event.data.callId === "string") {
+      void sendRuntimeMessage({ type: "fazer/web-call-notification", callId: event.data.callId });
+    }
+  });
   connectAppLockSync();
   connectMicPermissionSync();
   connectEndedCallSync();

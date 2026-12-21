@@ -170,7 +170,7 @@ export async function hydrateChatPeers(
   if (unique.length === 0) return map;
 
   const [userRows, profileRows, settingRows, keyRows] = await Promise.all([
-    db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, unique)),
+    db.select({ id: users.id }).from(users).where(inArray(users.id, unique)),
     db
       .select({ userId: profiles.userId, username: profiles.username, displayName: profiles.displayName, avatarUrl: profiles.avatarUrl, bio: profiles.bio })
       .from(profiles)
@@ -212,7 +212,8 @@ export async function hydrateChatPeers(
     for (const k of keys) publicKeys[k.keyVersion] = k.publicKeyJwk;
 
     const handle = prof?.username ? `@${prof.username}` : `@user_${u.id.slice(0, 6)}`;
-    const name = prof?.displayName || u.name || handle;
+    // Authentication-provider names are private and can differ from the Fazer identity.
+    const name = prof?.displayName?.trim() || (prof?.username ? handle : "Fazer user");
     // Fazer-assigned avatars only: `users.image` is the Google account picture, which is never shown.
     const avatar = prof?.avatarUrl || defaultPetAvatarFor(prof?.username || u.id);
 

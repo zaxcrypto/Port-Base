@@ -2013,6 +2013,7 @@ export function createBackgroundNotificationWatcher(deps: BackgroundWatcherDeps)
       response = await doFetch.call(globalThis, url.toString(), {
         method: "GET",
         credentials: "include",
+        redirect: "error",
         cache: "no-store",
         ...(requestMode !== null ? { headers: { "x-fazer-network-mode": requestMode } } : {}),
       });

@@ -1,4 +1,4 @@
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { db } from "@/db/client";
 import type { ChatCallResponse } from "@/lib/api/contract";
 import { acceptCall } from "@/lib/chat-calls";
@@ -19,7 +19,7 @@ async function handlePost(_request: Request, ctx: RouteContext<"/api/chat/calls/
   if (limited) return limited;
 
   const { id } = await ctx.params;
-  const result = await acceptCall(db(), { userId: user.id, callId: id });
+  const result = await acceptCall(db(), { userId: user.id, callId: id, defer: after });
   if (!result.ok) return callErrorResponse(result);
   return Response.json({ call: callDto(result.value) } satisfies ChatCallResponse);
 }

@@ -38,6 +38,7 @@ export interface ActiveCallPollerDeps {
   publishRinging: (state: CallIslandState) => Promise<boolean>;
   /** Handles the authoritative disappearance of a worker-owned incoming ring. */
   clearWorkerRinging: (callId: string) => Promise<void>;
+  onLiveCallGone?: (callId: string) => Promise<void>;
   /** Fires when the server authoritatively confirms no live call exists while worker state is idle, so lingering push-delivered call toasts are cleared. */
   onAuthoritativeEmpty?: () => Promise<void> | void;
   /** Heals a locally ringing state when another surface already accepted the same call. */
@@ -67,13 +68,15 @@ export function createActiveCallPoller(deps: ActiveCallPollerDeps) {
     if (deps.isSignedIn && !(await deps.isSignedIn())) return { polled: false, reason: "inactive" };
     if (now() < authBackoffUntil) return { polled: false, reason: "auth_backoff" };
 
+    const requested = deps.getCurrentCall().state;
     const url = new URL("/api/chat/calls/active", deps.webOrigin).toString();
     let response: Response;
     try {
       response = await deps.fetchFn(url, {
         credentials: "include",
+        redirect: "error",
         cache: "no-store",
-        ...(lastEtag ? { headers: { "If-None-Match": lastEtag } } : {}),
+        ...(lastEtag && !requested ? { headers: { "If-None-Match": lastEtag } } : {}),
       });
     } catch {
       return { polled: true, status: 0, ring: "none", reason: "error" };
@@ -93,8 +96,6 @@ export function createActiveCallPoller(deps: ActiveCallPollerDeps) {
       authBackoffUntil = now() + backoffMs;
       return { polled: true, status: response.status, ring: "none", reason: "error" };
     }
-    const responseEtag = response.headers?.get?.("etag");
-    if (responseEtag) lastEtag = responseEtag;
     if (response.status === 304) {
       const current = deps.getCurrentCall();
       if (lastWasEmpty || !current.state) {
@@ -116,6 +117,11 @@ export function createActiveCallPoller(deps: ActiveCallPollerDeps) {
       return { polled: true, status: response.status, ring: "invalid", reason: "error" };
     }
 
+    const latest = deps.getCurrentCall().state;
+    if (requested?.callId !== latest?.callId || requested?.phase !== latest?.phase) {
+      return { polled: true, status: response.status, ring: "none", reason: "live" };
+    }
+    lastEtag = response.headers?.get?.("etag") ?? null;
     const ring = asActiveCallRingingIslandState(payload, now());
     if (ring) {
       lastWasEmpty = false;
@@ -164,6 +170,9 @@ export function createActiveCallPoller(deps: ActiveCallPollerDeps) {
     ) {
       await deps.clearWorkerRinging(current.state.callId);
       return { polled: true, status: response.status, ring: "none", cleared: true, reason: "empty" };
+    }
+    if (authoritativeEmpty && current.state && current.state.phase !== "incoming" && current.state.phase !== "outgoing") {
+      await deps.onLiveCallGone?.(current.state.callId);
     }
     if (authoritativeEmpty && !current.state) {
       await deps.onAuthoritativeEmpty?.();

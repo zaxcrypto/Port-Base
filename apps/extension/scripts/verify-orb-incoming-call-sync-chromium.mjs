@@ -167,7 +167,8 @@ try {
   assert(worker, "extension service worker did not start");
 
   const example = context.pages()[0] ?? (await context.newPage());
-  await example.goto("https://example.com/", { waitUntil: "domcontentloaded", timeout: 30_000 });
+  await example.route("https://x.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<main>Local fixture</main>" }));
+  await example.goto("https://x.com/home", { waitUntil: "domcontentloaded", timeout: 30_000 });
   await example.waitForFunction(() => Boolean(document.querySelector('[data-dots-pay="wallet"]')), undefined, { timeout: 10_000 });
 
   await worker.evaluate(() => {
@@ -179,33 +180,28 @@ try {
     };
   });
 
+  // Caller details belong inside the closed shadow root. Inspect the local fixture via DevTools.
+  const devtools = await context.newCDPSession(example);
   async function probeOrb() {
-    return example.evaluate(() => {
-      const wallet = document.querySelector('[data-dots-pay="wallet"]');
-      const notify = document.querySelector('[data-dots-pay="notify"]');
-      const rect = notify instanceof HTMLElement ? notify.getBoundingClientRect() : null;
-      let rows = [];
-      try { rows = JSON.parse(notify?.dataset.rows ?? "[]"); } catch {}
-      return {
-        call: wallet?.dataset.call === "",
-        phase: wallet?.dataset.callPhase ?? null,
-        peer: wallet?.dataset.callPeer ?? null,
-        actions: wallet?.dataset.callActions ?? null,
-        visible: notify instanceof HTMLElement && !notify.hidden,
-        width: rect?.width ?? 0,
-        rows,
-      };
-    });
+    const { nodes } = await devtools.send("DOM.getFlattenedDocument", { depth: -1, pierce: true });
+    const pill = nodes.find((node) => node.attributes?.includes("data-call-peer"));
+    if (!pill) return null;
+    const attr = (name) => pill.attributes[pill.attributes.indexOf(name) + 1];
+    const box = await devtools.send("DOM.getBoxModel", { nodeId: pill.nodeId }).catch(() => null);
+    return { phase: attr("data-phase"), peer: attr("data-call-peer"), actions: attr("data-call-actions"),
+      visible: Boolean(box?.model.height), width: box?.model.width ?? 0 };
   }
+  await devtools.send("DOM.enable");
   async function waitRing(callId, timeoutMs) {
     const startedAt = Date.now();
-    await example.waitForFunction(() => {
-      const wallet = document.querySelector('[data-dots-pay="wallet"]');
-      const notify = document.querySelector('[data-dots-pay="notify"]');
-      return wallet?.dataset.callPhase === "incoming" && wallet?.dataset.callPeer === "@dev" && notify instanceof HTMLElement && !notify.hidden;
-    }, undefined, { timeout: timeoutMs });
-    const probe = await probeOrb();
-    return { ...probe, elapsedMs: Date.now() - startedAt, wallElapsedMs: Date.now() - activationAt };
+    while (Date.now() - startedAt < timeoutMs) {
+      const probe = await probeOrb();
+      if (probe?.phase === "incoming" && probe.visible && probe.width > 100) {
+        return { ...probe, elapsedMs: Date.now() - startedAt, wallElapsedMs: Date.now() - activationAt };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 75));
+    }
+    assert(false, "Missing incoming ring", { callId, probe: await probeOrb(), memory: await memoryState() });
   }
   async function broadcastsFor(callId) {
     return worker.evaluate((id) => (globalThis.__broadcastLog ?? []).filter((entry) => entry.state?.callId === id), callId);
@@ -227,7 +223,10 @@ try {
   async function storageSnapshot() {
     return worker.evaluate(async () => {
       const local = await chrome.storage.local.get(["sync", "fazer.call.e2eeKey.v1"]);
-      return { sync: local.sync ?? null, key: local["fazer.call.e2eeKey.v1"] ?? null };
+      if (local["fazer.call.e2eeKey.v1"]) throw new Error("Call key persisted outside session storage");
+      const session = await chrome.storage.session.get("fazer.call.e2eeKey.v1");
+      const key = session["fazer.call.e2eeKey.v1"];
+      return { sync: local.sync ?? null, key: key ? { userId: key.userId, fingerprint: key.fingerprint } : null };
     });
   }
   async function waitStorageSync(timeoutMs = 3_000) {
@@ -269,6 +268,10 @@ try {
   // ring. Notifications intentionally contain no call row, so only background active polling can ring.
   active = null;
   await fazer.close();
+  for (const page of context.pages()) {
+    if (page.url().startsWith(webOrigin)) await page.close();
+  }
+  await example.bringToFront();
   await waitMemoryNull();
   assert(context.pages().every((page) => !page.url().startsWith(webOrigin)), "a Fazer tab survived scenario setup");
   await resetBroadcasts();
@@ -276,6 +279,8 @@ try {
   const call2 = makeCall(randomUUID());
   activationAt = Date.now();
   active = call2;
+  // Simulate the push wake. The production worker deliberately has no idle polling timer.
+  await worker.evaluate(() => globalThis.__fazerTestActiveCallPoll());
   const ring2 = await waitRing(call2.id, 7_000);
   const broadcasts2 = await broadcastsFor(call2.id);
   assert(ring2.visible && ring2.width > 100, "zero-tab incoming call pill did not expand", ring2);
@@ -291,7 +296,7 @@ try {
   // resync restores the signed-in hint and account-bound unlocked key without weakening lock wipe.
   active = null;
   await waitMemoryNull();
-  await worker.evaluate(async () => { await chrome.storage.local.clear(); });
+  await worker.evaluate(async () => { await chrome.storage.local.clear(); await chrome.storage.session.remove("fazer.call.e2eeKey.v1"); });
   const cleared = await storageSnapshot();
   assert(!cleared.sync && !cleared.key, "storage clear did not remove sync/key state", cleared);
   const resyncPage = await context.newPage();
@@ -299,7 +304,7 @@ try {
   const loadResync = await waitStorageSync();
   assert(loadResync.ok, "fresh Fazer visit after storage clear did not restore sync/key state", loadResync);
 
-  await worker.evaluate(async () => { await chrome.storage.local.clear(); });
+  await worker.evaluate(async () => { await chrome.storage.local.clear(); await chrome.storage.session.remove("fazer.call.e2eeKey.v1"); });
   await example.bringToFront();
   await resyncPage.bringToFront();
   let visibilityResync = await waitStorageSync(1_200);
@@ -314,7 +319,7 @@ try {
   }
   assert(visibilityResync.ok, "visibility restoration did not force sync/key resync", visibilityResync);
 
-  await worker.evaluate(async () => { await chrome.storage.local.clear(); });
+  await worker.evaluate(async () => { await chrome.storage.local.clear(); await chrome.storage.session.remove("fazer.call.e2eeKey.v1"); });
   await resyncPage.evaluate(() => {
     const hint = { locked: false, lastActiveAt: Date.now(), updatedAt: Date.now() };
     localStorage.setItem("fazer:app_lock_state", JSON.stringify(hint));

@@ -9,9 +9,12 @@ import {
   chatMessages,
   chatParticipants,
   chatSettings,
+  profiles,
+  pushSubscriptions,
   users,
 } from "@/db/schema";
 import { describeDb, freshDatabase } from "@/db/testing";
+import { hydrateChatPeers } from "./chat-server";
 import {
   acceptCall,
   ackRinging,
@@ -56,6 +59,34 @@ describeDb("chat calls", () => {
 
   const callMessages = (callId: string) =>
     t.db.select().from(chatMessages).where(eq(chatMessages.callId, callId));
+
+  it("isolates a recreated email from the old profile, messages, calls and push endpoint", async () => {
+    const old = await makeUser();
+    const peer = await makeUser();
+    const conv = await makeConversation(old, peer);
+    await t.db.insert(profiles).values({ userId: old, username: "oldcaller", displayName: "Old Caller" });
+    await t.db.insert(pushSubscriptions).values({
+      userId: old, endpoint: "https://push.invalid/test", p256dh: "fake", auth: "fake",
+    });
+    await t.db.insert(chatMessages).values({ conversationId: conv.id, senderId: old, ciphertext: "sample", iv: "iv" });
+    const started = await startCall(t.db, {
+      userId: old, conversationId: conv.id, callerKeyVersion: 1, calleeKeyVersion: 1, now: NOW,
+    });
+    expect(started.ok).toBe(true);
+    await t.db.delete(users).where(eq(users.id, old));
+    const fresh = randomUUID();
+    await t.db.insert(users).values({ id: fresh, email: `${old}@example.com`, name: "Old Caller" });
+    expect(await t.db.select().from(profiles).where(eq(profiles.userId, old))).toHaveLength(0);
+    expect(await t.db.select().from(chatMessages).where(eq(chatMessages.senderId, old))).toHaveLength(0);
+    expect(await t.db.select().from(chatCalls).where(eq(chatCalls.callerId, old))).toHaveLength(0);
+    expect(await t.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, old))).toHaveLength(0);
+    expect(await t.db.select().from(chatParticipants).where(eq(chatParticipants.userId, fresh))).toHaveLength(0);
+    const peers = await hydrateChatPeers(t.db, [old, fresh], false);
+    expect(peers.has(old)).toBe(false);
+    expect(peers.get(fresh)?.name).toBe("Fazer user");
+    await t.db.insert(profiles).values({ userId: fresh, username: "newcaller", displayName: "New Caller" });
+    expect((await hydrateChatPeers(t.db, [fresh], false)).get(fresh)?.name).toBe("New Caller");
+  });
 
   it("runs the start → accept → end lifecycle and logs one system message", async () => {
     const [caller, callee] = await Promise.all([makeUser(), makeUser()]);

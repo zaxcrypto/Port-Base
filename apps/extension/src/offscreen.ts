@@ -92,7 +92,7 @@ function apiUrl(path: string): string {
 }
 
 async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(apiUrl(path), { credentials: "include", cache: "no-store", ...init });
+  return fetch(apiUrl(path), { credentials: "include", cache: "no-store", ...init, redirect: "error" });
 }
 
 function peerDisplay(current: OffscreenSession): { name: string; handle: string; avatar: string | null } {

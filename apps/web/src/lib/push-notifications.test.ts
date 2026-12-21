@@ -727,6 +727,42 @@ describe("Web Push topic normalization and multi-type dispatch", () => {
 });
 
 describe("service worker lifecycle takeover", () => {
+  it("dismisses answered rings without ending audio and ignores late pushes and expired clicks", async () => {
+    const handlers: Record<string, (event: unknown) => void> = {};
+    const close = vi.fn();
+    const showNotification = vi.fn();
+    const postMessage = vi.fn();
+    const worker = {
+      location: { origin: "https://fazer.pro" },
+      registration: { showNotification, getNotifications: async () => [{ data: { callId: "c1" }, close }] },
+      clients: { matchAll: async () => [{ url: "https://fazer.pro/panel", postMessage }] },
+      addEventListener: (type: string, fn: (event: unknown) => void) => { handlers[type] = fn; },
+    };
+    const ack = vi.fn(async () => ({ ok: true, json: async () => ({ call: { status: "ringing" } }) }));
+    new Function("self", "fetch", readFileSync(join(process.cwd(), "public/sw.js"), "utf8"))(worker, ack);
+    const push = (kind: string) => {
+      let pending: Promise<void> | undefined;
+      handlers.push({ data: { json: () => ({ kind, callId: "c1" }) }, waitUntil: (p: Promise<void>) => { pending = p; } });
+      return pending;
+    };
+    await push("call");
+    expect(showNotification).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({ type: "CALL_NOTIFICATION_SHOWN", callId: "c1" });
+    expect(ack).toHaveBeenCalledTimes(1);
+    postMessage.mockClear();
+    showNotification.mockClear();
+    await push("call-answered");
+    expect(close).toHaveBeenCalled();
+    expect(postMessage).toHaveBeenCalledWith({ type: "CALL_ACTION", action: "SYNC", callId: "c1" });
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    await push("call");
+    expect(showNotification).not.toHaveBeenCalled();
+    const waitUntil = vi.fn();
+    handlers.notificationclick({ action: "accept", waitUntil, notification: {
+      close, data: { kind: "call", callId: "other", createdAt: new Date(0).toISOString() },
+    } });
+    expect(waitUntil).not.toHaveBeenCalled();
+  });
   it("forces registration.update on mount, focus, and visibility return so stale workers are evicted", () => {
     const source = readFileSync(join(process.cwd(), "src/components/push-notifications.tsx"), "utf8");
     expect(source).toContain("registration.update()");
