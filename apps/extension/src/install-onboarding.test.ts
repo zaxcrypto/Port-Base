@@ -18,15 +18,15 @@ test("shouldOpenInstallOnboarding returns true only on fresh install", () => {
   assert.equal(shouldOpenInstallOnboarding(null), false);
 });
 
-test("buildInstallOnboardingUrl builds a strict WEB_ORIGIN sign-in URL with relative next path", () => {
+test("buildInstallOnboardingUrl builds a strict WEB_ORIGIN onboarding URL without flashing sign-in", () => {
   assert.equal(
     buildInstallOnboardingUrl("https://fazer.pro"),
-    "https://fazer.pro/sign-in?next=%2Fpanel%2Fauth-complete%3Fsource%3Dinstall",
+    "https://fazer.pro/panel/auth-complete?source=install",
   );
   const parsed = new URL(buildInstallOnboardingUrl("https://fazer.pro"));
   assert.equal(parsed.origin, "https://fazer.pro");
-  assert.equal(parsed.pathname, "/sign-in");
-  assert.equal(parsed.searchParams.get("next"), INSTALL_ONBOARDING_NEXT);
+  assert.equal(parsed.pathname, "/panel/auth-complete");
+  assert.equal(parsed.searchParams.get("source"), "install");
 });
 
 test("background.ts triggers install onboarding and forced server sync only inside onInstalled", () => {

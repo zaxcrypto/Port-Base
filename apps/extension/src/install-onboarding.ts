@@ -17,7 +17,6 @@ export function shouldOpenInstallOnboarding(details?: { reason?: string } | null
 }
 
 export function buildInstallOnboardingUrl(webOrigin: string): string {
-  const url = new URL("/sign-in", webOrigin);
-  url.searchParams.set("next", INSTALL_ONBOARDING_NEXT);
+  const url = new URL(INSTALL_ONBOARDING_NEXT, webOrigin);
   return url.toString();
 }
