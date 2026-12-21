@@ -1763,13 +1763,13 @@ test("Dynamic Island orb pill uses zero external images, reuses DOM nodes, has n
   pillDom.render(depoPres, depositItem.summary);
   assert.equal(pillDom.pill.dataset.visual, "usdc");
 
-  // 2e. An asset the orb has no packaged icon for falls back to the generic claim visual.
+  // 2e. An asset the orb has no packaged icon for falls back to the circular Fazer logo visual.
   const unknownPres = describeOrbPillPresentation("+5 ZZZZZ received on Base", {
     ...stockItem,
     title: "ZZZZZ Received",
     body: "+5 ZZZZZ received on Base",
   });
-  assert.equal(unknownPres.visualKind, "claim");
+  assert.equal(unknownPres.visualKind, "fazer");
 
   // 2f. Every seeded tokenized stock and ETH has a real generated data URI - never empty, never USDC.
   for (const symbol of ["ETH", "NFLX", "COIN", "AAPL", "TSLA", "META", "AMZN", "MSFT", "NVDA", "MCD", "GOOGL", "CRCL", "SPACEX"]) {
@@ -2717,4 +2717,63 @@ test("push-sourced deposit item preserves assetSymbol and chain for orb pill par
   assert.equal(presentation.visualKind, "usdc");
   assert.equal(presentation.chainBadge, "Base");
   assert.equal(presentation.assetSymbol, "USDC");
+});
+
+test("all default Manage Assets tokens and stocks resolve exact orb icons", () => {
+  const nonUsdcDefaults = [
+    "ETH",
+    "GOOGL",
+    "AMZN",
+    "AMD",
+    "ANT",
+    "AAPL",
+    "CRCL",
+    "MCD",
+    "META",
+    "MSFT",
+    "NFLX",
+    "NVDA",
+    "ORCL",
+    "PLTR",
+    "SNDK",
+    "NOW",
+    "SPCX",
+    "MSTR",
+    "TSLA",
+  ];
+  for (const ticker of nonUsdcDefaults) {
+    assert.ok(orbTokenIconDataUri(ticker), `missing bundled orb icon for ${ticker}`);
+    const p = describeOrbPillPresentation(`+1 ${ticker} received on Base`, {
+      id: `dep-${ticker}`,
+      type: "payment",
+      category: "payment",
+      title: `${ticker} Received`,
+      body: `+1 ${ticker} received on Base`,
+      summary: `+1 ${ticker} received on Base`,
+      createdAt: new Date().toISOString(),
+      url: "/activity",
+      assetSymbol: ticker,
+      chain: "Base",
+    });
+    assert.equal(p.visualKind, "asset", `${ticker} should render asset logo`);
+    assert.equal(p.chainBadge, "Base", `${ticker} should show Base chain badge`);
+  }
+});
+
+test("unbundled stock deposit falls back to circular Fazer logo with Base badge", () => {
+  const p = describeOrbPillPresentation("+2.5 RKT received on Base", {
+    id: "dep-rkt",
+    type: "payment",
+    category: "payment",
+    title: "RKT Received",
+    body: "+2.5 RKT received on Base",
+    summary: "+2.5 RKT received on Base",
+    createdAt: new Date().toISOString(),
+    url: "/activity",
+    assetSymbol: "RKT",
+    chain: "Base",
+  });
+  assert.equal(p.visualKind, "fazer");
+  assert.equal(p.chainBadge, "Base");
+  assert.equal(p.assetSymbol, "RKT");
 });

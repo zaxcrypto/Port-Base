@@ -1,3 +1,5 @@
+import { FAZER_BRAND_BLUE, FAZER_MARK_PATH } from "./brand.ts";
+
 export type CallIslandPhase = "incoming" | "outgoing" | "encrypting" | "connecting" | "active" | "ended";
 
 /**
@@ -488,7 +490,7 @@ export function resolveOrbAvatarPreset(
   return "fazer-blue";
 }
 
-export type OrbPillVisualKind = "usdc" | "asset" | "avatar" | "refund" | "security" | "claim" | "alert";
+export type OrbPillVisualKind = "usdc" | "asset" | "fazer" | "avatar" | "refund" | "security" | "claim" | "alert";
 
 /**
  * The inline data URI the orb draws for a non-USDC asset (USDC keeps its inline vector logo).
@@ -676,7 +678,7 @@ export function describeOrbPillPresentation(
   ) {
     return {
       layout: "single",
-      visualKind: assetSymbol === "USDC" ? "usdc" : assetSymbol && orbTokenIconDataUri(assetSymbol) ? "asset" : "claim",
+      visualKind: assetSymbol === "USDC" ? "usdc" : assetSymbol && orbTokenIconDataUri(assetSymbol) ? "asset" : "fazer",
       chainBadge,
       assetSymbol: assetSymbol || null,
       avatarPreset: "fazer-blue",
@@ -808,10 +810,15 @@ export const NOTIFY_PILL_STYLE = `
 .notify-pill[data-visual="refund"] .notify-icon-wrap,
 .notify-pill[data-visual="security"] .notify-icon-wrap,
 .notify-pill[data-visual="claim"] .notify-icon-wrap,
+.notify-pill[data-visual="fazer"] .notify-icon-wrap,
 .notify-pill[data-visual="alert"] .notify-icon-wrap { display: flex; }
+.notify-pill[data-visual="fazer"] .notify-icon-wrap { color: #ffffff; background: ${FAZER_BRAND_BLUE}; }
 .notify-pill[data-visual="alert"] .notify-icon-wrap { color: #ffffff; background: #dc2626; }
 .notify-pill[data-visual="refund"] .notify-icon-wrap { color: #ffffff; background: #16a34a; }
 .notify-icon-wrap [data-icon] { display: none; }
+.notify-icon-wrap .notify-fazer-mark { display: none; }
+.notify-pill[data-visual="fazer"] .notify-icon-wrap > svg:first-child { display: none; }
+.notify-pill[data-visual="fazer"] .notify-icon-wrap .notify-fazer-mark { display: block; }
 .notify-pill[data-visual="refund"] .notify-icon-wrap [data-icon="refund"],
 .notify-pill[data-visual="security"] .notify-icon-wrap [data-icon="security"],
 .notify-pill[data-visual="claim"] .notify-icon-wrap [data-icon="claim"],
@@ -1164,7 +1171,13 @@ export function createOrbNotificationPillDom(
       svgEl(doc, "circle", { cx: "12", cy: "16", r: "0.75", fill: "currentColor" }),
     ),
   );
-  iconWrap.append(iconSvg);
+  const fazerMarkSvg = svgEl(
+    doc,
+    "svg",
+    { viewBox: "96 180 832 664", width: "16", height: "13", fill: "currentColor", class: "notify-fazer-mark", "aria-hidden": "true" },
+    svgEl(doc, "path", { d: FAZER_MARK_PATH }),
+  );
+  iconWrap.append(iconSvg, fazerMarkSvg);
   visual.append(avatarSvg, usdcWrap, assetWrap, iconWrap, chainBadgeSvg);
 
   // 4. Text stack: caption (optional above), bold label, optional muted subline below.
@@ -1381,7 +1394,7 @@ export function createOrbNotificationPillDom(
 
     applyAvatarPreset(presentation.avatarPreset);
 
-    if ((presentation.visualKind === "usdc" || presentation.visualKind === "asset") && presentation.chainBadge) {
+    if ((presentation.visualKind === "usdc" || presentation.visualKind === "asset" || presentation.visualKind === "fazer") && presentation.chainBadge) {
       chainBadgeSvg.dataset.active = "";
       chainBadgeSvg.dataset.chain = presentation.chainBadge;
     } else {

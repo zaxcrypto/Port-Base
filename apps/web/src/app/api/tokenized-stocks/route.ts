@@ -150,7 +150,9 @@ export async function GET(request: Request) {
         .map((token) => [(token.contract_address as string).toLowerCase(), token] as const),
     );
     const navless = visible.filter((entry) => {
-      if (entry.zeroSupply || entry.tier === 3) return false;
+      if (entry.zeroSupply) return false;
+      // Only fetch live DEX prices for held Tier 3 stocks so zero-balance long-tail rows stay free.
+      if (entry.tier === 3 && !((balances[entry.symbol] ?? 0) > 0)) return false;
       const feed = feedByContract.get(entry.contractAddress.toLowerCase());
       const nav = typeof feed?.nav_price === "number" ? feed.nav_price : entry.navPrice;
       return nav == null;

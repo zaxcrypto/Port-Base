@@ -11,6 +11,7 @@ const TOKENS_DIR = new URL("../../web/public/tokens/", import.meta.url);
 const OUT = new URL("../src/orb-token-icons.gen.ts", import.meta.url);
 
 const MIME = { ".png": "image/png", ".svg": "image/svg+xml" };
+const TICKER_ALIASES = { SPACEX: ["SPCX"] };
 const entries = [];
 for (const file of readdirSync(TOKENS_DIR).sort()) {
   const dot = file.lastIndexOf(".");
@@ -19,6 +20,9 @@ for (const file of readdirSync(TOKENS_DIR).sort()) {
   if (!MIME[ext] || symbol === "USDC") continue;
   const data = `data:${MIME[ext]};base64,${readFileSync(new URL(file, TOKENS_DIR)).toString("base64")}`;
   entries.push(`  ${JSON.stringify(symbol)}: ${JSON.stringify(data)},`);
+  for (const alias of TICKER_ALIASES[symbol] ?? []) {
+    entries.push(`  ${JSON.stringify(alias)}: ${JSON.stringify(data)},`);
+  }
 }
 
 writeFileSync(
