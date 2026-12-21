@@ -3,8 +3,8 @@ import { encode } from "uqr";
 import { cn } from "@/lib/utils";
 
 const RING_COUNT = 12;
-const MAX_RING_DELAY_MS = 520;
-const WAVE_DURATION_MS = 1400;
+const MAX_RING_DELAY_MS = 320;
+const WAVE_DURATION_MS = 980;
 
 interface QrRing {
   d: string;
