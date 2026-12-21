@@ -1174,7 +1174,7 @@ export function createOrbNotificationPillDom(
   const fazerMarkSvg = svgEl(
     doc,
     "svg",
-    { viewBox: "96 180 832 664", width: "16", height: "13", fill: "currentColor", class: "notify-fazer-mark", "aria-hidden": "true" },
+    { viewBox: "145 184 735 656", "shape-rendering": "geometricPrecision", width: "16", height: "14", fill: "currentColor", class: "notify-fazer-mark", "aria-hidden": "true" },
     svgEl(doc, "path", { d: FAZER_MARK_PATH }),
   );
   iconWrap.append(iconSvg, fazerMarkSvg);
