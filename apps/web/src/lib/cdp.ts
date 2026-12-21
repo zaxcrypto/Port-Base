@@ -4,6 +4,7 @@ import { createWalletClient, encodeFunctionData, erc20Abi, http, type Address, t
 import { privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 import { baseBuilderCodeSuffix } from "./builder-code";
+import { confirmBaseOperation } from "./base-confirmation";
 import { publicClientForMode } from "./chain";
 import { parseHexPrivateKey } from "./hot-keys";
 import { log } from "./log";
@@ -168,6 +169,8 @@ export async function sponsorSmartAccountGasFromRelayer(params: {
 }
 
 export async function sendCdpSponsoredCalls(params: {
+  /** Direct asset sends retain their pending row and spend reservation on uncertain confirmation. */
+  trackAssetConfirmation?: boolean;
   userId: string;
   calls: Array<{ to: Address; data?: Hex; value?: bigint; overrideGasLimit?: bigint }>;
   /** Pre-flight deterministic route: USER_NATIVE_ETH skips the paymaster roundtrip entirely. */
@@ -238,7 +241,7 @@ export async function sendCdpSponsoredCalls(params: {
     );
   }
 
-  let sent;
+  let sent: Awaited<ReturnType<typeof submit>> | undefined;
   let sponsored = false;
   if (params.gasRoute === "USER_NATIVE_ETH") {
     // Deterministic pre-flight already decided the account pays its own gas.
@@ -271,16 +274,23 @@ export async function sendCdpSponsoredCalls(params: {
     }
   }
 
-  const result = await cdp.evm.waitForUserOperation({
+  const userOpHash = sent.userOpHash;
+  const wait = () => cdp.evm.waitForUserOperation({
     smartAccountAddress: smartAccount.address,
-    userOpHash: sent.userOpHash,
+    userOpHash,
     waitOptions: { timeoutSeconds: 60 },
   });
+  if (params.trackAssetConfirmation) {
+    const txHash = await confirmBaseOperation(userOpHash, smartAccount.address, wait,
+      () => cdp.evm.getUserOperation({ smartAccount, userOpHash }));
+    return { userOpHash, txHash, sponsored };
+  }
+  const result = await wait();
 
   if (result.status !== "complete") {
     // Pull the on-chain receipt so the revert reason (e.g. Error("IG") insufficient gas) is
     // surfaced instead of being discarded by the bundler result.
-    const detail = await cdp.evm.getUserOperation({ smartAccount, userOpHash: sent.userOpHash }).catch(() => null);
+    const detail = await cdp.evm.getUserOperation({ smartAccount, userOpHash }).catch(() => null);
     const receipts = (detail as { receipts?: Array<{ revert?: { message?: string }; transactionHash?: string }> } | null)
       ?.receipts;
     const rawRevert = receipts?.[0]?.revert?.message;
@@ -288,7 +298,7 @@ export async function sendCdpSponsoredCalls(params: {
     const failedTxHash =
       (detail as { transactionHash?: string } | null)?.transactionHash ?? receipts?.[0]?.transactionHash ?? null;
     log.error("cdp userOp failed", {
-      userOpHash: sent.userOpHash,
+      userOpHash,
       txHash: failedTxHash,
       revertMessage: revertMessage ?? null,
       result,
@@ -298,7 +308,7 @@ export async function sendCdpSponsoredCalls(params: {
     );
   }
 
-  return { userOpHash: sent.userOpHash, txHash: result.transactionHash as Hex, sponsored };
+  return { userOpHash, txHash: result.transactionHash as Hex, sponsored };
 }
 
 export function encodeErc20Approve(spender: Address, amount: bigint): Hex {

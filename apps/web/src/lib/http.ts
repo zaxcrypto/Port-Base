@@ -46,11 +46,11 @@ function withPrivateNoStore(response: Response): Response {
  * Run a route handler, turning an unexpected failure (missing configuration, the database or a provider
  * down) into a 503. The details go to the server log only, never to the client.
  */
-export async function guarded(label: string, handler: () => Promise<Response>): Promise<Response> {
+export async function guarded(label: string, handler: () => Promise<Response>, options?: { deferDbWarm?: boolean }): Promise<Response> {
   try {
     // Wake the pooler before auth/session reads: a cold first query used to die halfway
     // through a handler as an opaque 503, here it just costs a retryable `select 1`.
-    await ensureDbWarm();
+    if (!options?.deferDbWarm) await ensureDbWarm();
     return withPrivateNoStore(await handler());
   } catch (error) {
     // drizzle wraps driver errors as "Failed query: ..." and hides the real Postgres error on

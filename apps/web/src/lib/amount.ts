@@ -18,14 +18,17 @@ export function normalizeBalance(raw: string): string | null {
 }
 
 function normalize(raw: string, schema: z.ZodType<string>): string | null {
-  let s = raw.trim().replace(/\s+/g, "");
+  let s = raw.trim();
   if (!s) return null;
 
+  // Only remove separators after validating the entire grouping.
+  if (/\s/.test(s)) {
+    if (!/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d*)?$/.test(s)) return null;
+    s = s.replace(/\s/g, "").replace(",", ".");
+  }
   if (s.includes(",")) {
-    const groups = s.split(".")[0].split(",");
-    const thousands = groups.length > 1 && groups.slice(1).every((g) => g.length === 3) && groups[0].length > 0;
-    if (s.includes(".") || thousands) s = s.replace(/,/g, "");
-    else if (groups.length === 2) s = s.replace(",", ".");
+    if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?$/.test(s)) s = s.replace(/,/g, "");
+    else if (/^\d*,\d+$/.test(s)) s = s.replace(",", ".");
     else return null;
   }
 
@@ -62,8 +65,12 @@ const display = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maxim
  */
 export function showUsdc(amount: string): string {
   const fracLen = amount.split(".")[1]?.length ?? 0;
-  if (fracLen <= 6) return display.format(Number(amount));
-  return new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: Math.min(fracLen, 18) }).format(Number(amount));
+  const formatter = fracLen <= 6 ? display : new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2, maximumFractionDigits: Math.min(fracLen, 18),
+  });
+  // Pass decimal strings directly to Intl so Number cannot discard base units.
+  if (/^-?\d+(?:\.\d+)?$/.test(amount)) return formatter.format(amount as `${number}`);
+  return formatter.format(Number(amount));
 }
 
 /** The fee rate for labels, from FEE_BPS: "0.8%". */

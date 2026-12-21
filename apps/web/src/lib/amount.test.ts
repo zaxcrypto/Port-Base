@@ -11,6 +11,10 @@ describe("sumUsdc", () => {
 });
 
 describe("showUsdc", () => {
+  it("preserves the last base unit on large and high precision balances", () => {
+    expect(showUsdc("9007199254740993.000001")).toBe("9,007,199,254,740,993.000001");
+    expect(showUsdc("1.000000000000000001")).toBe("1.000000000000000001");
+  });
   it("shows at least two decimals, and up to USDC's six", () => {
     expect(showUsdc("24.8")).toBe("24.80");
     expect(showUsdc("25")).toBe("25.00");
@@ -21,6 +25,17 @@ describe("showUsdc", () => {
 });
 
 describe("normalizeAmount", () => {
+  it("keeps fractional commas after zero and grouped spaces", () => {
+    expect(normalizeAmount("0,001")).toBe("0.001");
+    expect(normalizeAmount("1 000,125")).toBe("1000.125");
+  });
+
+  it("rejects misplaced separators in payments and limits", () => {
+    for (const input of ["12,34.56", "1.2,3", "1 2", "1\n000", "1.0 01", "1,,000.50"]) {
+      expect(normalizeAmount(input)).toBeNull();
+      expect(normalizeBalance(input)).toBeNull();
+    }
+  });
   it("keeps plain amounts", () => {
     expect(normalizeAmount("25")).toBe("25");
     expect(normalizeAmount("12.5")).toBe("12.5");

@@ -2,6 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import { log, redact } from "./log";
 
 describe("redact", () => {
+  it("scrubs provider causes, callback parameters and verification fields", () => {
+    const result = redact({
+      cause: ["Bearer sample", "postgres://tester:example@localhost/db", "/callback?code=abc&state=xyz"],
+      paymentPin: "123456", otp: "654321", codeVerifier: "sample", code: "TIMEOUT",
+    });
+    expect(result).toEqual({
+      cause: ["Bearer [redacted]", "postgres://[redacted]@localhost/db", "/callback?code=[redacted]&state=[redacted]"],
+      paymentPin: "[redacted]", otp: "[redacted]", codeVerifier: "[redacted]", code: "TIMEOUT",
+    });
+  });
   it("hides fields whose names look secret, at any depth", () => {
     expect(
       redact({
