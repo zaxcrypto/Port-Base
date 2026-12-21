@@ -212,8 +212,12 @@ export function WalletOverview({
   // the hero settles at zero plus any resolved chain values instead of skeletoning forever.
   const [networkMode] = useNetworkMode();
   const primaryChain = primaryChainIdForMode(networkMode);
-  const { totalUsdValue: tokenizedStockTotalRaw } = useTokenizedStocks(networkMode === "mainnet", true);
-  const { netWorthUsd: defiNetWorthUsd, requestVaultData } = useVaults();
+  const {
+    data: tokenizedStocksData,
+    loading: tokenizedStocksLoading,
+    totalUsdValue: tokenizedStockTotalRaw,
+  } = useTokenizedStocks(networkMode === "mainnet", true);
+  const { netWorthUsd: defiNetWorthUsd, stateReady: vaultStateReady, requestVaultData } = useVaults();
   const { isHidden: isAssetHidden } = useAssetVisibility();
   useEffect(() => {
     if (networkMode === "mainnet" && (session.status === "signed-in" || session.status === "loading")) {
@@ -262,8 +266,13 @@ export function WalletOverview({
   const usdcTotal = usdcTotalRaw === null ? null : usdcTotalRaw - hiddenChainsDeduction;
   // The mainnet hero total adds the Base Stocks (B20) portfolio and the gas ETH position on
   // top of live on-chain USDC; testnet stays pure USDC across Arc + CCTP chains.
+  // On mainnet, wait until USDC + tokenized stocks + DeFi vaults are ALL settled before
+  // revealing the live Hero balance so it never jumps through 3 partial totals on cold load.
+  const mainnetLegsReady =
+    networkMode !== "mainnet" ||
+    ((!tokenizedStocksLoading || tokenizedStocksData !== null) && vaultStateReady);
   const liveTotal =
-    usdcTotal === null
+    usdcTotal === null || !mainnetLegsReady
       ? null
       : portfolioHeroTotal({
           stablecoinTotal: usdcTotal,

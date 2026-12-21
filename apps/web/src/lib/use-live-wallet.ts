@@ -1629,7 +1629,9 @@ export function useLiveWallet(options?: {
           const merged = { ...cleanBaseline, ...cur };
           return Object.keys(merged).length > Object.keys(cur).length ? merged : cur;
         });
-        setIsMultiChainLoading(false);
+        if (networkMode === "mainnet" || Object.keys(cleanBaseline).length > 1) {
+          setIsMultiChainLoading(false);
+        }
       }
     };
     update();
@@ -1641,12 +1643,13 @@ export function useLiveWallet(options?: {
     return { ...remote, data: { ...remote.data, wallet: null } };
   }, [remote]);
 
-  // Cookie-blocked extension frames cannot ride the wallet SSE stream, so their multi-chain rows
-  // only ever hydrate through POST /api/wallet/refresh (proxied by the worker). Fire one silent,
-  // single-flight refresh per mount and per network-mode switch - never a poll.
+  // Cookie-blocked extension frames (and testnet views whose SSE stream has not opened yet)
+  // hydrate non-primary chain rows through one silent, single-flight POST /api/wallet/refresh
+  // per mount and per network-mode switch - never a poll.
   const lastFrameHydrateModeRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!effectiveEnabled || !includeMultiChain || !isExtensionFrameContext()) return;
+    if (!effectiveEnabled || !includeMultiChain) return;
+    if (!isExtensionFrameContext() && (networkMode !== "testnet" || streamOpen)) return;
     if (lastFrameHydrateModeRef.current === networkMode) return;
     lastFrameHydrateModeRef.current = networkMode;
     void refreshBalances({ silent: true, auto: true });
