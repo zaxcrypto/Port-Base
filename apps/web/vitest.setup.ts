@@ -12,6 +12,7 @@ if (process.env.NEXT_PUBLIC_DEFAULT_NETWORK_MODE === undefined) {
 
 vi.mock("next/font/google", () => ({
   Outfit: () => ({ className: "", variable: "", style: {} }),
+  Quicksand: () => ({ className: "", variable: "", style: {} }),
   Plus_Jakarta_Sans: () => ({ className: "", variable: "", style: {} }),
   Instrument_Sans: () => ({ className: "", variable: "", style: {} }),
 }));
