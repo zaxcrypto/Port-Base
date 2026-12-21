@@ -1055,14 +1055,15 @@ function AssetDetailSheetFrame({
 
   const symbol = shown.symbol;
 
-  // USD hero value: stocks price strictly at the stored NAV (null stays an honest dash);
-  // USDC is the dollar unit itself; ETH uses the live row price the portfolio already priced.
+  // USD hero value: USDC is the dollar unit; ETH and stocks prefer the live portfolio price
+  // (Coinbase NAV or LI.FI market price) and fall back to stored catalog NAV before showing "-".
   const navPrice = detail?.asset.navPrice ?? null;
-  const unitPrice = symbol === "USDC" ? 1 : (shown.price ?? navPrice);
+  const livePrice = shown.price != null && Number.isFinite(shown.price) && shown.price > 0 ? shown.price : null;
+  const unitPrice = symbol === "USDC" ? 1 : (livePrice ?? navPrice);
   let heroUsd: number | null = null;
   if (symbol === "USDC") heroUsd = shown.balance;
-  else if (symbol === "ETH") heroUsd = shown.price != null ? shown.balance * shown.price : null;
-  else if (navPrice != null) heroUsd = shown.balance * navPrice;
+  else if (symbol === "ETH") heroUsd = livePrice != null ? shown.balance * livePrice : null;
+  else if (unitPrice != null) heroUsd = shown.balance * unitPrice;
 
   const transferPaused = detail?.liveTransferPaused === true;
 
