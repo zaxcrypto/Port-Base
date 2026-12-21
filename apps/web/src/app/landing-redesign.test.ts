@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/font/google", () => ({
   Outfit: () => ({ className: "", variable: "", style: {} }),
+  Quicksand: () => ({ className: "", variable: "", style: {} }),
   Instrument_Sans: () => ({ className: "", variable: "", style: {} }),
   Plus_Jakarta_Sans: () => ({ className: "", variable: "", style: {} }),
 }));
@@ -76,11 +77,11 @@ describe("Fazer landing page (/)", () => {
         mode: "popup",
         extensionOpen: true,
         page: createElement("div", null, "page"),
-        extension: createElement(DemoWalletApp, { surface: "extension", initialView: "send", recipient: "@maya_design" }),
+        extension: createElement(DemoWalletApp, { surface: "extension", initialView: "send", recipient: "@zax" }),
       }),
     );
     expect(browser).toContain('data-testid="demo-extension"');
-    expect(browser).toContain("@maya_design");
+    expect(browser).toContain("@zax");
     expect(browser).toContain('data-testid="demo-review"');
 
     expect(renderToStaticMarkup(createElement(ExtensionShowcase))).toContain('data-testid="demo-extension-pay"');

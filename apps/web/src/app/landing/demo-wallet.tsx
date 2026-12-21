@@ -60,7 +60,7 @@ const STOCK_TOTAL = DEMO_STOCK_ROWS.reduce((sum, row) => sum + row.usdValue, 0);
 const USDC_BALANCE = BALANCE - STOCK_TOTAL;
 
 const ACTIVITY = [
-  { handle: "@maya_design", platform: "x", amount: -50, when: "2m" },
+  { handle: "@zax", platform: "x", amount: -50, when: "2m" },
   { handle: "@ravi.eth", platform: "telegram", amount: 120, when: "1h" },
   { handle: "@lena", platform: "discord", amount: -18.5, when: "Yesterday" },
   { handle: "@octo-dev", platform: "github", amount: 250, when: "Mon" },
@@ -425,7 +425,7 @@ function SendView({
   compact,
   onDone,
   onBack,
-  recipient = "@maya_design",
+  recipient = "@zax",
 }: {
   compact: boolean;
   onDone: () => void;
