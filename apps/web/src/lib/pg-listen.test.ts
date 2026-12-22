@@ -12,7 +12,8 @@ type MockClient = EventEmitter & {
 
 const state = vi.hoisted(() => ({
   createdClients: [] as MockClient[],
-  connectImpl: async (): Promise<void> => {},
+  connectImpl: async (_client: MockClient): Promise<void> => {},
+  queryImpl: async (_client: MockClient, _sql: string): Promise<{ rows: unknown[] }> => ({ rows: [] }),
 }));
 
 vi.mock("pg", async () => {
@@ -26,10 +27,10 @@ vi.mock("pg", async () => {
     constructor(opts?: { connectionTimeoutMillis?: number }) {
       super();
       this.connectionTimeoutMillis = opts?.connectionTimeoutMillis;
-      this.connect = vi.fn(() => state.connectImpl());
-      this.query = vi.fn(async () => ({ rows: [] }));
+      this.connect = vi.fn(() => state.connectImpl(this as unknown as MockClient));
+      this.query = vi.fn((sql: string) => state.queryImpl(this as unknown as MockClient, sql));
       this.end = vi.fn(async () => {});
-      state.createdClients.push(this);
+      state.createdClients.push(this as unknown as MockClient);
     }
   }
   return { Client: FakeClient };
@@ -53,6 +54,7 @@ describe("pg-listen subscriber-scoped lifecycle", () => {
   beforeEach(() => {
     state.createdClients.length = 0;
     state.connectImpl = async () => {};
+    state.queryImpl = async () => ({ rows: [] });
     resetSharedPgListenForTests();
   });
 
@@ -140,6 +142,221 @@ describe("pg-listen subscriber-scoped lifecycle", () => {
     expect(listenReconnectDelayMs(1, () => 0.5)).toBe(3_000);
     expect(listenReconnectDelayMs(2, () => 0.5)).toBe(6_000);
     expect(listenReconnectDelayMs(10, () => 0.5)).toBe(60_000);
+  });
+
+  it("issue #86: stale connect resolution never clears a newer connection's connecting state", async () => {
+    const deferred = new Map<MockClient, { resolve: () => void; reject: (err: Error) => void }>();
+    state.connectImpl = (client) =>
+      new Promise<void>((resolve, reject) => {
+        deferred.set(client, { resolve, reject });
+      });
+
+    // Start A, then release its last subscriber while A is still pending.
+    const releaseA = listenOnSharedPgConnection("fazer_wallet_events", () => {});
+    expect(state.createdClients).toHaveLength(1);
+    const clientA = state.createdClients[0]!;
+    releaseA();
+    expect(getSharedPgListenSnapshot().connecting).toBe(false);
+    expect(clientA.end).toHaveBeenCalledTimes(1);
+
+    // Start B while A has not settled yet.
+    const received: string[] = [];
+    const releaseB = listenOnSharedPgConnection("fazer_wallet_events", (p) => received.push(p));
+    expect(state.createdClients).toHaveLength(2);
+    const clientB = state.createdClients[1]!;
+    expect(getSharedPgListenSnapshot().connecting).toBe(true);
+
+    // Resolve stale A while B is still pending; B must remain connecting.
+    deferred.get(clientA)!.resolve();
+    await flush();
+    expect(getSharedPgListenSnapshot().connecting).toBe(true);
+    expect(getSharedPgListenSnapshot().connected).toBe(false);
+    expect(clientA.end).toHaveBeenCalledTimes(1);
+
+    // A new subscriber joining now must share B, not create a third client.
+    const releaseC = listenOnSharedPgConnection("fazer_chat_events", () => {});
+    expect(state.createdClients).toHaveLength(2);
+
+    // Resolving B connects it and delivers notifications.
+    deferred.get(clientB)!.resolve();
+    await flush();
+    expect(getSharedPgListenSnapshot().connected).toBe(true);
+    expect(getSharedPgListenSnapshot().connecting).toBe(false);
+
+    clientB.emit("notification", { channel: "fazer_wallet_events", payload: "ok-from-B" });
+    expect(received).toEqual(["ok-from-B"]);
+
+    // Final release closes B cleanly with zero sockets or retries left.
+    releaseB();
+    expect(getSharedPgListenSnapshot().connected).toBe(true);
+    releaseC();
+    expect(getSharedPgListenSnapshot().connected).toBe(false);
+    expect(getSharedPgListenSnapshot().hasReconnectTimer).toBe(false);
+    expect(getSharedPgListenSnapshot().hasConnectTimer).toBe(false);
+    expect(clientB.end).toHaveBeenCalledTimes(1);
+  });
+
+  it("issue #87: cancels the 6s connect deadline immediately on release and ends each client only once", async () => {
+    vi.useFakeTimers();
+    let resolveLate!: () => void;
+    let rejectLate!: (err: Error) => void;
+
+    state.connectImpl = () =>
+      new Promise<void>((resolve) => {
+        resolveLate = resolve;
+      });
+
+    const release1 = listenOnSharedPgConnection("fazer_wallet_events", () => {});
+    const client1 = state.createdClients[0]!;
+    expect(getSharedPgListenSnapshot().hasConnectTimer).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Immediate release must cancel the 6s deadline timer completely.
+    release1();
+    expect(getSharedPgListenSnapshot().hasConnectTimer).toBe(false);
+    expect(getSharedPgListenSnapshot().hasReconnectTimer).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(client1.end).toHaveBeenCalledTimes(1);
+
+    // Late resolve must not call end() a second time or schedule any timer.
+    resolveLate();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(client1.end).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Same for late rejection after immediate release.
+    state.connectImpl = () =>
+      new Promise<void>((_, reject) => {
+        rejectLate = reject;
+      });
+    const release2 = listenOnSharedPgConnection("fazer_wallet_events", () => {});
+    const client2 = state.createdClients[1]!;
+    release2();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(client2.end).toHaveBeenCalledTimes(1);
+
+    rejectLate(new Error("late auth failure"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(client2.end).toHaveBeenCalledTimes(1);
+    expect(getSharedPgListenSnapshot().hasReconnectTimer).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("issue #88: tracks active subscribers per channel, UNLISTENs inactive channels, and handles wallet-only reconnects", async () => {
+    const queries: string[] = [];
+    state.queryImpl = async (_client, sql) => {
+      queries.push(sql);
+      return { rows: [] };
+    };
+
+    const walletEvents: string[] = [];
+    const chatEvents: string[] = [];
+
+    const releaseWallet = listenOnSharedPgConnection("fazer_wallet_events", (p) => walletEvents.push(p));
+    await flush();
+    const client1 = state.createdClients[0]!;
+
+    const releaseChat1 = listenOnSharedPgConnection("fazer_chat_events", (p) => chatEvents.push(p));
+    const releaseChat2 = listenOnSharedPgConnection("fazer_chat_events", (p) => chatEvents.push(p));
+    await flush();
+
+    expect(getSharedPgListenSnapshot().channelCount).toBe(2);
+    expect(getSharedPgListenSnapshot().subscriberCount).toBe(3);
+    expect(queries).toContain("LISTEN fazer_wallet_events");
+    expect(queries).toContain("LISTEN fazer_chat_events");
+
+    // Releasing one chat subscriber (plus duplicate release) keeps chat active.
+    releaseChat1();
+    releaseChat1();
+    await flush();
+    expect(getSharedPgListenSnapshot().channelCount).toBe(2);
+    expect(getSharedPgListenSnapshot().subscriberCount).toBe(2);
+    expect(queries).not.toContain("UNLISTEN fazer_chat_events");
+
+    // Releasing the last chat subscriber removes chat and UNLISTENs while wallet stays active.
+    releaseChat2();
+    await flush();
+    expect(getSharedPgListenSnapshot().channelCount).toBe(1);
+    expect(getSharedPgListenSnapshot().subscriberCount).toBe(1);
+    expect(queries).toContain("UNLISTEN fazer_chat_events");
+
+    // Wallet delivery still works after chat leaves.
+    client1.emit("notification", { channel: "fazer_wallet_events", payload: "lock-ok" });
+    client1.emit("notification", { channel: "fazer_chat_events", payload: "should-ignore" });
+    expect(walletEvents).toEqual(["lock-ok"]);
+    expect(chatEvents).toEqual([]);
+
+    // Simulate a wallet-only reconnect: chat must NOT be re-listened.
+    vi.useFakeTimers();
+    queries.length = 0;
+    client1.emit("error", new Error("connection reset"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(state.createdClients).toHaveLength(2);
+    expect(queries).toEqual(["LISTEN fazer_wallet_events"]);
+
+    // Rejoining chat subscribes again on the active client.
+    const releaseChat3 = listenOnSharedPgConnection("fazer_chat_events", (p) => chatEvents.push(p));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(queries).toContain("LISTEN fazer_chat_events");
+    state.createdClients[1]!.emit("notification", { channel: "fazer_chat_events", payload: "rejoined" });
+    expect(chatEvents).toEqual(["rejoined"]);
+
+    releaseChat3();
+    releaseWallet();
+  });
+
+  it("issue #88: reconciles unsubscribe and resubscribe during pending LISTEN/UNLISTEN", async () => {
+    const ops: string[] = [];
+    const gates: Array<{ sql: string; resolve: () => void }> = [];
+    state.queryImpl = (client, sql) => {
+      ops.push(sql);
+      if (sql === "LISTEN fazer_chat_events" || sql === "UNLISTEN fazer_chat_events") {
+        return new Promise((resolve) => {
+          gates.push({ sql, resolve: () => resolve({ rows: [] }) });
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    };
+
+    const releaseWallet = listenOnSharedPgConnection("fazer_wallet_events", () => {});
+    await flush();
+
+    // Start LISTEN for chat, then unsubscribe while it is still pending.
+    const releaseChat1 = listenOnSharedPgConnection("fazer_chat_events", () => {});
+    expect(gates).toHaveLength(1);
+    expect(gates[0]!.sql).toBe("LISTEN fazer_chat_events");
+    releaseChat1();
+
+    // Finish pending LISTEN -> must immediately reconcile with UNLISTEN.
+    gates.shift()!.resolve();
+    await flush();
+    expect(gates).toHaveLength(1);
+    expect(gates[0]!.sql).toBe("UNLISTEN fazer_chat_events");
+
+    // Resubscribe while UNLISTEN is still pending -> must immediately reconcile with LISTEN.
+    const releaseChat2 = listenOnSharedPgConnection("fazer_chat_events", () => {});
+    gates.shift()!.resolve();
+    await flush();
+    expect(gates).toHaveLength(1);
+    expect(gates[0]!.sql).toBe("LISTEN fazer_chat_events");
+
+    gates.shift()!.resolve();
+    await flush();
+    expect(ops).toEqual([
+      "LISTEN fazer_wallet_events",
+      "LISTEN fazer_chat_events",
+      "UNLISTEN fazer_chat_events",
+      "LISTEN fazer_chat_events",
+    ]);
+
+    releaseChat2();
+    releaseWallet();
   });
 
   it("ensures wallet-events publish() never opens a PG LISTEN connection", () => {
