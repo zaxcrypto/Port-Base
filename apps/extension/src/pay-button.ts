@@ -55,6 +55,141 @@ export function applyPayButtonThemeVars(host: HTMLElement, vars: PayButtonThemeV
   }
 }
 
+type RgbColor = { r: number; g: number; b: number; a: number };
+
+function parseColor(color: string): RgbColor | null {
+  const match = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/.exec(color);
+  if (!match) return null;
+  return { r: Number(match[1]), g: Number(match[2]), b: Number(match[3]), a: match[4] === undefined ? 1 : Number(match[4]) };
+}
+
+function colorLuminance({ r, g, b }: RgbColor): number {
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+function formatColor({ r, g, b, a }: RgbColor): string {
+  const rr = Math.round(r);
+  const gg = Math.round(g);
+  const bb = Math.round(b);
+  return a < 0.999 ? `rgba(${rr}, ${gg}, ${bb}, ${Number(a.toFixed(3))})` : `rgb(${rr}, ${gg}, ${bb})`;
+}
+
+function blendColor(base: RgbColor, toward: RgbColor, amount: number): RgbColor {
+  return {
+    r: base.r + (toward.r - base.r) * amount,
+    g: base.g + (toward.g - base.g) * amount,
+    b: base.b + (toward.b - base.b) * amount,
+    a: Math.min(1, base.a + (1 - base.a) * (amount * 0.6)),
+  };
+}
+
+export type NativeButtonSample = {
+  backgroundColor?: string;
+  surfaceColor?: string;
+  inkColor?: string;
+  borderColor?: string;
+  borderWidth?: string;
+  borderStyle?: string;
+  /** Default look when no sibling button style is available. */
+  fallback?: "translucent-dark" | "surface";
+};
+
+/**
+ * Computes native-matching button CSS vars from a neighboring host-site control (or page surface).
+ * Always returns a complete set of vars so the button never accidentally falls back to the cobalt sphere.
+ */
+export function nativeButtonThemeVars(sample: NativeButtonSample): PayButtonThemeVars {
+  const rawBg = parseColor(sample.backgroundColor ?? "");
+  const rawSurface = parseColor(sample.surfaceColor ?? "");
+  const rawInk = parseColor(sample.inkColor ?? "");
+
+  if (sample.fallback === "translucent-dark" && (!rawBg || rawBg.a < 0.08)) {
+    const bg: RgbColor = { r: 17, g: 18, b: 20, a: 0.62 };
+    const fg: RgbColor = rawInk && rawInk.a > 0 ? rawInk : { r: 255, g: 255, b: 255, a: 1 };
+    return {
+      "--fazer-btn-bg": formatColor(bg),
+      "--fazer-btn-ink": formatColor(fg),
+      "--fazer-btn-border": "1px solid rgba(255, 255, 255, 0.08)",
+      "--fazer-btn-hover-bg": "rgba(17, 18, 20, 0.8)",
+      "--fazer-btn-hover-filter": "none",
+      "--fazer-btn-shadow": "none",
+      "--fazer-btn-icon-shadow": "none",
+    };
+  }
+
+  const baseBg = rawBg && rawBg.a > 0.05 ? rawBg : null;
+  const dark = baseBg
+    ? colorLuminance(baseBg) < 0.5
+    : rawSurface && rawSurface.a > 0
+      ? colorLuminance(rawSurface) < 0.5
+      : rawInk
+        ? colorLuminance(rawInk) >= 0.5
+        : false;
+
+  const bg: RgbColor = baseBg
+    ? baseBg
+    : rawSurface && rawSurface.a > 0
+      ? blendColor(rawSurface, dark ? { r: 255, g: 255, b: 255, a: 1 } : { r: 0, g: 0, b: 0, a: 1 }, dark ? 0.1 : 0.05)
+      : dark
+        ? { r: 43, g: 45, b: 49, a: 1 }
+        : { r: 242, g: 243, b: 245, a: 1 };
+
+  const fg: RgbColor = rawInk && rawInk.a > 0 ? rawInk : dark ? { r: 242, g: 243, b: 245, a: 1 } : { r: 24, g: 24, b: 27, a: 1 };
+  const rawBorder = parseColor(sample.borderColor ?? "");
+  const hasBorder = Boolean(rawBorder && rawBorder.a > 0 && parseFloat(sample.borderWidth ?? "0") > 0 && sample.borderStyle !== "none");
+  const border = hasBorder
+    ? `${sample.borderWidth} ${sample.borderStyle || "solid"} ${sample.borderColor}`
+    : dark
+      ? "1px solid rgba(255, 255, 255, 0.12)"
+      : "1px solid rgba(15, 20, 25, 0.14)";
+
+  const hoverTarget: RgbColor = dark ? { r: 255, g: 255, b: 255, a: 1 } : { r: 0, g: 0, b: 0, a: 1 };
+  return {
+    "--fazer-btn-bg": formatColor(bg),
+    "--fazer-btn-ink": formatColor(fg),
+    "--fazer-btn-border": border,
+    "--fazer-btn-hover-bg": formatColor(blendColor(bg, hoverTarget, baseBg && baseBg.a < 0.9 ? 0.18 : 0.09)),
+    "--fazer-btn-hover-filter": "none",
+    "--fazer-btn-shadow": "none",
+    "--fazer-btn-icon-shadow": "none",
+  };
+}
+
+/** Finds the first non-transparent background color starting from `el` up to `documentElement`. */
+function nearestSurfaceColor(el: Element | null): string {
+  if (typeof getComputedStyle !== "function") return "";
+  for (let current: Element | null = el; current; current = current.parentElement) {
+    const bg = getComputedStyle(current).backgroundColor;
+    const parsed = parseColor(bg);
+    if (parsed && parsed.a > 0.05) return bg;
+  }
+  return "";
+}
+
+const nativeThemeSig = new WeakMap<HTMLElement, string>();
+
+/** Applies native-matched button theme vars from a sibling control (or fallback surface), memoized per host. */
+export function applyNativePayButtonTheme(
+  host: HTMLElement,
+  sibling: Element | null,
+  options?: { surfaceFrom?: Element | null; fallback?: NativeButtonSample["fallback"] },
+): void {
+  const computed = sibling && typeof getComputedStyle === "function" ? getComputedStyle(sibling) : null;
+  const vars = nativeButtonThemeVars({
+    backgroundColor: computed?.backgroundColor,
+    surfaceColor: nearestSurfaceColor(options?.surfaceFrom ?? sibling ?? host.parentElement),
+    inkColor: computed?.color,
+    borderColor: computed?.borderTopColor,
+    borderWidth: computed?.borderTopWidth,
+    borderStyle: computed?.borderTopStyle,
+    fallback: options?.fallback,
+  });
+  const sig = Object.values(vars).join("|");
+  if (nativeThemeSig.get(host) === sig) return;
+  nativeThemeSig.set(host, sig);
+  applyPayButtonThemeVars(host, vars);
+}
+
 export const DOT = sphereGradient(FAZER_LOGO_PALETTE);
 
 const SVG_NS = "http://www.w3.org/2000/svg";

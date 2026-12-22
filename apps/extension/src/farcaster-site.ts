@@ -1,5 +1,5 @@
 import { farcasterUsernameFromPath } from "./handle.ts";
-import type { PaySite } from "./pay-button.ts";
+import { applyNativePayButtonTheme, type PaySite } from "./pay-button.ts";
 
 /**
  * Farcaster's pages carry no test IDs, so the profile header is found by what any profile shows: the link
@@ -38,7 +38,8 @@ export const FARCASTER_SITE: PaySite = {
     const row = photoRow(username);
     if (!row || isOwnProfile(row)) return false;
     const actions = Array.from(row.children).find((child) => child !== host && !child.querySelector("img") && child.querySelector("button"));
-    const beside = actions?.querySelector("button");
+    const buttons = actions ? Array.from(actions.querySelectorAll("button")).filter((b) => !host.contains(b)) : [];
+    const beside = buttons[buttons.length - 1] ?? buttons[0] ?? null;
     if (actions) {
       if (actions.firstElementChild !== host) actions.prepend(host);
     } else if (row.lastElementChild !== host) {
@@ -47,6 +48,7 @@ export const FARCASTER_SITE: PaySite = {
     host.style.margin = `0 ${GAP_PX}px 0 0`;
     if (beside) host.style.setProperty("--dots-size", `${Math.round(beside.getBoundingClientRect().height) || 36}px`);
     else host.style.removeProperty("--dots-size");
+    applyNativePayButtonTheme(host, beside, { surfaceFrom: row, fallback: "surface" });
     return true;
   },
   label: (username) => `Pay @${username} on Farcaster with Fazer`,

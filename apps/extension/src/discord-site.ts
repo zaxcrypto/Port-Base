@@ -1,4 +1,5 @@
 import { isDiscordUserId } from "./handle.ts";
+import { applyNativePayButtonTheme } from "./pay-button.ts";
 
 /**
  * Discord profiles on discord.com, for the Pay button there. Discord is a single-page app with no
@@ -395,6 +396,15 @@ export function placeDiscordPayButton(root: Element, host: HTMLElement): boolean
     host.style.right = "";
     host.style.zIndex = "";
     if (host.parentElement !== row || lastElementChild(row) !== host) row.appendChild(host);
+    // Prefer a trailing secondary/icon button over a primary blurple button when matching colors.
+    const buttons: Element[] = [];
+    for (let child = row.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType !== 1 || child === host) continue;
+      const el = child as Element;
+      if (el.tagName === "BUTTON" || el.getAttribute("role") === "button") buttons.push(el);
+    }
+    const nativeSibling = buttons[buttons.length - 1] ?? buttons[0] ?? row.querySelector?.("button, [role='button']") ?? null;
+    applyNativePayButtonTheme(host, nativeSibling, { surfaceFrom: root, fallback: "surface" });
     return true;
   }
 
@@ -407,6 +417,24 @@ export function placeDiscordPayButton(root: Element, host: HTMLElement): boolean
     host.style.right = "";
     host.style.zIndex = "";
     if (row.firstChild !== host) row.insertBefore(host, row.firstChild);
+    let nativeSibling: Element | null = null;
+    for (let child = row.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType !== 1 || child === host) continue;
+      const el = child as Element;
+      if (el.tagName === "BUTTON" || el.getAttribute("role") === "button") {
+        nativeSibling = el;
+        break;
+      }
+      const inner = el.querySelector?.("button, [role='button']");
+      if (inner) {
+        nativeSibling = inner;
+        break;
+      }
+    }
+    applyNativePayButtonTheme(host, nativeSibling ?? row.querySelector?.("button, [role='button']") ?? null, {
+      surfaceFrom: row,
+      fallback: "translucent-dark",
+    });
     return true;
   }
   if (kind !== "popout") return false;
@@ -422,6 +450,7 @@ export function placeDiscordPayButton(root: Element, host: HTMLElement): boolean
   host.style.zIndex = "2";
   host.style.margin = "0";
   if (host.parentElement !== container) container.appendChild(host);
+  applyNativePayButtonTheme(host, null, { surfaceFrom: root, fallback: "translucent-dark" });
   return true;
 }
 
