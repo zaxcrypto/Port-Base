@@ -126,7 +126,7 @@ interface CallContextType {
   mediaNotice: string | null;
   /** A call flow hit locked chat keys; the island renders the PIN wizard in place, no /chat redirect. */
   e2eeUnlockMode: "unlock" | "setup" | null;
-  dismissE2eeUnlock: () => void;
+  dismissE2eeUnlock: (cancelled?: boolean) => void;
   /** Remote speech energy for the waveform meter (null when the engine is not up). */
   readAudioLevel: () => Promise<number | null>;
   dismissOutcome: () => void;
@@ -581,6 +581,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     acceptInFlightRef.current = null;
     extensionCallErrorRef.current = null;
     pendingAutoAcceptCallIdRef.current = null;
+    setE2eeUnlockMode(null);
     autoResumeAttemptedCallIdRef.current = null;
     micAutoRetriedCallIdRef.current = null;
     setMediaNotice(null);
@@ -807,7 +808,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   );
 
   const dismissOutcome = useCallback(() => setOutcome(null), []);
-  const dismissE2eeUnlock = useCallback(() => setE2eeUnlockMode(null), []);
+  const dismissE2eeUnlock = useCallback((cancelled = false) => {
+    if (cancelled) pendingAutoAcceptCallIdRef.current = null;
+    setE2eeUnlockMode(null);
+  }, []);
 
   /** Locked chat keys pause a call behind the inline PIN wizard instead of a /chat redirect. */
   const requestE2eeUnlock = useCallback(() => {
@@ -1095,6 +1099,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         // The Chat PIN sheet renders inline where the user already is - never a /chat redirect.
         if (callRef.current?.id === live.id) {
           setMicAcceptPending(false);
+          if (e2eeStatusRef.current === "ready") {
+            // A missing peer key cannot be repaired by asking for our PIN.
+            pendingAutoAcceptCallIdRef.current = null;
+            extensionCallErrorRef.current = "Call key unavailable";
+            setPhase(live.status === "ringing" ? "incoming" : "connecting");
+            toast.error("Call key unavailable. Try again.");
+            return;
+          }
           pendingAutoAcceptCallIdRef.current = live.id;
           extensionCallErrorRef.current = "Unlock chat to answer";
           toast.error("Unlock chat to answer this call");
@@ -1118,8 +1130,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
       if (acceptResult.status === "accept_failed" || !acceptResult.call || !acceptResult.key || !acceptResult.mic) {
         setMicAcceptPending(false);
+        // A lost response does not prove the server rejected the answer.
+        // Leave the call to the active ledger instead of hanging up another owner.
+        if (extensionOwnedCallId() === live.id) return;
+        setPhase(callRef.current.status === "ringing" ? "incoming" : "connecting");
         toast.error("Could not answer");
-        await endRemote();
         return;
       }
 
@@ -1959,6 +1974,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (!current) return;
         const shouldRenegotiate = Boolean((payload.data as { renegotiate?: boolean } | undefined)?.renegotiate);
         const updatedCall: LiveCall = { ...current, status: "accepted" };
+        pendingAutoAcceptCallIdRef.current = null;
+        setE2eeUnlockMode(null);
         callRef.current = updatedCall;
         setCall(updatedCall);
         engineRef.current?.markAnswered();
