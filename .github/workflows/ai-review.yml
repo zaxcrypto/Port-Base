@@ -1,0 +1,130 @@
+name: ai-review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/review') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check API key configuration
+        id: config
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "OPENAI_API_KEY secret is not configured yet. Skipping AI review."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          fetch-depth: 0
+
+      - name: Run focused GPT PR review
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || 'https://api.openai.com/v1' }}
+          AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL || 'gpt-4.1-mini' }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # Resolve base and head SHAs safely for both pull_request and issue_comment events.
+          PR_JSON="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json baseRefOid,headRefOid,title,url)"
+          BASE_SHA="$(echo "$PR_JSON" | jq -r '.baseRefOid')"
+          HEAD_SHA="$(echo "$PR_JSON" | jq -r '.headRefOid')"
+
+          git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+
+          # Exclude generated artifacts, lockfiles, and binaries to save tokens.
+          git diff --unified=3 "$BASE_SHA...$HEAD_SHA" -- \
+            . \
+            ':!pnpm-lock.yaml' \
+            ':!apps/extension/dist/**' \
+            ':!apps/extension/release/**' \
+            ':!*.png' ':!*.jpg' ':!*.jpeg' ':!*.webp' ':!*.gif' ':!*.ico' ':!*.zip' \
+            > /tmp/pr.diff || true
+
+          if [ ! -s /tmp/pr.diff ]; then
+            echo "No reviewable source diff found."
+            exit 0
+          fi
+
+          node - <<'EOF'
+          import { readFileSync, writeFileSync } from "node:fs";
+
+          const MAX_DIFF_CHARS = 60_000;
+          const rawDiff = readFileSync("/tmp/pr.diff", "utf8");
+          const truncated = rawDiff.length > MAX_DIFF_CHARS;
+          const diff = truncated ? `${rawDiff.slice(0, MAX_DIFF_CHARS)}\n\n[diff truncated]` : rawDiff;
+
+          const baseUrl = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+          const model = process.env.AI_REVIEW_MODEL || "gpt-4.1-mini";
+          const apiKey = process.env.OPENAI_API_KEY;
+
+          const systemPrompt = [
+            "You are a senior security and systems engineer reviewing a Pull Request for Fazer (Next.js 16 + Chrome MV3 extension + Foundry escrow contracts on Base Mainnet and Arc Testnet).",
+            "Follow these review rules strictly:",
+            "- Only report high-signal issues: security/money-safety bugs, auth/CSRF/origin bypasses, mainnet/testnet cross-contamination, race conditions, unnecessary polling/CPU spikes, DB migration mismatches, or broken edge cases.",
+            "- Do NOT nitpick formatting, naming, or style.",
+            "- Keep output concise and actionable: file path, line/area, exact bug, and suggested fix.",
+            "- If there are no critical or high-signal issues, reply with a single short approval line.",
+            "- Use plain ASCII hyphens (-) only, never em dashes or en dashes."
+          ].join("\n");
+
+          const res = await fetch(`${baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "authorization": `Bearer ${apiKey}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              model,
+              temperature: 0.1,
+              max_tokens: 1200,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: `Review this PR diff:\n\n\`\`\`diff\n${diff}\n\`\`\`` },
+              ],
+            }),
+          });
+
+          if (!res.ok) {
+            const errText = await res.text();
+            throw new Error(`AI review API returned ${res.status}: ${errText.slice(0, 400)}`);
+          }
+
+          const json = await res.json();
+          const body = json?.choices?.[0]?.message?.content?.trim();
+          if (!body) throw new Error("Empty review response from AI API.");
+
+          const note = truncated ? "\n\n_Note: diff was truncated at 60,000 characters to conserve quota._" : "";
+          writeFileSync("/tmp/review.md", `### Automated GPT PR Review (\`${model}\`)\n\n${body}${note}\n`);
+          EOF
+
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file /tmp/review.md
