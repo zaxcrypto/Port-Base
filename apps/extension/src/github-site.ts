@@ -1,5 +1,5 @@
 import { githubUsernameFromPath } from "./handle.ts";
-import type { PaySite } from "./pay-button.ts";
+import { applyNativePayButtonTheme, type PaySite } from "./pay-button.ts";
 
 const GAP_PX = 8;
 
@@ -27,6 +27,7 @@ export const GITHUB_SITE: PaySite = {
     host.style.margin = `0 0 0 ${GAP_PX}px`;
     host.style.alignSelf = "flex-start";
     if (follow) host.style.setProperty("--dots-size", `${Math.round(follow.getBoundingClientRect().height) || 32}px`);
+    applyNativePayButtonTheme(host, follow, { surfaceFrom: row, fallback: "surface" });
     return true;
   },
   label: (username) => `Pay @${username} on GitHub with Fazer`,

@@ -1,4 +1,5 @@
 import { isGoogleEmail } from "./handle.ts";
+import { applyNativePayButtonTheme } from "./pay-button.ts";
 
 /**
  * Gmail on mail.google.com, for the Pay button there. The button appears only inside expanded email
@@ -137,6 +138,7 @@ export function placeGmailPayButton(span: Element, host: HTMLElement): boolean {
   host.style.marginLeft = "6px";
   host.style.setProperty("--dots-size", "20px");
   parent.insertBefore(host, span.nextSibling);
+  applyNativePayButtonTheme(host, span, { surfaceFrom: parent, fallback: "surface" });
   return true;
 }
 
