@@ -229,7 +229,23 @@ if(process.env.MOVIE) {
   for(const theme of ["light","dark"]) for(const palette of ["base-blue","blue","cyan","purple","mono","brown","green","red"]){
     await store({sync:{theme,palette,signedIn:true,networkMode:"mainnet",updatedAt:Date.now()}});
     await wait(90);
-    assert((await sprite()).equals(baseline),palette);
+    const current = await sprite();
+    if (!current.equals(baseline)) {
+      // Chromium's filtered sprite sampling can round a channel by one on HiDPI.
+      const matches = await page.evaluate(async urls => {
+        const [a,b] = await Promise.all(urls.map(async url => {
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(image,0,0);
+          return ctx.getImageData(0,0,image.width,image.height).data;
+        }));
+        return a.length === b.length && a.every((value,i) => Math.abs(value-b[i]) <= 1);
+      }, [baseline,current].map(png => "data:image/png;base64," + png.toString("base64")));
+      assert(matches,palette);
+    }
   }
   report.themeChecks=16;
   await call(null);await wait(2100);id="demo-1";
