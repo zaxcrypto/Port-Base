@@ -11,17 +11,27 @@ export const ISLAND_STYLE = `
 }
 .notify-pill[data-mika][data-layout="call"] .notify-visual {width:46px;height:46px}
 .notify-pill[data-mika][data-layout="call"] .notify-label {
-  display:block;max-width:100%;width:auto;overflow:hidden;text-overflow:ellipsis;
-  font-size:18px;font-weight:700;animation:none;transform:none
+  position:relative;display:inline-block;width:fit-content;max-width:100%;
+  overflow:hidden;overflow-x:clip;text-overflow:ellipsis;
+  font-size:18px;font-weight:700;animation:none;transform:none;
 }
-.notify-pill[data-mika] .notify-visual[data-initial]:not([data-initial=""]) .notify-avatar,
-.notify-pill[data-mika][data-layout="call"] .notify-label::after,
+.notify-pill[data-mika][data-layout="call"] .notify-label::after {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(
+    100deg,
+    transparent 20%,
+    rgba(255,255,255,0.62) 50%,
+    transparent 80%
+  );
+  transform:translateX(-100%);will-change:transform;
+  animation:fazer-call-shimmer 1.8s linear infinite;
+}
+.notify-pill[data-mika][data-connected] .notify-label::after,
+.notify-pill[data-mika][data-still] .notify-label::after {
+  animation:none;display:none;
+}
 .notify-pill[data-mika][data-layout="call"] .notify-live-phone,
 .notify-pill[data-mika][data-layout="call"] .notify-live-dots {display:none}
-.notify-pill[data-mika] .notify-visual[data-initial]:not([data-initial=""])::after {
-  content:attr(data-initial);display:grid;place-items:center;position:absolute;inset:0;
-  background:#353746;border-radius:50%;font:bold 17px system-ui
-}
 .notify-pill[data-mika][data-layout="call"] .notify-action {
   width:44px;height:44px;color:white;flex:none;
 }
@@ -29,9 +39,6 @@ export const ISLAND_STYLE = `
 .notify-pill[data-mika] .notify-action-decline {background:#fa343f}
 .notify-pill[data-mika] .notify-action-accept {background:#00b652}
 .notify-pill[data-mika] .notify-action:focus-visible {outline:2px solid white}
-.notify-pill[data-mika][data-layout="call"]:not([data-mode]) .notify-copy::after {
-  content:"Incoming call";font:400 14px/1.2 system-ui;white-space:nowrap
-}
 .notify-pill[data-mika][data-layout="call"][data-mode] .notify-live-status {display:flex;min-width:0}
 .notify-pill[data-mika][data-layout="call"] .notify-live-time {
   color:white;font:400 14px/1.3 system-ui;font-variant-numeric:tabular-nums;

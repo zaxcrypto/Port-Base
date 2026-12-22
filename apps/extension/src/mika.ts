@@ -53,17 +53,17 @@ button[data-mika="sleep"] .orb {animation:none}
 .mika-mark {width:58%;height:52%;left:21%;top:26%;fill:white}
 .mika {
   width:366.667%;height:533.333%;left:-133.333%;top:-312.5%;
-  image-rendering:auto;background-size:200% 1800%;background-repeat:no-repeat;
+  image-rendering:auto;backface-visibility:hidden;background-size:200% 1800%;background-repeat:no-repeat;
   background-position:0 var(--first);transform-origin:50% 68%;
   animation:mika-life var(--pace,4.3s) steps(1,end) infinite;
 }
-/* Hit-test the silhouette without blocking links inside the transparent atlas margins. */
+/* Hit-test Mika's full silhouette generously so grabbing and dragging her body works reliably. */
 .mika-body {
   position:absolute;inset:0;pointer-events:auto;touch-action:none;cursor:grab;
-  clip-path:polygon(40% 9%,56% 9%,66% 26%,78% 46%,88% 78%,18% 81%,15% 50%,29% 32%);
+  clip-path:polygon(28% 5%,72% 5%,82% 28%,90% 56%,92% 84%,12% 84%,12% 52%,22% 26%);
 }
 button[data-mika="sleep"] .mika-body {
-  clip-path:polygon(45% 36%,62% 36%,96% 60%,96% 83%,19% 83%,23% 63%);
+  clip-path:polygon(26% 30%,74% 30%,96% 56%,96% 85%,14% 85%,18% 56%);
 }
 button[data-dragging] .mika-body {cursor:grabbing}
 button[data-mika] .orb::after {
@@ -260,12 +260,11 @@ export function createMika(button: HTMLButtonElement, orb: HTMLElement, pill: HT
       if (items.some(i => i.type === "security" || i.category === "security")) react("alert",4500);
       else if (received) react("receipt",1750);
     },
-    caller(name: string, avatar?: string | null) {
-      const next = avatar ? "" : Array.from(name.replace(/^@/,"").trim())[0]?.toUpperCase() ?? "";
-      if (initial === next) return;
-      initial = next;
+    caller(_name: string, _avatar?: string | null) {
+      // Keep Fazer's real avatar visible inside .notify-visual instead of overriding with a grey letter circle.
+      if (initial !== "") initial = "";
       const visual = pill.querySelector<HTMLElement>(".notify-visual");
-      if (visual) visual.dataset.initial = next;
+      if (visual && "initial" in visual.dataset) delete visual.dataset.initial;
     }
   };
 }
