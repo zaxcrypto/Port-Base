@@ -77,11 +77,9 @@ function getBus(): ChatBusState {
   return globalForChatEvents.__fazerChatBus;
 }
 
-function ensurePgListener(): void {
+function retainPgListener(): () => void {
   const bus = getBus();
-  if (bus.listening) return;
-  bus.listening = true;
-  listenOnSharedPgConnection(CHANNEL, (payload) => {
+  return listenOnSharedPgConnection(CHANNEL, (payload) => {
     try {
       const envelope = JSON.parse(payload) as PgNotifyEnvelope;
       if (envelope.origin === bus.instanceId) return; // Already dispatched locally
@@ -96,11 +94,12 @@ function ensurePgListener(): void {
 
 export function subscribeChatEvents(userId: string, listener: (event: ChatRealtimeEvent) => void): () => void {
   const bus = getBus();
-  ensurePgListener();
+  const releasePg = retainPgListener();
   const key = `chat:${userId}`;
   bus.emitter.on(key, listener);
   return () => {
     bus.emitter.off(key, listener);
+    releasePg();
   };
 }
 
