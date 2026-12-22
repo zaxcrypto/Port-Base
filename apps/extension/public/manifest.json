@@ -109,7 +109,8 @@
         "https://warpcast.com/*",
         "https://mail.google.com/*"
       ]
-    }
+    },
+    { "resources": ["mika.webp"], "matches": ["http://*/*", "https://*/*"], "use_dynamic_url": true }
   ],
   "minimum_chrome_version": "120",
   "optional_host_permissions": [

@@ -60,6 +60,21 @@ export function useFloatingButton(): { visible: boolean | null; set: (visible: b
   return { visible: value, set };
 }
 
+export type FloatingCompanion = "orb" | "mika";
+const isCompanion = (value: unknown): value is FloatingCompanion => value === "orb" || value === "mika";
+const COMPANION = {
+  get: "fazer/companion/get",
+  set: "fazer/companion/set",
+  state: "fazer/companion/state",
+  field: "companion",
+};
+
+/** The extension's floating companion style (`orb` or `mika`). Null when outside or on an older extension. */
+export function useFloatingCompanion(): { companion: FloatingCompanion | null; set: (next: FloatingCompanion) => void } {
+  const { value, set } = useExtensionSetting(COMPANION, isCompanion);
+  return { companion: value, set };
+}
+
 /**
  * True when this page sits inside one of the extension's own frames (side panel or in-page pay
  * modal). Chrome's ancestor list is only readable in the browser, and frame containment can never
