@@ -1,4 +1,5 @@
 import { BRAND_PALETTES } from "./brand.ts";
+import { MIKA_KEY } from "./mika.ts";
 import { postToFrame } from "./frame-post.ts";
 import { addStorageChangedListener, readLocalStorage, sendRuntimeMessage, writeLocalStorage } from "./extension-context.ts";
 import {
@@ -191,6 +192,12 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
     postToFrame(frame, webOrigin, state);
   }
 
+  async function tellCompanion(): Promise<void> {
+    const stored = await readLocalStorage(MIKA_KEY);
+    const companion = stored[MIKA_KEY] === true ? "mika" : "orb";
+    postToFrame(frame, webOrigin, { type: "fazer/companion/state", companion });
+  }
+
   async function readOrbSites(): Promise<OrbSitesPrefs> {
     const stored = await readLocalStorage(ORB_SITES_KEY);
     return asOrbSitesPrefs(stored[ORB_SITES_KEY]);
@@ -243,6 +250,18 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
       const keys = Object.keys(data);
       if (keys.length === 1 && data.type === ORB_OPEN_OPTIONS_MESSAGE) {
         void sendRuntimeMessage({ type: ORB_OPEN_OPTIONS_MESSAGE });
+      } else if (keys.length === 1 && data.type === "fazer/companion/get") {
+        void tellCompanion();
+      } else if (
+        keys.length === 2 &&
+        data.type === "fazer/companion/set" &&
+        (data.companion === "orb" || data.companion === "mika")
+      ) {
+        const nextMika = data.companion === "mika";
+        void (async () => {
+          await writeLocalStorage({ [MIKA_KEY]: nextMika });
+          await tellCompanion();
+        })();
       } else if (keys.length === 1 && data.type === ORB_SITES_GET_MESSAGE) {
         void tellOrbSites(null);
       } else if (data.type === ORB_SITES_ADD_MESSAGE && typeof data.domain === "string") {
@@ -314,6 +333,9 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
     }
     if (ORB_SITES_KEY in changes) {
       void tellOrbSites(null);
+    }
+    if (MIKA_KEY in changes) {
+      void tellCompanion();
     }
   });
 

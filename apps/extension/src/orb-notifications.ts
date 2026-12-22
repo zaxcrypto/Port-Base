@@ -1307,6 +1307,16 @@ export function createOrbNotificationPillDom(
       svgEl(doc, "path", { d: "M20.5 15.2a12.8 12.8 0 0 1-4-.64 1.8 1.8 0 0 0-1.82.44l-1.9 1.9a14.4 14.4 0 0 1-5.68-5.68l1.9-1.9a1.8 1.8 0 0 0 .44-1.82 12.8 12.8 0 0 1-.64-4A1.8 1.8 0 0 0 7 1.7H3.8A1.8 1.8 0 0 0 2 3.5C2 13.7 10.3 22 20.5 22a1.8 1.8 0 0 0 1.8-1.8V17a1.8 1.8 0 0 0-1.8-1.8z" }),
     ),
   );
+  const wave = doc.createElement("span");
+  wave.className = "mika-wave";
+  wave.setAttribute("aria-hidden", "true");
+  const bars = Array.from({ length: 9 }, (_, i) => {
+    const bar = doc.createElement("i");
+    bar.style.animationDelay = "-" + ((i * 37) % 13) / 10 + "s";
+    wave.append(bar);
+    return bar;
+  });
+  muteButton.append(wave);
   actions.append(muteButton, declineButton, acceptButton);
 
   // Controls must never look like the start of an orb drag, even if a future host layout
@@ -1353,6 +1363,7 @@ export function createOrbNotificationPillDom(
     event.stopPropagation();
     // Script-dispatched presses never steer a live call; only browser-stamped user input counts.
     if (!isGenuineEvent(event)) return;
+    if (pill.dataset.phase === "ended") return;
     // In live-call mode the same solid red button ends an established call, while a rehydrated
     // incoming ring still uses it as Decline.
     if (liveCallId) {
@@ -1418,6 +1429,7 @@ export function createOrbNotificationPillDom(
   }
 
   function render(presentation: OrbPillPresentation, rawSummary: string): void {
+    if (liveCallId || presentation.callId !== latestPresentation?.callId) acceptGesture.reset();
     liveCallId = null;
     liveMicNeeded = false;
     delete pill.dataset.mode;
@@ -1480,6 +1492,12 @@ export function createOrbNotificationPillDom(
   }
 
   function renderCall(state: CallIslandState, nowMs: number): void {
+    const companion = "mika" in pill.dataset;
+    if (companion && pill.dataset.phase !== state.phase && !doc.hidden &&
+      !doc.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      copy.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 120 });
+    }
+    if (liveCallId !== state.callId) acceptGesture.reset();
     liveCallId = state.callId;
     liveMicNeeded = state.micNeeded === true;
     latestPresentation = null;
@@ -1494,7 +1512,7 @@ export function createOrbNotificationPillDom(
 
     applyAvatarPreset(resolveOrbAvatarPreset(state.peerAvatar, state.peerHandle || state.peerName));
 
-    const who = state.peerHandle || state.peerName || "Fazer user";
+    const who = (companion && state.peerName) || state.peerHandle || state.peerName || "Fazer user";
     if (label.textContent !== who) label.textContent = who;
     if (state.phase === "incoming" && who.length > 14) {
       label.dataset.marquee = "true";
@@ -1503,6 +1521,20 @@ export function createOrbNotificationPillDom(
     } else {
       delete label.dataset.marquee;
       label.style.removeProperty?.("--fazer-marquee-shift");
+    }
+    if (companion) {
+      muteButton.title = state.muted ? "Unmute" : "Mute";
+      if (state.reconnecting) pill.dataset.retrying = "";
+      else delete pill.dataset.retrying;
+      if (state.audioLevel != null) {
+        pill.dataset.level = "";
+        if (!state.muted && !state.reconnecting && !doc.hidden) {
+          bars.forEach((bar, i) => {
+            const level = orbVoiceBarHeight(state.audioLevel, i % 3) / 10;
+            bar.style.setProperty("--level", String(level * (1 - Math.abs(i-4) / 9)));
+          });
+        }
+      } else delete pill.dataset.level;
     }
     const status = callIslandStatusText(state, nowMs);
     if (liveTime.textContent !== status) liveTime.textContent = status;
@@ -1548,6 +1580,8 @@ export function createOrbNotificationPillDom(
     liveMicNeeded = false;
     delete pill.dataset.mode;
     delete pill.dataset.phase;
+    delete pill.dataset.retrying;
+    delete pill.dataset.level;
     delete pill.dataset.callPeer;
     delete pill.dataset.callActions;
     delete pill.dataset.connected;
@@ -3447,6 +3481,30 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
       viewportH,
       stack?.firstRowHeight() ?? 44,
     );
+    if (els.portalPill?.dataset?.mika !== undefined) {
+      const incoming = els.portalPill.dataset.phase === "incoming" || !els.portalPill.dataset.phase;
+      // Keep hit targets on screen during a crossing, even when neither side fits.
+      const inset = Math.min(Math.max(8, viewportW - 224),
+        Math.round((placement.side === "right" ? viewportW - anchor.left : anchor.right) + (incoming && callPillActive ? 17 : 49)));
+      if (placement.side === "right") placement.right = inset + "px";
+      else placement.left = inset + "px";
+      els.portalPill.style.setProperty("--mika-room", Math.max(1, viewportW - inset - 8) + "px");
+      if (callPillActive && viewportW >= 390) {
+        const lift = incoming ? Math.round(anchor.height * .65) : 0;
+        if (placement.vdir === "up") placement.bottom = (parseFloat(placement.bottom) + lift) + "px";
+        else placement.top = Math.max(8, parseFloat(placement.top) - lift) + "px";
+      }
+      if (viewportW < 390 && callPillActive) {
+        // Put controls above or below the button on compact screens.
+        placement.left = placement.side === "left" ? "8px" : "auto";
+        placement.right = placement.side === "right" ? "8px" : "auto";
+        els.portalPill.style.setProperty("--mika-room", (viewportW - 16) + "px");
+        const below = viewportH - anchor.bottom >= 144;
+        placement.vdir = below ? "down" : "up";
+        placement.bottom = below ? "auto" : Math.max(8, Math.min(viewportH - 84, viewportH - anchor.top + 172)) + "px";
+        placement.top = below ? (anchor.bottom + 46) + "px" : "auto";
+      }
+    }
     lastSide = placement.side;
     els.portalHost.dataset.side = placement.side;
     els.portalHost.dataset.vdir = placement.vdir;
@@ -3695,7 +3753,7 @@ export function bindOrbNotificationDom(els: OrbNotificationDomElements) {
                 { opacity: 0, transform: slideStart },
                 { opacity: 1, transform: "translateX(0px) scale(1)" },
               ],
-              { duration: 280, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+              { duration: els.portalPill.dataset?.mika !== undefined ? 260 : 280, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
             );
           } catch {
             // WAAPI is polish only; the pill is already visible without it.

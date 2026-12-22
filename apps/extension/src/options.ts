@@ -1,3 +1,4 @@
+import { MIKA_KEY } from "./mika.ts";
 import { BRAND_PALETTES, sphereGradient } from "./brand.ts";
 import { asSyncHint, SYNC_KEY } from "./messages.ts";
 import {
@@ -27,6 +28,9 @@ const errorEl = document.getElementById("error") as HTMLParagraphElement;
 const formEl = document.getElementById("add-form") as HTMLFormElement;
 const inputEl = document.getElementById("domain-input") as HTMLInputElement;
 const allSitesEl = document.getElementById("all-sites") as HTMLInputElement;
+
+const mika = document.getElementById("mika") as HTMLInputElement;
+mika.addEventListener("change", () => void writeLocalStorage({ [MIKA_KEY]: mika.checked }));
 
 let prefs: OrbSitesPrefs = { customDomains: [], allSites: false };
 
@@ -151,6 +155,7 @@ allSitesEl.addEventListener("change", () => {
 
 addStorageChangedListener((changes, area) => {
   if (area !== "local") return;
+  if (MIKA_KEY in changes) mika.checked = changes[MIKA_KEY].newValue === true;
   if (SYNC_KEY in changes) applySyncTheme(changes[SYNC_KEY].newValue);
   if (ORB_SITES_KEY in changes) {
     prefs = asOrbSitesPrefs(changes[ORB_SITES_KEY].newValue);
@@ -159,7 +164,8 @@ addStorageChangedListener((changes, area) => {
 });
 
 renderDefaults();
-void readLocalStorage([ORB_SITES_KEY, SYNC_KEY]).then((stored) => {
+void readLocalStorage([ORB_SITES_KEY, SYNC_KEY, MIKA_KEY]).then((stored) => {
+  mika.checked = stored[MIKA_KEY] === true;
   applySyncTheme(stored[SYNC_KEY]);
   prefs = asOrbSitesPrefs(stored[ORB_SITES_KEY]);
   render();

@@ -1,5 +1,7 @@
 declare const IS_PRODUCTION: boolean;
 
+import { createMika, MIKA_KEY, MIKA_STYLE } from "./mika.ts";
+import { ISLAND_STYLE } from "./mika-island.ts";
 import { createOrbTamperWatch } from "./orb-tamper-watch.ts";
 import { applyBrandVars, FAZER_LOGO_PALETTE } from "./brand.ts";
 import { DOT, payButtonFor, svg } from "./pay-button.ts";
@@ -261,7 +263,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   walletOrb.append(walletEyes);
   walletButton.append(walletPill, span("ring"), walletOrb);
   const walletStyle = document.createElement("style");
-  walletStyle.textContent = WALLET_STYLE;
+  walletStyle.textContent = WALLET_STYLE + MIKA_STYLE;
   walletRoot.append(walletStyle, walletButton);
 
   const notifyHost = document.createElement("span");
@@ -282,7 +284,9 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   const notifyPillButton = notifyPillDom.pill;
   const notifyPillLabel = notifyPillDom.label;
   const notifyStyle = document.createElement("style");
-  notifyStyle.textContent = NOTIFY_PILL_STYLE;
+  notifyStyle.textContent = NOTIFY_PILL_STYLE + ISLAND_STYLE;
+  const mika = createMika(walletButton, walletOrb, notifyPillButton);
+  let useMika = false;
   /**
    * The unified stack: the pinned call pill (row 0, beside the orb) plus toast rows and a
    * `+N more` overflow pill all live in one column inside the same portal host, so every row
@@ -302,7 +306,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     },
     getSide: () => (notifyHost.dataset.side === "left" ? "left" : "right"),
     isReducedMotion: () => reducedMotion.matches,
-    onNewItem: () => orbNotificationDom.pokeAttention(),
+    onNewItem: () => { if (!mika.enabled) orbNotificationDom.pokeAttention(); },
   });
   notifyStackDom.callRow.append(notifyPillButton);
   notifyRoot.append(notifyStyle, notifyStackDom.container);
@@ -310,6 +314,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   /** The exact call rendered by this orb tab, carried on every control so a restarted worker
    * does not have to depend on its just-restored in-memory active state. */
   let orbRenderedCallId: string | null = null;
+  let ringingPeer: ReturnType<typeof asCallIslandState> = null;
 
   function sendCallAction(action: "TOGGLE_MUTE" | "END"): void {
     if (!extensionContextValid()) return teardown();
@@ -332,7 +337,8 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   let prefs: FloatingPrefs | null = null;
   const pendingNotifyItems: OrbNotificationItem[] = [];
 
-  void readLocalStorage([FLOATING_KEY, SYNC_KEY]).then((stored) => {
+  void readLocalStorage([FLOATING_KEY, SYNC_KEY, MIKA_KEY]).then((stored) => {
+    useMika = stored[MIKA_KEY] === true;
     prefs = asFloatingPrefs(stored[FLOATING_KEY]);
     const previousMode = sync.networkMode;
     sync = asSyncHint(stored[SYNC_KEY]);
@@ -345,9 +351,17 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   // Changed in the settings, or moved in another tab.
   const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string): void => {
     if (area !== "local") return;
+    if (MIKA_KEY in changes) {
+      useMika = changes[MIKA_KEY].newValue === true;
+      if (activeResources.isAttached()) {
+        mika.enable(useMika);
+        schedule();
+      }
+    }
     if (SYNC_KEY in changes) {
       const previousMode = sync.networkMode;
       sync = asSyncHint(changes[SYNC_KEY].newValue);
+      if (!sync.signedIn || sync.networkMode !== previousMode) mika.reset();
       applySyncedBrand();
       // The widget's cached payload is strictly mode-scoped: a flip re-fetches both zones so a
       // testnet payment can never render under the mainnet chrome (or the reverse).
@@ -368,6 +382,18 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
 
   const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
+  // Reserve room for the crown and sleeping cape without rewriting the user's saved spot.
+  function fitCompanion(x: number, y: number, size: number, view: HTMLElement) {
+    if (!mika.enabled) return { x, y };
+    const room = Math.max(0, Math.min(size, (view.clientHeight - 10) / 4.5, view.clientWidth / 3.5));
+    const edge = Math.ceil(room * 1.62);
+    const cx = clamp(x + size / 2, edge, view.clientWidth - edge);
+    const cy = clamp(y + size / 2, Math.ceil(room * 3.35), view.clientHeight - Math.ceil(room * 1.15));
+    walletOrb.style.setProperty("--mika-fit", String(room / size));
+    mika.place(cx, view.clientWidth);
+    return { x: Math.round(cx - size / 2), y: Math.round(cy - size / 2) };
+  }
+
   walletButton.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     pointerDownActive = true;
@@ -386,8 +412,10 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     idle.setDragging(true);
     const size = walletHost.offsetWidth;
     const view = document.documentElement;
-    const x = clamp(event.clientX - press.grabX, 0, view.clientWidth - size);
-    const y = clamp(event.clientY - press.grabY, 0, view.clientHeight - size);
+    const { x, y } = fitCompanion(
+      clamp(event.clientX - press.grabX, 0, view.clientWidth - size),
+      clamp(event.clientY - press.grabY, 0, view.clientHeight - size), size, view,
+    );
     walletHost.style.left = `${x}px`;
     walletHost.style.top = `${y}px`;
     // The stack re-anchors in the same event so pills never trail the orb mid-drag.
@@ -425,6 +453,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
 
   const idle = createOrbIdleController({
     onDimChange: (dimmed) => {
+      mika.dim(dimmed);
       if (dimmed) walletButton.dataset.idle = "";
       else delete walletButton.dataset.idle;
     },
@@ -457,12 +486,15 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     isPanelOpen: () => false,
     onShow: (summary, item) => {
       activeNotifyItem = item;
+      mika.ring(true);
+      mika.caller(item.handle || item.title, item.avatar);
       activeNotifyRoute = resolveOrbNotificationRoute(item);
       orbNotificationDom.show(summary, item);
       idle.notifyInteraction();
     },
     onHide: () => {
       activeNotifyItem = null;
+      mika.ring(false);
       activeNotifyRoute = null;
       orbNotificationDom.hide();
       pillWidth = 0;
@@ -488,7 +520,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
           { opacity: 1, transform: "translateX(0px) scale(1)" },
           { opacity: 0, transform: slideEnd },
         ],
-        { duration: 240, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "forwards" },
+        { duration: mika.enabled ? 180 : 240, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "forwards" },
       );
     } catch {
       callExitAnimation = null;
@@ -502,6 +534,9 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   const orbCallPill = createOrbCallPillController({
     renderCall: (state, nowMs) => {
       orbRenderedCallId = state.callId;
+      ringingPeer = state.phase === "incoming" ? state : null;
+      mika.call(state);
+      mika.caller(state.peerHandle || state.peerName, state.peerAvatar);
       if (state.phase === "incoming" || state.phase === "outgoing") walletButton.dataset.call = "";
       else delete walletButton.dataset.call;
       // Peer identity, call phase and the action list live inside the closed shadow tree (the
@@ -510,6 +545,9 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     },
     clearCall: () => {
       orbRenderedCallId = null;
+      ringingPeer = null;
+      mika.call(null);
+      if (mika.enabled) idle.notifyInteraction();
       delete walletButton.dataset.call;
       notifyPillDom.clearCall();
     },
@@ -538,6 +576,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   });
 
   function setOrbAndPillHovered(value: boolean): void {
+    mika.hover(value);
     idle.setHovered(value);
     orbPill.setHovered(value);
   }
@@ -559,12 +598,13 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
       !pointerDownActive &&
       typeof walletButton.matches === "function" &&
       walletButton.matches(":focus-visible");
+    if (isKeyboardFocus) mika.hover(true);
     idle.setFocused(true, { focusVisible: isKeyboardFocus });
     if (!isKeyboardFocus) {
       walletButton.blur();
     }
   });
-  walletButton.addEventListener("blur", () => idle.setFocused(false));
+  walletButton.addEventListener("blur", () => { mika.hover(false); idle.setFocused(false); });
 
   /**
    * The orb's one wallet action: opens Chrome's Side Panel directly (the single extension wallet
@@ -618,6 +658,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     if (!extensionContextValid()) return teardown();
     const resolvedCallId = callId ?? activeNotifyItem?.callId ?? null;
     orbPill.dismissCall(resolvedCallId);
+    if (mika.enabled && resolvedCallId && orbRenderedCallId === resolvedCallId) orbCallPill.clearIfCall(resolvedCallId);
     void sendRuntimeMessage({ type: ORB_DECLINE_CALL_MESSAGE, callId: resolvedCallId });
   }
 
@@ -638,15 +679,16 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
       item?.summary.match(/(@[A-Za-z0-9_.-]+)/)?.[1] ||
       item?.body.match(/(@[A-Za-z0-9_.-]+)/)?.[1] ||
       null;
+    const peer = resolvedCallId === ringingPeer?.callId ? ringingPeer : null;
     const parsedRingStartedAt = item?.createdAt ? Date.parse(item.createdAt) : Number.NaN;
-    const ringStartedAtMs = Number.isFinite(parsedRingStartedAt) ? parsedRingStartedAt : null;
+    const ringStartedAtMs = Number.isFinite(parsedRingStartedAt) ? parsedRingStartedAt : peer?.ringStartedAtMs ?? null;
     if (resolvedCallId) {
       orbCallPill.update({
         callId: resolvedCallId,
         phase: "connecting",
-        peerName: handle ?? "",
-        peerHandle: handle ?? "",
-        peerAvatar: item?.avatar ?? null,
+        peerName: handle ?? peer?.peerName ?? "",
+        peerHandle: handle ?? peer?.peerHandle ?? "",
+        peerAvatar: item?.avatar ?? peer?.peerAvatar ?? null,
         startedAtMs: null,
         muted: false,
         ...(ringStartedAtMs !== null ? { ringStartedAtMs } : {}),
@@ -655,8 +697,8 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     void sendRuntimeMessage({
       type: ORB_ACCEPT_CALL_MESSAGE,
       callId: resolvedCallId,
-      handle,
-      avatar: item?.avatar ?? null,
+      handle: handle ?? peer?.peerHandle ?? null,
+      avatar: item?.avatar ?? peer?.peerAvatar ?? null,
       ringStartedAtMs,
     });
   }
@@ -678,6 +720,10 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     let dx = 0;
     let dy = 0;
     const distance = target ? Math.hypot(target.x - x, target.y - y) : 0;
+    if (mika.enabled) {
+      if (target && distance < orb.width * 1.7 && "idle" in walletButton.dataset) idle.notifyInteraction();
+      return;
+    }
     if (target && distance > 1) {
       // Up to a tenth of the orb, reached once the pointer is three orbs away.
       const reach = (orb.width * 0.1 * Math.min(1, distance / (orb.width * 3))) / distance;
@@ -706,7 +752,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   let blinkTimer: ReturnType<typeof setTimeout> | undefined;
 
   function blink(): void {
-    if (walletHost.isConnected && !reducedMotion.matches && document.visibilityState === "visible") {
+    if (!mika.enabled && walletHost.isConnected && !reducedMotion.matches && document.visibilityState === "visible") {
       walletButton.dataset.blink = "";
       setTimeout(() => delete walletButton.dataset.blink, 130);
     }
@@ -853,6 +899,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
       if (prefs.spot.side === "right") y = Math.min(y, slot.y);
     }
     const host = walletHost.style;
+    ({ x, y } = fitCompanion(x, y, slot.size, view));
     host.left = `${x}px`;
     host.top = `${y}px`;
     host.width = `${slot.size}px`;
@@ -880,7 +927,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
       if (walletHost.parentNode !== document.documentElement) document.documentElement.append(walletHost);
     }
     walletMounted = true;
-    if (!wasConnected) idle.start();
+    if (!wasConnected) { mika.dim(false); idle.start(); }
     if (!pillWidth && !("notify" in walletButton.dataset)) {
       pillWidth = Math.max(walletLabel.scrollWidth, walletLabel.offsetWidth, 205);
       host.setProperty("--dots-pill", `${pillWidth}px`);
@@ -934,7 +981,13 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     const callItems = items.filter((item) => isIncomingCallNotification(item));
     const toastItems = items.filter((item) => !isIncomingCallNotification(item));
     if (callItems.length > 0) orbPill.enqueue(callItems);
-    if (toastItems.length > 0) toastStack.enqueue(toastItems);
+    if (toastItems.length > 0) {
+      if (mika.enabled) {
+        idle.notifyInteraction();
+        mika.notify(toastItems);
+      }
+      toastStack.enqueue(toastItems);
+    }
     return true;
   }
 
@@ -1125,11 +1178,16 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
       themeObserver.disconnect();
     },
     onAttach: () => {
+      mika.enable(useMika);
       tamperWatch.resume();
       queryLiveCallState();
       place();
     },
     onDetach: () => {
+      orbCallPill.teardown();
+      mika.enable(false);
+      mika.ring(false);
+      mika.call(null);
       idle.teardown();
       orbPill.teardown();
       toastStack.teardown();
