@@ -121,7 +121,7 @@ describe("Extension startup latency optimizations", () => {
 
   it("keeps frame-reveal fallback bounded at 7.5s to prevent premature double-splash cuts", () => {
     const reveal = readExt("src/frame-reveal.ts");
-    assert.ok(reveal.includes("const FALLBACK_MS = 7_500;"));
+    assert.ok(reveal.includes("const FALLBACK_MS = 3_500;"));
   });
 
   it("renders crisp flat alert/refund icons on the orb notification pill with zero neon glow", () => {

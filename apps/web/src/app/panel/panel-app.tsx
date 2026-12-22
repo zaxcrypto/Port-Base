@@ -217,18 +217,20 @@ export function PanelApp({ passkeyAbove }: { passkeyAbove: string }) {
     enabled: hydrated && status !== "loading" && (!onAnotherSite || syncedSignedIn === true),
   });
 
-  // Hard fail-open ceiling: six seconds of bootstrapping is long enough for any healthy cold
+  // Hard fail-open ceiling: 3.5s of bootstrapping is long enough for any healthy cold
   // boot; past it the in-flight gates open and the panel resolves to an actionable surface
-  // instead of hanging on the logo forever.
+  // instead of hanging on the logo.
   const [bootDeadlinePassed, setBootDeadlinePassed] = useState(false);
   useEffect(() => {
     if (bootDeadlinePassed) return;
-    const timer = window.setTimeout(() => setBootDeadlinePassed(true), 6000);
+    const timer = window.setTimeout(() => setBootDeadlinePassed(true), 3500);
     return () => window.clearTimeout(timer);
   }, [bootDeadlinePassed]);
 
   const needsPassword = session.status === "signed-in" && !session.security.password;
   const cachedSessionUser = useCachedSessionUser();
+  const optimisticSignedIn =
+    cachedSessionUser !== null || (signedInHint && !modal && !appLockBlocksLiveReads());
   const bootState = resolvePanelBootState({
     hydrated,
     onAnotherSite,
@@ -237,7 +239,7 @@ export function PanelApp({ passkeyAbove }: { passkeyAbove: string }) {
     postUnlockRefreshing: postUnlockRefreshing || bridgeRefreshing,
     sessionStatus: status,
     needsPassword,
-    optimisticSignedIn: cachedSessionUser !== null,
+    optimisticSignedIn,
     bootDeadlinePassed,
   });
   const optimisticFocusedReady = Boolean(
