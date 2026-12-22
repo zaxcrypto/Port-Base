@@ -186,7 +186,7 @@ describe("panel deterministic bootstrap", () => {
     expect(resolvePanelBootState({ ...base, sessionStatus: "loading", optimisticSignedIn: true, bootDeadlinePassed: true })).toBe("ready");
     // PanelApp arms the deadline and passes it through.
     const app = readWeb("app/panel/panel-app.tsx");
-    expect(app).toContain("setBootDeadlinePassed(true), 6000");
+    expect(app).toContain("setBootDeadlinePassed(true), 3500");
     expect(app).toContain("bootDeadlinePassed,");
   });
 

@@ -1,7 +1,7 @@
 import { isReady } from "./messages.ts";
 
 /** How long the splash may show if the website never says it's ready (an older site, or a slow network). */
-const FALLBACK_MS = 7_500;
+const FALLBACK_MS = 3_500;
 export const FRAME_SLOW_MS = 3_500;
 export const FRAME_LOAD_TIMEOUT_MS = 12_000;
 
