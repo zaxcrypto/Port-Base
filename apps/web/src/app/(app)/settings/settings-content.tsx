@@ -23,11 +23,10 @@ import { Switch } from "@/components/ui/switch";
 import { useNetworkMode } from "@/lib/network-mode-client";
 import {
   useFloatingButton,
-  useFloatingCompanion,
   useInExtensionFrame,
 } from "@/lib/use-floating-button";
 import { useLiveWallet } from "@/lib/use-live-wallet";
-import { cn } from "@/lib/utils";
+import { CompanionSettings } from "./companion-settings";
 import { DangerZoneSection } from "./delete-account-wizard";
 import { GoogleAccountRow } from "./google-account";
 import { NetworkModeSection } from "./network-mode-section";
@@ -151,7 +150,6 @@ function WalletKeysRows() {
 
 function ExtensionSettingsRows() {
   const floating = useFloatingButton();
-  const companion = useFloatingCompanion();
   const [orbOpen, setOrbOpen] = useState(false);
   return (
     <>
@@ -169,41 +167,7 @@ function ExtensionSettingsRows() {
           }
         />
       ) : null}
-      {companion.companion !== null ? (
-        <Row
-          icon={<RowIcon icon={Puzzle} />}
-          plainIcon
-          label="Companion"
-          end={
-            <div
-              role="radiogroup"
-              aria-label="Companion style"
-              className="inline-flex items-center rounded-full bg-muted p-0.5 border border-border/50"
-            >
-              {(["orb", "mika"] as const).map((option) => {
-                const active = companion.companion === option;
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => companion.set(option)}
-                    className={cn(
-                      "px-3 h-7 rounded-full text-[12px] font-semibold transition-all cursor-pointer select-none",
-                      active
-                        ? "bg-card text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {option === "orb" ? "Orb" : "Mika"}
-                  </button>
-                );
-              })}
-            </div>
-          }
-        />
-      ) : null}
+      {floating.visible ? <CompanionSettings /> : null}
       <button
         type="button"
         onClick={() => setOrbOpen(true)}

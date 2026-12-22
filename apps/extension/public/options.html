@@ -145,6 +145,9 @@
         gap: 12px;
         padding: 14px 18px;
       }
+      #mika-sizing[hidden] { display: none; }
+      #mika-size { flex: 1; min-width: 0; accent-color: currentColor; }
+      #mika-percent { min-width: 4ch; font-variant-numeric: tabular-nums; text-align: right; }
       .row-label { font-size: 15px; font-weight: 500; }
       .switch {
         position: relative;
@@ -315,6 +318,11 @@
               <input type="checkbox" id="mika" />
               <span class="switch-slider"></span>
             </span>
+          </label>
+          <label class="row" id="mika-sizing" for="mika-size" hidden>
+            <span class="row-label">Mika size</span>
+            <input type="range" min="60" max="100" step="5" value="80" id="mika-size" />
+            <output id="mika-percent" for="mika-size">80%</output>
           </label>
           <label class="row" for="all-sites" style="cursor: pointer;">
             <span class="row-label">Orb on All Websites</span>

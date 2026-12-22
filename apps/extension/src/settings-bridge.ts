@@ -1,5 +1,5 @@
 import { BRAND_PALETTES } from "./brand.ts";
-import { MIKA_KEY } from "./mika.ts";
+import { MIKA_KEY, MIKA_SIZE_KEY, mikaSize, validMikaSize } from "./mika.ts";
 import { postToFrame } from "./frame-post.ts";
 import { addStorageChangedListener, readLocalStorage, sendRuntimeMessage, writeLocalStorage } from "./extension-context.ts";
 import {
@@ -192,6 +192,11 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
     postToFrame(frame, webOrigin, state);
   }
 
+  async function tellSize(): Promise<void> {
+    const stored = await readLocalStorage(MIKA_SIZE_KEY);
+    postToFrame(frame, webOrigin, { type: "fazer/companion-size/state", size: mikaSize(stored[MIKA_SIZE_KEY]) });
+  }
+
   async function tellCompanion(): Promise<void> {
     const stored = await readLocalStorage(MIKA_KEY);
     const companion = stored[MIKA_KEY] === true ? "mika" : "orb";
@@ -250,6 +255,10 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
       const keys = Object.keys(data);
       if (keys.length === 1 && data.type === ORB_OPEN_OPTIONS_MESSAGE) {
         void sendRuntimeMessage({ type: ORB_OPEN_OPTIONS_MESSAGE });
+      } else if (keys.length === 1 && data.type === "fazer/companion-size/get") {
+        void tellSize();
+      } else if (keys.length === 2 && data.type === "fazer/companion-size/set" && validMikaSize(data.size)) {
+        void writeLocalStorage({ [MIKA_SIZE_KEY]: data.size }).then(tellSize);
       } else if (keys.length === 1 && data.type === "fazer/companion/get") {
         void tellCompanion();
       } else if (
@@ -334,6 +343,7 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
     if (ORB_SITES_KEY in changes) {
       void tellOrbSites(null);
     }
+    if (MIKA_SIZE_KEY in changes) void tellSize();
     if (MIKA_KEY in changes) {
       void tellCompanion();
     }

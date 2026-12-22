@@ -1,6 +1,6 @@
 declare const IS_PRODUCTION: boolean;
 
-import { createMika, MIKA_KEY, MIKA_STYLE } from "./mika.ts";
+import { createMika, MIKA_KEY, MIKA_SIZE_KEY, mikaSize, MIKA_STYLE } from "./mika.ts";
 import { ISLAND_STYLE } from "./mika-island.ts";
 import { createOrbTamperWatch } from "./orb-tamper-watch.ts";
 import { applyBrandVars, FAZER_LOGO_PALETTE } from "./brand.ts";
@@ -287,6 +287,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   notifyStyle.textContent = NOTIFY_PILL_STYLE + ISLAND_STYLE;
   const mika = createMika(walletButton, walletOrb, notifyPillButton);
   let useMika = false;
+  let sizePercent = mikaSize(undefined);
   /**
    * The unified stack: the pinned call pill (row 0, beside the orb) plus toast rows and a
    * `+N more` overflow pill all live in one column inside the same portal host, so every row
@@ -337,7 +338,8 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   let prefs: FloatingPrefs | null = null;
   const pendingNotifyItems: OrbNotificationItem[] = [];
 
-  void readLocalStorage([FLOATING_KEY, SYNC_KEY, MIKA_KEY]).then((stored) => {
+  void readLocalStorage([FLOATING_KEY, SYNC_KEY, MIKA_KEY, MIKA_SIZE_KEY]).then((stored) => {
+    sizePercent = mikaSize(stored[MIKA_SIZE_KEY]);
     useMika = stored[MIKA_KEY] === true;
     prefs = asFloatingPrefs(stored[FLOATING_KEY]);
     const previousMode = sync.networkMode;
@@ -351,6 +353,10 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   // Changed in the settings, or moved in another tab.
   const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string): void => {
     if (area !== "local") return;
+    if (MIKA_SIZE_KEY in changes) {
+      sizePercent = mikaSize(changes[MIKA_SIZE_KEY].newValue);
+      if (mika.enabled) schedule();
+    }
     if (MIKA_KEY in changes) {
       useMika = changes[MIKA_KEY].newValue === true;
       if (activeResources.isAttached()) {
@@ -385,7 +391,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   // Reserve room for the crown and sleeping cape without rewriting the user's saved spot.
   function fitCompanion(x: number, y: number, size: number, view: HTMLElement) {
     if (!mika.enabled) return { x, y };
-    const room = Math.max(0, Math.min(size, (view.clientHeight - 10) / 4.5, view.clientWidth / 3.5));
+    const room = Math.max(0, Math.min(size * sizePercent / 100, (view.clientHeight - 10) / 4.5, view.clientWidth / 3.5));
     const edge = Math.ceil(room * 1.62);
     const cx = clamp(x + size / 2, edge, view.clientWidth - edge);
     const cy = clamp(y + size / 2, Math.ceil(room * 3.35), view.clientHeight - Math.ceil(room * 1.15));
@@ -395,11 +401,13 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   }
 
   walletButton.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || press) return;
     pointerDownActive = true;
     const box = walletHost.getBoundingClientRect();
     press = { id: event.pointerId, startX: event.clientX, startY: event.clientY, grabX: event.clientX - box.left, grabY: event.clientY - box.top, moved: false };
-    walletButton.setPointerCapture(event.pointerId);
+    // Keep the original action target through pointer capture, even as the pose changes.
+    const target = event.target === mika.body ? mika.body : walletButton;
+    target.setPointerCapture(event.pointerId);
   });
 
   walletButton.addEventListener("pointermove", (event) => {
@@ -447,6 +455,8 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
 
   walletButton.addEventListener("pointerup", endPress);
   walletButton.addEventListener("pointercancel", endPress);
+  walletButton.addEventListener("lostpointercapture", endPress);
+  mika.body.addEventListener("contextmenu", (event) => event.preventDefault());
 
   /** Clears the ring once it has played out. */
   let ringDone: ReturnType<typeof setTimeout> | undefined;
@@ -624,8 +634,13 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
     ringDone = setTimeout(() => delete walletButton.dataset.opened, 600);
   }
 
-  walletButton.addEventListener("click", () => {
+  walletButton.addEventListener("click", (event) => {
     if (dropped) return;
+    if (event.target === mika.body) {
+      idle.notifyInteraction();
+      mika.kiss();
+      return;
+    }
     openOrbWallet();
   });
 
