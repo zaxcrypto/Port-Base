@@ -231,7 +231,7 @@ function connect(bus: SharedListenState): void {
   });
 
   client.on("notification", (msg) => {
-    if (bus.client !== client || !msg.channel || !msg.payload) return;
+    if (isStale() || !msg.channel || !msg.payload) return;
     const entry = bus.channels.get(msg.channel);
     if (!entry) return;
     try {

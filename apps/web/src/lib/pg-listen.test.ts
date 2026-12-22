@@ -359,6 +359,49 @@ describe("pg-listen subscriber-scoped lifecycle", () => {
     releaseWallet();
   });
 
+  it("issue #89: delivers notifications from the current pending client while a second initial LISTEN is in flight", async () => {
+    let resolveChatListen!: () => void;
+    state.queryImpl = (_client, sql) => {
+      if (sql === "LISTEN fazer_chat_events") {
+        return new Promise((resolve) => {
+          resolveChatListen = () => resolve({ rows: [] });
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    };
+
+    const walletEvents: string[] = [];
+    const chatEvents: string[] = [];
+    const releaseWallet = listenOnSharedPgConnection("fazer_wallet_events", (p) => walletEvents.push(p));
+    const releaseChat = listenOnSharedPgConnection("fazer_chat_events", (p) => chatEvents.push(p));
+
+    // Wait for connect() and wallet LISTEN to finish while chat LISTEN is still pending.
+    await flush();
+    const pendingClient = state.createdClients[0]!;
+    expect(getSharedPgListenSnapshot().connecting).toBe(true);
+    expect(getSharedPgListenSnapshot().connected).toBe(false);
+
+    // Emit wallet notification during setup -> must be delivered exactly once.
+    pendingClient.emit("notification", { channel: "fazer_wallet_events", payload: "lock-during-setup" });
+    expect(walletEvents).toEqual(["lock-during-setup"]);
+
+    // Released channel notification must still be ignored even on the current pending client.
+    releaseChat();
+    pendingClient.emit("notification", { channel: "fazer_chat_events", payload: "released-during-setup" });
+    expect(chatEvents).toEqual([]);
+
+    // Finish chat LISTEN and confirm wallet remains connected without re-delivering.
+    resolveChatListen();
+    await flush();
+    expect(getSharedPgListenSnapshot().connected).toBe(true);
+    expect(walletEvents).toEqual(["lock-during-setup"]);
+
+    // Release wallet and emit on the stale client -> must be rejected.
+    releaseWallet();
+    pendingClient.emit("notification", { channel: "fazer_wallet_events", payload: "after-release" });
+    expect(walletEvents).toEqual(["lock-during-setup"]);
+  });
+
   it("ensures wallet-events publish() never opens a PG LISTEN connection", () => {
     const src = readFileSync(path.resolve(__dirname, "wallet-events.ts"), "utf8");
     const publishBlock = src.slice(src.indexOf("async function publish("), src.indexOf("export function emitWalletBalanceEvent("));
