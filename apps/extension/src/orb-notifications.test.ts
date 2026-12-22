@@ -2099,6 +2099,8 @@ test("orb pill morphs into live-call mode with handle, live timer, mute and soli
   assert.ok(NOTIFY_PILL_STYLE.includes("width: 220px; min-width: 220px;"));
   assert.ok(NOTIFY_PILL_STYLE.includes("min-width: 224px"));
   assert.ok(NOTIFY_PILL_STYLE.includes('@keyframes fazer-call-marquee'));
+  assert.ok(NOTIFY_PILL_STYLE.includes('@keyframes fazer-call-shimmer'));
+  assert.ok(NOTIFY_PILL_STYLE.includes('align-self: flex-start;'));
   assert.ok(NOTIFY_PILL_STYLE.includes('.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-live-status { display: none; }'));
   assert.ok(NOTIFY_PILL_STYLE.includes("transform-origin: bottom center"));
   assert.ok(NOTIFY_PILL_STYLE.includes("transition: transform 100ms linear, opacity 100ms linear"));
