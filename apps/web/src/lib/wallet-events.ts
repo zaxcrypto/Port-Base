@@ -65,11 +65,9 @@ function getBus(): WalletBusState {
   return globalForWalletEvents.__fazerWalletBus;
 }
 
-function ensurePgListener(): void {
+function retainPgListener(): () => void {
   const bus = getBus();
-  if (bus.listening) return;
-  bus.listening = true;
-  listenOnSharedPgConnection(CHANNEL, (payload) => {
+  return listenOnSharedPgConnection(CHANNEL, (payload) => {
     try {
       const envelope = JSON.parse(payload) as WalletBusEnvelope;
       if (envelope.origin === bus.instanceId) return; // Already dispatched locally
@@ -117,7 +115,6 @@ function dispatchLocal(envelope: WalletBusEnvelope): void {
  */
 async function publish(envelope: Omit<WalletBusEnvelope, "origin">): Promise<void> {
   const bus = getBus();
-  ensurePgListener();
   const full: WalletBusEnvelope = { ...envelope, origin: bus.instanceId };
   dispatchLocal(full);
   try {
@@ -150,11 +147,12 @@ export function emitWalletBalanceEvent(userId: string): Promise<void> {
 
 export function subscribeWalletBalanceEvents(userId: string, listener: () => void): () => void {
   const bus = getBus();
-  ensurePgListener();
+  const releasePg = retainPgListener();
   const key = balanceChannel(userId);
   bus.emitter.on(key, listener);
   return () => {
     bus.emitter.off(key, listener);
+    releasePg();
   };
 }
 
@@ -167,11 +165,12 @@ export function subscribeWalletNotificationEvents(
   listener: (payload: WalletNotificationEvent) => void,
 ): () => void {
   const bus = getBus();
-  ensurePgListener();
+  const releasePg = retainPgListener();
   const key = notificationChannel(userId);
   bus.emitter.on(key, listener);
   return () => {
     bus.emitter.off(key, listener);
+    releasePg();
   };
 }
 
@@ -185,10 +184,11 @@ export function emitWalletLockEvent(userId: string): Promise<void> {
 
 export function subscribeWalletLockEvents(userId: string, listener: () => void): () => void {
   const bus = getBus();
-  ensurePgListener();
+  const releasePg = retainPgListener();
   const key = lockChannel(userId);
   bus.emitter.on(key, listener);
   return () => {
     bus.emitter.off(key, listener);
+    releasePg();
   };
 }
