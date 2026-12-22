@@ -41,11 +41,13 @@ test("nativeButtonThemeVars matches light and dark sibling buttons on GitHub, Fa
     borderColor: "rgb(48, 54, 61)",
     borderWidth: "1px",
     borderStyle: "solid",
+    borderRadius: "8px",
     fallback: "surface",
   });
   assert.equal(dark["--fazer-btn-bg"], "rgb(33, 38, 45)");
   assert.equal(dark["--fazer-btn-ink"], "rgb(201, 209, 217)");
   assert.equal(dark["--fazer-btn-border"], "1px solid rgb(48, 54, 61)");
+  assert.equal(dark["--fazer-btn-radius"], "8px");
 });
 
 test("nativeButtonThemeVars adapts cleanly from page surface when no sibling button exists (Gmail / signed-out Farcaster)", () => {

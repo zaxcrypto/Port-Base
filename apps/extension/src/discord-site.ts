@@ -396,14 +396,21 @@ export function placeDiscordPayButton(root: Element, host: HTMLElement): boolean
     host.style.right = "";
     host.style.zIndex = "";
     if (host.parentElement !== row || lastElementChild(row) !== host) row.appendChild(host);
-    // Prefer a trailing secondary/icon button over a primary blurple button when matching colors.
+    // Prefer the trailing secondary/icon button (e.g. "...") right beside Fazer, even if wrapped.
     const buttons: Element[] = [];
-    for (let child = row.firstChild; child; child = child.nextSibling) {
-      if (child.nodeType !== 1 || child === host) continue;
-      const el = child as Element;
-      if (el.tagName === "BUTTON" || el.getAttribute("role") === "button") buttons.push(el);
-    }
-    const nativeSibling = buttons[buttons.length - 1] ?? buttons[0] ?? row.querySelector?.("button, [role='button']") ?? null;
+    const collect = (node: Node) => {
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType !== 1 || child === host) continue;
+        const el = child as Element;
+        if (el.tagName === "BUTTON" || el.getAttribute("role") === "button") {
+          buttons.push(el);
+        } else {
+          collect(el);
+        }
+      }
+    };
+    collect(row);
+    const nativeSibling = buttons[buttons.length - 1] ?? row.querySelector?.("button, [role='button']") ?? null;
     applyNativePayButtonTheme(host, nativeSibling, { surfaceFrom: root, fallback: "surface" });
     return true;
   }
