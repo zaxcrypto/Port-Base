@@ -84,7 +84,7 @@ export async function loadLocalChatKey(userId: string): Promise<LocalChatKeyReco
       const req = tx.objectStore(STORE_NAME).get(latestKey(userId));
       req.onsuccess = () => {
         const res = req.result as (LocalChatKeyRecord & { storageKey: string }) | undefined;
-        if (!res) {
+        if (!res || res.userId !== userId || res.storageKey !== latestKey(userId)) {
           resolve(null);
           return;
         }
@@ -112,7 +112,7 @@ export async function loadLocalChatKeyByVersion(userId: string, version: number)
       const req = tx.objectStore(STORE_NAME).get(versionKey(userId, version));
       req.onsuccess = () => {
         const res = req.result as (LocalChatKeyRecord & { storageKey: string }) | undefined;
-        if (!res) {
+        if (!res || res.userId !== userId || res.keyVersion !== version || res.storageKey !== versionKey(userId, version)) {
           resolve(null);
           return;
         }

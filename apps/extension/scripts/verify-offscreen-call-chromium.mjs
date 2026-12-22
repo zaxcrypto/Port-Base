@@ -3,7 +3,7 @@
  * Real Chromium proof for the universal extension-owned callee path.
  *
  * The script starts a local authenticated-call API harness, rebuilds the extension against that
- * origin, places https://example.com in the foreground with zero Fazer tabs open, clicks the orb
+ * origin, places https://x.com in the foreground with zero Fazer tabs open, clicks the orb
  * Accept button, and verifies that microphone capture, signaling transport, ownership, mute relay,
  * and terminal cleanup all happen in the extension offscreen document without changing tabs.
  */
@@ -340,7 +340,8 @@ try {
   const extensionOrigin = `${workerUrl.protocol}//${workerUrl.host}`;
 
   const examplePage = context.pages()[0] ?? (await context.newPage());
-  await examplePage.goto("https://example.com/", { waitUntil: "domcontentloaded", timeout: 30_000 });
+  await examplePage.route("https://x.com/**", route => route.fulfill({ contentType: "text/html", body: "<main>Fixture</main>" }));
+  await examplePage.goto("https://x.com/home", { waitUntil: "domcontentloaded", timeout: 30_000 });
 
   // Exercise the production first-party mirror rather than injecting the private key directly:
   // a temporary Fazer-origin tab writes the unlocked IndexedDB key, fazer-sync copies it into
@@ -350,14 +351,14 @@ try {
   const keyMirror = await worker.evaluate(async (expected) => {
     const startedAt = Date.now();
     while (Date.now() - startedAt < 6_000) {
-      const stored = await chrome.storage.local.get("fazer.call.e2eeKey.v1");
+      const stored = await chrome.storage.session.get("fazer.call.e2eeKey.v1");
       const key = stored["fazer.call.e2eeKey.v1"];
       if (key?.userId === expected.userId && key?.keyVersion === expected.keyVersion && key?.fingerprint === expected.fingerprint) {
         return { mirrored: true, userId: key.userId, keyVersion: key.keyVersion, fingerprint: key.fingerprint };
       }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    const stored = await chrome.storage.local.get("fazer.call.e2eeKey.v1");
+    const stored = await chrome.storage.session.get("fazer.call.e2eeKey.v1");
     const key = stored["fazer.call.e2eeKey.v1"];
     return {
       mirrored: false,
@@ -366,6 +367,7 @@ try {
   }, { userId: calleeId, keyVersion: calleeKeyVersion, fingerprint: calleeKeys.fingerprint });
   assert(keyMirror.mirrored === true, "fazer-sync did not mirror the unlocked IndexedDB key into extension storage", keyMirror);
   await keySeedPage.close();
+  for (const page of context.pages()) if (page !== examplePage && page.url().startsWith(webOrigin)) await page.close();
   await examplePage.bringToFront();
 
   // Grant extension-origin microphone access through the real helper once before the measured
@@ -417,6 +419,7 @@ try {
     route: `/chat?callId=${callId}&callAction=accept&answerCall=${callId}`,
   };
 
+  await worker.evaluate(() => globalThis.__fazerTestActiveCallPoll());
   const delivery = await worker.evaluate(async (orbItem) => {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     const tab = tabs.find((candidate) => candidate.id !== undefined);
@@ -428,7 +431,7 @@ try {
       return { displayed: false, reason: error instanceof Error ? error.message : String(error) };
     }
   }, item);
-  assert(delivery.displayed === true, "incoming-call orb notification was not displayed on example.com", delivery);
+  assert(delivery.displayed === true, "incoming-call orb notification was not displayed on x.com", delivery);
 
   await examplePage.waitForFunction(
     () => {
@@ -440,7 +443,7 @@ try {
     undefined,
     { timeout: 5_000 },
   );
-  await examplePage.waitForTimeout(350);
+  await examplePage.waitForTimeout(1200);
   const rect = await examplePage.evaluate(() => {
     const host = document.querySelector('[data-dots-pay="notify"]');
     if (!(host instanceof HTMLElement)) return null;
@@ -475,10 +478,18 @@ try {
   });
   assert(instrumented, "could not instrument Chrome extension APIs in the worker");
 
-  const click = { x: rect.right - 24, y: rect.top + rect.height / 2 };
+  const cdp = await context.newCDPSession(examplePage);
+  const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+  const findAccept = node => node.attributes?.includes("Accept call") ? node : [...(node.children || []), ...(node.shadowRoots || [])].map(findAccept).find(Boolean);
+  const button = findAccept(root);
+  assert(button, "No Accept call control");
+  const { model: { border } } = await cdp.send("DOM.getBoxModel", { nodeId: button.nodeId });
+  const click = { x: (border[0] + border[4]) / 2, y: (border[1] + border[5]) / 2 };
   await examplePage.screenshot({ path: path.join(artifactDir, "offscreen-accept-before.png") }).catch(() => undefined);
   const acceptClickAtMs = Date.now();
-  await examplePage.mouse.click(click.x, click.y);
+  await examplePage.mouse.move(click.x, click.y);
+  await examplePage.waitForTimeout(200);
+  await examplePage.mouse.click(click.x, click.y, { delay: 90 });
 
   const started = await worker.evaluate(async (expectedCallId) => {
     const startedAt = Date.now();
@@ -515,11 +526,11 @@ try {
   const fazerTabs = context.pages().filter((page) => page.url().startsWith(webOrigin)).map((page) => page.url());
   const permissionTabs = context.pages().filter((page) => page.url().includes("mic-permission.html")).map((page) => page.url());
 
-  assert(activeTabs.some((tab) => tab.id === delivery.tabId), "active tab id changed away from example.com", {
+  assert(activeTabs.some((tab) => tab.id === delivery.tabId), "active tab id changed away from x.com", {
     activeTabs,
     exampleVisible,
   });
-  assert(exampleVisible.url === "https://example.com/" && exampleVisible.visibilityState === "visible", "example.com did not remain the visible foreground tab", {
+  assert(exampleVisible.url === "https://x.com/home" && exampleVisible.visibilityState === "visible", "x.com did not remain the visible foreground tab", {
     activeTabs,
     exampleVisible,
   });
@@ -532,7 +543,7 @@ try {
   assert(beforeMute.hasPeerConnection === true, "offscreen PeerConnection was not constructed", beforeMute);
 
   // Complete a real browser WebRTC handshake against a caller harness. The harness page is also
-  // extension-origin so even the test caller never borrows example.com's microphone permission.
+  // extension-origin so even the test caller never borrows x.com's microphone permission.
   const callerPage = await context.newPage();
   await callerPage.goto(`${extensionOrigin}/permission-probe.html`, { waitUntil: "domcontentloaded" });
   const callerOffer = await callerPage.evaluate(async () => {

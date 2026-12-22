@@ -771,13 +771,13 @@ export function CallIsland() {
   const onEnd = useCallback(() => void endCall("hangup"), [endCall]);
 
   if (!visible) {
-    // The Chat PIN sheet can still be up after a call ends; it mounts outside the island.
+    // An outgoing call can request chat unlock before the island appears.
     return (
       <ChatE2eePinWizard
         isOpen={e2eeUnlockMode !== null}
         mode={e2eeUnlockMode ?? "unlock"}
         onDone={dismissE2eeUnlock}
-        onClose={dismissE2eeUnlock}
+        onClose={() => dismissE2eeUnlock(true)}
       />
     );
   }
@@ -788,7 +788,7 @@ export function CallIsland() {
         isOpen={e2eeUnlockMode !== null}
         mode={e2eeUnlockMode ?? "unlock"}
         onDone={dismissE2eeUnlock}
-        onClose={dismissE2eeUnlock}
+        onClose={() => dismissE2eeUnlock(true)}
       />
       <div className="mx-auto flex w-full max-w-[1380px] justify-center px-0 md:px-6 lg:px-6 xl:px-8 md:gap-6 lg:gap-8 xl:gap-12 pointer-events-none">
         <div className="hidden w-[76px] xl:w-[252px] shrink-0 md:block" aria-hidden="true" />

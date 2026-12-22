@@ -7,6 +7,23 @@ const source = readFileSync(new URL("./call-context.tsx", import.meta.url), "utf
 const logSource = readFileSync(new URL("./call-log.ts", import.meta.url), "utf8");
 
 describe("call context cross-surface hardening", () => {
+  it("does not turn a lost accept response into a hangup or a missing peer key into a PIN request", () => {
+    const failure = source.slice(source.indexOf('if (acceptResult.status === "accept_failed"'), source.indexOf("signalKeyRef.current = acceptResult.key"));
+    assert.ok(failure.includes('toast.error("Could not answer")'));
+    assert.ok(!failure.includes("endRemote("));
+    const missing = source.slice(source.indexOf('if (acceptResult.status === "key_missing"'), source.indexOf('if (acceptResult.status === "accept_failed"'));
+    assert.match(missing, /e2eeStatusRef.current === "ready"[\s\S]*?return;[\s\S]*?requestE2eeUnlock\(\)/);
+  });
+
+  it("keeps a passive wallet panel out of media setup even before owner discovery", () => {
+    assert.ok(source.includes('if (isWalletPanel() && call.status === "accepted") return;'));
+    assert.ok(source.includes("const inHandshake = ownsMedia &&"));
+    assert.ok(source.includes("if (!wantsPoll || !ownsMedia) return;"));
+    const timeout = source.slice(source.indexOf("const hardTimeout"), source.indexOf("}, HANDSHAKE_TIMEOUT_MS)"));
+    assert.match(timeout, /if \(!engineRef.current \|\| extensionOwnedCallId\(\) === callId\) return;\s*void endRemote/);
+    assert.ok(!timeout.includes("toast.error"));
+  });
+
   it("never lets a ringing ledger response downgrade accept progress", () => {
     assert.ok(source.includes('json.call.status === "ringing"'));
     assert.ok(source.includes("acceptInFlightRef.current === current.id"));

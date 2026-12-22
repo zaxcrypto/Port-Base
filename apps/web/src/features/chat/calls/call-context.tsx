@@ -126,7 +126,7 @@ interface CallContextType {
   mediaNotice: string | null;
   /** A call flow hit locked chat keys; the island renders the PIN wizard in place, no /chat redirect. */
   e2eeUnlockMode: "unlock" | "setup" | null;
-  dismissE2eeUnlock: () => void;
+  dismissE2eeUnlock: (cancelled?: boolean) => void;
   /** Remote speech energy for the waveform meter (null when the engine is not up). */
   readAudioLevel: () => Promise<number | null>;
   dismissOutcome: () => void;
@@ -242,6 +242,12 @@ function extensionOwnedCallId(): string | null {
   } catch {
     return null;
   }
+}
+
+// A newly opened wallet panel is a display surface. Its storage partition
+// may not have received the offscreen owner's announcement yet.
+function isWalletPanel(): boolean {
+  return typeof window !== "undefined" && /^\/panel(?:\/|$)/.test(window.location.pathname);
 }
 
 const WEB_CALL_OWNER_PREFIX = "fazer.call.webOwner.v1:";
@@ -417,6 +423,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [e2eeUnlockMode, setE2eeUnlockMode] = useState<"unlock" | "setup" | null>(null);
 
   const engineRef = useRef<CallEngine | null>(null);
+  const [mediaCallId, setMediaCallId] = useState<string | null>(null);
   const signalKeyRef = useRef<CryptoKey | null>(null);
   const lastSignalIdRef = useRef(0);
   const toneRef = useRef<CallTone | null>(null);
@@ -545,6 +552,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     stopTone();
     void engineRef.current?.dispose();
     engineRef.current = null;
+    setMediaCallId(null);
     signalKeyRef.current = null;
     lastSignalIdRef.current = 0;
     pendingSignalsRef.current = [];
@@ -573,6 +581,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     acceptInFlightRef.current = null;
     extensionCallErrorRef.current = null;
     pendingAutoAcceptCallIdRef.current = null;
+    setE2eeUnlockMode(null);
     autoResumeAttemptedCallIdRef.current = null;
     micAutoRetriedCallIdRef.current = null;
     setMediaNotice(null);
@@ -759,6 +768,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         engineRef.current = null;
       }
       engineRef.current = engine;
+      setMediaCallId(callRef.current?.id ?? null);
       await engine.connect(mic);
       return engine;
     },
@@ -798,7 +808,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   );
 
   const dismissOutcome = useCallback(() => setOutcome(null), []);
-  const dismissE2eeUnlock = useCallback(() => setE2eeUnlockMode(null), []);
+  const dismissE2eeUnlock = useCallback((cancelled = false) => {
+    if (cancelled) pendingAutoAcceptCallIdRef.current = null;
+    setE2eeUnlockMode(null);
+  }, []);
 
   /** Locked chat keys pause a call behind the inline PIN wizard instead of a /chat redirect. */
   const requestE2eeUnlock = useCallback(() => {
@@ -928,6 +941,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const { call: created } = (await res.json()) as { call: LiveCall; calleeOnline?: boolean };
       setCall(created);
       callRef.current = created;
+      // ICE setup can finish before the call creation response.
+      if (engineRef.current) setMediaCallId(created.id);
       // "Ringing…" comes only from the callee's real device ack (call:delivered).
 
       const [key, engine] = await Promise.all([keyP, engineP.catch((e: unknown) => e)]);
@@ -1084,6 +1099,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         // The Chat PIN sheet renders inline where the user already is - never a /chat redirect.
         if (callRef.current?.id === live.id) {
           setMicAcceptPending(false);
+          if (e2eeStatusRef.current === "ready") {
+            // A missing peer key cannot be repaired by asking for our PIN.
+            pendingAutoAcceptCallIdRef.current = null;
+            extensionCallErrorRef.current = "Call key unavailable";
+            setPhase(live.status === "ringing" ? "incoming" : "connecting");
+            toast.error("Call key unavailable. Try again.");
+            return;
+          }
           pendingAutoAcceptCallIdRef.current = live.id;
           extensionCallErrorRef.current = "Unlock chat to answer";
           toast.error("Unlock chat to answer this call");
@@ -1107,8 +1130,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
       if (acceptResult.status === "accept_failed" || !acceptResult.call || !acceptResult.key || !acceptResult.mic) {
         setMicAcceptPending(false);
+        // A lost response does not prove the server rejected the answer.
+        // Leave the call to the active ledger instead of hanging up another owner.
+        if (extensionOwnedCallId() === live.id) return;
+        setPhase(callRef.current.status === "ringing" ? "incoming" : "connecting");
         toast.error("Could not answer");
-        await endRemote();
         return;
       }
 
@@ -1126,7 +1152,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         const ice = await getIceServers().catch(() => {
           throw new Error("ICE_UNAVAILABLE");
         });
-        if (callRef.current?.id !== live.id) {
+        if (callRef.current?.id !== live.id || extensionOwnedCallId() === live.id) {
           acceptResult.mic.getTracks().forEach((track) => track.stop());
           return;
         }
@@ -1138,6 +1164,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (error) {
         acceptResult.mic.getTracks().forEach((track) => track.stop());
+        if (callRef.current?.id !== live.id || extensionOwnedCallId() === live.id) return;
         console.warn("call boot failed", error instanceof Error ? `${error.name}: ${error.message}` : error);
         await endRemote("failed", callFailureDetail(error));
         toast.error(callErrorMessage(error));
@@ -1204,16 +1231,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   // Fallback signal polling while the call can still change, plus handshake retry and hard
   // timeout so neither peer can ever stay stuck in "Exchanging encryption keys…" or "Connecting…".
-  const inHandshake = phase === "connecting" || (phase === "outgoing" && call?.status === "accepted");
+  const ownsMedia = Boolean(mediaCallId && mediaCallId === call?.id);
+  const inHandshake = ownsMedia && (phase === "connecting" || (phase === "outgoing" && call?.status === "accepted"));
   useEffect(() => {
     const wantsPoll = phase === "outgoing" || inHandshake || (phase === "active" && reconnecting);
-    if (!wantsPoll) return;
+    if (!wantsPoll || !ownsMedia) return;
     const intervalMs = inHandshake ? 350 : 1_200;
     // Hidden tabs skip the fallback ticks: SSE `call:signal` events (the primary trigger,
     // not timer-throttled) still land, and the first tick fires again the moment the tab
     // returns to visible.
     return startVisibilityGatedInterval(requestSignals, intervalMs);
-  }, [inHandshake, phase, reconnecting, requestSignals]);
+  }, [inHandshake, ownsMedia, phase, reconnecting, requestSignals]);
 
   useEffect(() => {
     if (!inHandshake || !call?.id) return;
@@ -1231,7 +1259,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         : null;
     const hardTimeout = setTimeout(() => {
       if (callRef.current?.id !== callId || phaseRef.current === "active" || phaseRef.current === "idle") return;
-      toast.error("Call setup failed");
+      if (!engineRef.current || extensionOwnedCallId() === callId) return;
       void endRemote("failed", "ice");
     }, HANDSHAKE_TIMEOUT_MS);
     return () => {
@@ -1246,7 +1274,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const liveCallId = call.id;
     const remainingMs = ringTimeoutRemainingMs(call.createdAt, Date.now(), Date.now());
     const timeout = window.setTimeout(() => {
-      if (callRef.current?.id !== liveCallId) return;
+      if (callRef.current?.id !== liveCallId || callRef.current.status !== "ringing" || extensionOwnedCallId() === liveCallId) return;
       if (phaseRef.current !== "incoming" && phaseRef.current !== "outgoing") return;
       void endRemote("timeout");
     }, remainingMs);
@@ -1599,17 +1627,20 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         if (json.call.status === "accepted" && (current.status === "ringing" || phaseRef.current === "incoming" ||
-            (phaseRef.current === "connecting" && json.call.connectedAt && extensionOwnedCallId() === current.id))) {
+            (phaseRef.current === "connecting" && json.call.connectedAt && (extensionOwnedCallId() === current.id || isWalletPanel())))) {
           callRef.current = json.call;
           setCall(json.call);
           stopTone();
           dismissCallOsNotification(current.id);
-          if (json.call.callerId === currentUserId) {
+          if (isWalletPanel() && !engineRef.current && json.call.connectedAt && Number.isFinite(Date.parse(json.call.connectedAt))) {
+            setConnectedAtMs(Date.parse(json.call.connectedAt));
+            setPhase("active");
+          } else if (json.call.callerId === currentUserId) {
             engineRef.current?.markAnswered();
             requestSignals();
           } else if (phaseRef.current === "incoming" || phaseRef.current === "connecting") {
             const at = Date.parse(json.call.connectedAt ?? "");
-            if (extensionOwnedCallId() === current.id && Number.isFinite(at)) {
+            if ((extensionOwnedCallId() === current.id || (isWalletPanel() && !engineRef.current)) && Number.isFinite(at)) {
               setConnectedAtMs(at);
               setPhase("active");
             } else {
@@ -1650,7 +1681,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         peerRef.current = json.peer;
         setCall(json.call);
         setPeer(json.peer);
-        if (json.call.callerId === currentUserId) {
+        if (isWalletPanel()) {
+          const at = Date.parse(json.call.connectedAt ?? "");
+          if (Number.isFinite(at)) setConnectedAtMs(at);
+          setPhase(Number.isFinite(at) ? "active" : "connecting");
+        } else if (json.call.callerId === currentUserId) {
           setPhase("outgoing");
         } else {
           const owned = extensionOwnedCallId() === json.call.id;
@@ -1939,6 +1974,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (!current) return;
         const shouldRenegotiate = Boolean((payload.data as { renegotiate?: boolean } | undefined)?.renegotiate);
         const updatedCall: LiveCall = { ...current, status: "accepted" };
+        pendingAutoAcceptCallIdRef.current = null;
+        setE2eeUnlockMode(null);
         callRef.current = updatedCall;
         setCall(updatedCall);
         engineRef.current?.markAnswered();
@@ -1958,7 +1995,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           const eventTs = (payload as { ts?: string }).ts;
           if (eventTs) clockOffsetRef.current = clockOffsetMs(eventTs, Date.now());
           setConnectedAtMs(Date.parse(at));
-          if (extensionOwnedCallId() === callId) setPhase("active");
+          if (extensionOwnedCallId() === callId || (isWalletPanel() && !engineRef.current)) setPhase("active");
         }
         return;
       }
@@ -2027,6 +2064,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (!currentUserId || e2eeStatus !== "ready" || !call) return;
     if (extensionOwnedCallId() === call.id) return;
     if (engineRef.current || acceptInFlightRef.current) return;
+    if (isWalletPanel() && call.status === "accepted") return;
     const isCaller = call.callerId === currentUserId;
     const wantsCalleeResume = !isCaller && (call.status === "accepted" || pendingAutoAcceptCallIdRef.current === call.id);
     const wantsCallerResume = isCaller && call.status === "accepted";

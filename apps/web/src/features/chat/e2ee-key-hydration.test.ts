@@ -10,6 +10,16 @@ const revalidate = src.slice(src.indexOf("const revalidateUnlockedMessages"), sr
 const bootstrap = src.slice(src.indexOf("const ensureE2eeBootstrap"), src.indexOf("// Fire the bootstrap when a chat surface"));
 
 describe("E2EE non-resetting key hydration", () => {
+  it("uses the unlock signal only to recheck the current account's local key", () => {
+    const sync = src.slice(src.indexOf("// Another tab can finish PIN"), src.indexOf("// Session can land"));
+    expect(sync.match(/channel\.postMessage\(.*\)/g)).toEqual(['channel.postMessage("ready")']);
+    expect(sync).toContain("loadLocalChatKeyByVersion(currentUserId, version)");
+    expect(sync).toContain("currentUserIdRef.current !== currentUserId");
+    expect(sync).toContain("local.privateKeyJwk?.x !== expected.x");
+    expect(sync).toContain("local.privateKeyJwk?.y !== expected.y");
+    expect(sync).not.toContain("setInterval");
+  });
+
   it("fails closed when the own-keys verification fetch fails", () => {
     expect(setup).toContain('if (!keysRes?.ok) return { kind: "fetch_failed" as const };');
     expect(setup).toContain('"Could not verify encryption keys. Try again."');
