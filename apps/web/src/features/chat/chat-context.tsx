@@ -1195,7 +1195,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             ? latestLocal
             : await loadLocalChatKeyByVersion(keyData.userId, keyData.activeKeyVersion).catch(() => null);
 
-        if (local && local.keyVersion === keyData.activeKeyVersion) {
+        if (currentUserIdRef.current !== keyData.userId) return;
+        if (local && local.keyVersion === keyData.activeKeyVersion &&
+            (!keyData.fingerprint || local.fingerprint?.toLowerCase() === keyData.fingerprint.toLowerCase())) {
           if (latestLocal?.keyVersion !== keyData.activeKeyVersion) {
             // The versioned vault entry is the source of truth for historical keys. Promote the
             // server's active version back to the latest slot instead of treating it as missing.
@@ -1272,6 +1274,51 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     if (!isChatSurfaceOpen) return;
     void ensureE2eeBootstrap();
   }, [ensureE2eeBootstrap, isChatSurfaceOpen]);
+
+  // Another tab can finish PIN recovery while this view is already mounted.
+  // Only signal availability. Each listener verifies its own local vault entry.
+  useEffect(() => {
+    if (e2eeStatus === "ready" && myKey && currentUserId === myKey.userId) {
+      if (typeof BroadcastChannel !== "undefined") {
+        const channel = new BroadcastChannel("fazer:chat-vault-ready");
+        channel.postMessage("ready");
+        channel.close();
+      }
+      window.dispatchEvent(new Event("fazer:call-state-resync"));
+      return;
+    }
+    if (e2eeStatus !== "needs_unlock" || !currentUserId || !serverBackup) return;
+    const version = serverBackup.keyVersion;
+    const expected = serverPublicKeys[version];
+    if (!expected?.x || !expected.y) return;
+    let cancelled = false;
+    let checking = false;
+    const checkVault = async () => {
+      if (checking || cancelled) return;
+      checking = true;
+      const local = await loadLocalChatKeyByVersion(currentUserId, version).catch(() => null);
+      checking = false;
+      if (cancelled || currentUserIdRef.current !== currentUserId || e2eeStatusRef.current !== "needs_unlock" ||
+          !local || local.publicKeyJwk?.x !== expected.x || local.publicKeyJwk?.y !== expected.y ||
+          local.privateKeyJwk?.x !== expected.x || local.privateKeyJwk?.y !== expected.y || !local.privateKeyJwk.d) return;
+      cancelled = true;
+      myKeyRef.current = local;
+      setMyKey(local);
+      derivedKeyCacheRef.current.clear();
+      selfOutboxKeyCacheRef.current = null;
+      setE2eeStatus("ready");
+      void revalidateUnlockedMessages().catch(() => {});
+    };
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("fazer:chat-vault-ready");
+    if (channel) channel.onmessage = () => void checkVault();
+    window.addEventListener("focus", checkVault);
+    void checkVault();
+    return () => {
+      cancelled = true;
+      channel?.close();
+      window.removeEventListener("focus", checkVault);
+    };
+  }, [currentUserId, e2eeStatus, myKey, revalidateUnlockedMessages, serverBackup, serverPublicKeys]);
 
   // Session can land a moment after the first keys probe (Telegram Mini App handoff,
   // sign-in completing while Messages is already open): retry a few times while the
