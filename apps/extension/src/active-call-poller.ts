@@ -3,7 +3,7 @@ import { asActiveCallLiveIslandState, asActiveCallRingingIslandState, type CallI
 /** Worker poll cadence while no ring is live. 30s still heals a missed ring through the server-side row while cutting idle Vercel invocations ~87% (15 -> 2 requests/min per idle browser). */
 export const ACTIVE_CALL_IDLE_INTERVAL_MS = 30_000;
 /** Faster bounded cadence while a ring or connecting call needs cross-surface healing. */
-export const ACTIVE_CALL_RING_INTERVAL_MS = 2_000;
+export const ACTIVE_CALL_RING_INTERVAL_MS = 5_000;
 /** Unauthorized responses back off in memory so a signed-out browser is not hammered. */
 export const ACTIVE_CALL_AUTH_BACKOFF_MS = 30_000;
 

@@ -6,7 +6,7 @@ import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
 import { isExactAppLockExemptPath } from "@/lib/app-lock-state";
 import { callSignalAad, decryptCallSignal, encryptCallSignal, type CallSignalPayload } from "@/lib/chat-crypto";
 import { useOnAnotherSite } from "@/lib/on-another-site";
-import { appLockBlocksLiveReads } from "@/lib/use-live-wallet";
+import { appLockBlocksLiveReads, subscribeToNotificationEvents } from "@/lib/use-live-wallet";
 import { isAuthLatched } from "@/lib/auth-latch";
 import { extensionFetch } from "@/lib/extension-bridge";
 import { startVisibilityGatedInterval } from "@/lib/visibility-poll";
@@ -1234,7 +1234,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const ownsMedia = Boolean(mediaCallId && mediaCallId === call?.id);
   const inHandshake = ownsMedia && (phase === "connecting" || (phase === "outgoing" && call?.status === "accepted"));
   useEffect(() => {
-    const wantsPoll = phase === "outgoing" || inHandshake || (phase === "active" && reconnecting);
+    // The callee has no answer to fetch before pickup. SSE and the active
+    // ledger both trigger immediate signaling when acceptance arrives.
+    const wantsPoll = inHandshake || (phase === "active" && reconnecting);
     if (!wantsPoll || !ownsMedia) return;
     const intervalMs = inHandshake ? 350 : 1_200;
     // Hidden tabs skip the fallback ticks: SSE `call:signal` events (the primary trigger,
@@ -1566,7 +1568,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     let nextPollAllowedAt = 0;
     let lastIdleSyncAt = 0;
     const IDLE_WAKE_COOLDOWN_MS = 60_000;
-    const syncActiveCall = async (force = false) => {
+    let readingLedger = false;
+    let pushQueued = false;
+    const readLedger = async (force: boolean) => {
       if (cancelled || startingRef.current) return;
       // A latched (signed-out) context has nothing to ring for: halt the ledger poll entirely
       // instead of short-circuiting individual fetches every few seconds forever.
@@ -1583,7 +1587,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
       lastIdleSyncAt = Date.now();
       const requestedFor = callRef.current?.id;
-      const res = await extensionFetch("/api/chat/calls/active", { cache: "no-store" }).catch(() => null);
+      const res = await extensionFetch("/api/chat/calls/active", {
+        cache: "no-store", signal: AbortSignal.timeout(6_000),
+      }).catch(() => null);
       if (!res?.ok || cancelled || startingRef.current) {
         if (!cancelled && !startingRef.current && (!res || res.status === 429 || res.status >= 500 || res.status === 0)) {
           consecutivePollFailures += 1;
@@ -1697,6 +1703,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    const syncActiveCall = async (force = false) => {
+      if (cancelled) return;
+      if (readingLedger) {
+        if (force) pushQueued = true;
+        return;
+      }
+      if (!force && Date.now() - lastIdleSyncAt < 1_000) return;
+      readingLedger = true;
+      try {
+        await readLedger(force);
+      } finally {
+        readingLedger = false;
+        if (pushQueued && !cancelled) {
+          pushQueued = false;
+          void syncActiveCall(true);
+        }
+      }
+    };
     void syncActiveCall();
     const timer = setInterval(() => {
       if (shouldPollActiveCallLedger(phaseRef.current)) {
@@ -1739,7 +1763,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     });
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("focus", onWake);
-    window.addEventListener("fazer:notification-event", onPushWake);
+    // Use individual SSE rows before unread-count coalescing. A payment must
+    // neither wake the call ledger nor overwrite a simultaneous ring.
+    const unsubscribeCallNotifications = subscribeToNotificationEvents((event) => {
+      if (event.category === "call" || (event.notificationId && event.notificationId === callRef.current?.id)) {
+        onPushWake();
+      }
+    });
     window.addEventListener("fazer:call-push", onPushWake);
     return () => {
       cancelled = true;
@@ -1747,7 +1777,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       unsubscribeCallSync();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", onWake);
-      window.removeEventListener("fazer:notification-event", onPushWake);
+      unsubscribeCallNotifications();
       window.removeEventListener("fazer:call-push", onPushWake);
     };
   }, [currentUserId, recordOutcome, requestSignals, showIncoming, stopTone, teardown]);

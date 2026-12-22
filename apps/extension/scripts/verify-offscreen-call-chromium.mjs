@@ -644,6 +644,11 @@ try {
   });
   assert(apiCounts.connected === 1, "connected PeerConnection did not post the existing connected route exactly once", apiCounts);
   assert(connected.debug.remoteAudio?.attached === true, "offscreen remote audio element did not receive the caller stream", connected.debug);
+  const beforeStable = apiCounts.signals;
+  await examplePage.waitForTimeout(6_000);
+  const stableReads = apiCounts.signals - beforeStable;
+  assert(stableReads >= 1 && stableReads <= 2, "connected audio must use sparse fallback reads", { stableReads });
+  console.log("Stable signal reads in six seconds", stableReads);
 
   await worker.evaluate((id) => globalThis.__fazerTestOffscreenControl?.(id, "TOGGLE_MUTE"), callId);
   const muted = await worker.evaluate(async (expectedCallId) => {

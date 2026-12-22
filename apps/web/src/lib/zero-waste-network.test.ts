@@ -68,6 +68,12 @@ describe("Zero-waste network, polling, and pre-unlock invariants", () => {
     expect(calls).toContain("IDLE_WAKE_COOLDOWN_MS");
     expect(calls).toContain("void syncActiveCall(true);");
     expect(calls).toContain('window.addEventListener("fazer:call-push", onPushWake);');
+    expect(calls).not.toContain('window.addEventListener("fazer:notification-event", onPushWake)');
+    expect(calls).toContain('event.category === "call"');
+    expect(calls).toContain('event.notificationId === callRef.current?.id');
+    expect(calls).toContain('if (force) pushQueued = true');
+    expect(calls).toContain('const wantsPoll = inHandshake || (phase === "active" && reconnecting)');
+    expect(calls).not.toContain('const wantsPoll = phase === "outgoing"');
   });
 
   it("idle-wakes on a 60s cooldown and never from hidden tabs", () => {

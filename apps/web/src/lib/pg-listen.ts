@@ -54,7 +54,8 @@ function scheduleReconnect(bus: SharedListenState): void {
 }
 
 function connect(bus: SharedListenState): void {
-  if (bus.client || bus.connecting || bus.handlers.size === 0) return;
+  // A new subscriber must not bypass a retry already scheduled after a timeout.
+  if (bus.client || bus.connecting || bus.reconnectTimer || bus.handlers.size === 0) return;
 
   let url: string;
   try {

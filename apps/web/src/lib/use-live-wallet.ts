@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "@/components/dynamic-island-toast";
 import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
+import { scopedUserKey } from "@/lib/user-scoped-key";
 import { isAuthLatched } from "@/lib/auth-latch";
 import { isNotificationsListInflight } from "@/lib/notifications-inflight";
 import type { z } from "zod";
@@ -379,6 +380,7 @@ let streamRetryAttempt = 0;
 let streamRetryTimer: ReturnType<typeof setTimeout> | null = null;
 /** Last moment a verified wallet snapshot landed (SSE balance event or REST read). */
 let lastGoodSnapshotAt = 0;
+let lastRefreshAttempt: { key: string; at: number } | null = null;
 let lastGoodSnapshotEpoch = -1;
 const STREAM_RECONNECT_BASE_MS = 1_000;
 const STREAM_RECONNECT_MAX_MS = 60_000;
@@ -893,6 +895,7 @@ export function markWalletNeedsPostUnlockRefresh(): void {
  * on logout or account switch so Account A's balances can never bleed into Account B.
  */
 export function resetLiveWalletState(): void {
+  lastRefreshAttempt = null;
   visibleReloadEpoch += 1;
   pendingPostUnlockRefresh = false;
   frameReadBlockedUntil = 0;
@@ -1318,12 +1321,21 @@ export function useLiveWallet(options?: {
       if (opts?.auto !== true && Date.now() - lastManualRefreshAt.current < MANUAL_REFRESH_COOLDOWN_MS) {
         return "up-to-date";
       }
+      const refreshMode = readNetworkMode();
+      // Multiple mounted views can each attempt the same automatic hydration.
+      // Share only a timestamp, never the balance or the response.
+      const refreshKey = walletUserId ? scopedUserKey(walletUserId, `wallet-refresh-at:${refreshMode}`) : null;
+      const now = Date.now();
+      if (opts?.auto && lastRefreshAttempt && lastRefreshAttempt.key === refreshKey &&
+          lastRefreshAttempt.at <= now && now - lastRefreshAttempt.at < 10_000) {
+        return "up-to-date";
+      }
+      if (refreshKey) lastRefreshAttempt = { key: refreshKey, at: now };
       refreshInflightRef.current = true;
       refreshStartedAtRef.current = Date.now();
       if (opts?.auto !== true) {
         lastManualRefreshAt.current = Date.now();
       }
-      const refreshMode = readNetworkMode();
       setIsRefreshing(true);
       const controller = new AbortController();
       refreshAbortRef.current = controller;
