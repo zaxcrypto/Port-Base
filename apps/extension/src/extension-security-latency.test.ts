@@ -119,9 +119,11 @@ describe("Extension startup latency optimizations", () => {
     assert.ok(openIdx < setOptionsIdx, "sidePanel.open must start synchronously before setOptions await");
   });
 
-  it("keeps frame-reveal fallback bounded at 7.5s to prevent premature double-splash cuts", () => {
+  it("keeps frame-reveal fallback bounded and reveals shortly after iframe load on non-strict frames", () => {
     const reveal = readExt("src/frame-reveal.ts");
     assert.ok(reveal.includes("const FALLBACK_MS = 3_500;"));
+    assert.ok(reveal.includes("export const LOAD_GRACE_MS = 450;"));
+    assert.ok(reveal.includes('frame.addEventListener("load"'));
   });
 
   it("renders crisp flat alert/refund icons on the orb notification pill with zero neon glow", () => {
