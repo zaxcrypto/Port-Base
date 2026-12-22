@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callPose, mikaFrame, mikaSide, receiptEligible } from "./mika.ts";
+import { mikaSize, validMikaSize, callPose, mikaFrame, mikaSide, receiptEligible } from "./mika.ts";
 import type { CallIslandState, OrbNotificationItem } from "./orb-notifications.ts";
 
 test("turns inward with a dead band at the viewport midpoint", () => {
@@ -31,5 +31,13 @@ test("receipt pose rejects ambiguous, stale, fake, outbound and unrelated alerts
   for (const patch of [{title:"Payment Waiting"},{title:"Payment Sent"},{category:"chat"},{assetSymbol:"ETH"},
     {id:"push-1"},{id:"test-1"},{id:""},{type:"message"},{createdAt:"invalid"}]) {
     assert.equal(receiptEligible({...item,...patch},now),false);
+  }
+});
+
+test("companion size respects supported bounds and defaults safely", () => {
+  for (const value of [60, 75, 80, 100]) assert.equal(mikaSize(value), value);
+  for (const value of [null, undefined, "90", 59, 101, 81.5, NaN, Infinity]) {
+    assert.equal(validMikaSize(value), false);
+    assert.equal(mikaSize(value), 80);
   }
 });

@@ -60,6 +60,19 @@ export function useFloatingButton(): { visible: boolean | null; set: (visible: b
   return { visible: value, set };
 }
 
+const COMPANION_SIZE = {
+  get: "fazer/companion-size/get",
+  set: "fazer/companion-size/set",
+  state: "fazer/companion-size/state",
+  field: "size",
+};
+const validSize = (n: unknown): n is number =>
+  typeof n === "number" && Number.isInteger(n) && n >= 60 && n <= 100;
+
+export function useCompanionSize() {
+  return useExtensionSetting(COMPANION_SIZE, validSize);
+}
+
 export type FloatingCompanion = "orb" | "mika";
 const isCompanion = (value: unknown): value is FloatingCompanion => value === "orb" || value === "mika";
 const COMPANION = {

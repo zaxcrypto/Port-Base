@@ -3,6 +3,14 @@ import { extensionUrl } from "./extension-context.ts";
 import type { CallIslandState, OrbNotificationItem } from "./orb-notifications.ts";
 
 export const MIKA_KEY = "fazerMikaV5";
+export const MIKA_SIZE_KEY = "fazerMikaSize";
+export function validMikaSize(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 60 && value <= 100;
+}
+export function mikaSize(value: unknown): number {
+  return validMikaSize(value) ? value : 80;
+}
+
 type Pose = "idle" | "hover" | "phone" | "headset" | "receipt" | "sleep" | "ring";
 type Side = "left" | "right";
 
@@ -45,10 +53,36 @@ button[data-mika="sleep"] .orb {animation:none}
 .mika-mark {width:58%;height:52%;left:21%;top:26%;fill:white}
 .mika {
   width:366.667%;height:533.333%;left:-133.333%;top:-312.5%;
-  image-rendering:pixelated;background-size:200% 1800%;background-repeat:no-repeat;
+  image-rendering:auto;background-size:200% 1800%;background-repeat:no-repeat;
   background-position:0 var(--first);transform-origin:50% 68%;
   animation:mika-life var(--pace,4.3s) steps(1,end) infinite;
 }
+/* Hit-test the silhouette without blocking links inside the transparent atlas margins. */
+.mika-body {
+  position:absolute;inset:0;pointer-events:auto;touch-action:none;cursor:grab;
+  clip-path:polygon(40% 9%,56% 9%,66% 26%,78% 46%,88% 78%,18% 81%,15% 50%,29% 32%);
+}
+button[data-mika="sleep"] .mika-body {
+  clip-path:polygon(45% 36%,62% 36%,96% 60%,96% 83%,19% 83%,23% 63%);
+}
+button[data-dragging] .mika-body {cursor:grabbing}
+button[data-mika] .orb::after {
+  content:"";position:absolute;inset:0;border-radius:50%;pointer-events:auto;
+}
+/* Fly a copy of the existing pixel heart from Mika's face toward the page. */
+button[data-kiss] .mika::after {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:inherit;background-size:inherit;background-position:0 var(--first);
+  clip-path:inset(22% 21% 70% 66%);
+  transform-origin:73% 26%;animation:mika-kiss 920ms steps(12) both;
+}
+@keyframes mika-kiss {
+  0% {transform:translate(-18%,6%) scale(.3);opacity:0}
+  18% {transform:translate(-12%,3%) scale(.8);opacity:1}
+  70% {transform:translate(9%,-8%) scale(1.3);opacity:1}
+  100% {transform:translate(19%,-14%) scale(.8);opacity:0}
+}
+@media(prefers-reduced-motion:reduce){button[data-kiss] .mika::after{display:none}}
 .mika[data-flip]{transform:scaleX(-1)}
 .mika .ear{display:none;position:absolute;width:4.8%;height:2.8%;left:39.9%;top:24.1%;fill:white}
 .mika[data-flip] .ear{transform:scaleX(-1)}
@@ -56,7 +90,11 @@ button[data-mika="headset"] .ear{display:block}
 button[data-mika="hover"] .mika,button[data-mika="receipt"] .mika {animation:mika-lift .95s steps(1,end) both}
 button[data-mika="ring"] .mika {animation:mika-ring 1.2s steps(1,end) infinite}
 button[data-mika="headset"] .mika {animation:mika-ring 2.6s steps(1,end) infinite}
-button[data-mika="sleep"] .mika {animation:mika-ring 6s steps(1,end) infinite}
+/* Mask the lettering in the first sleep frame before horizontal reflection. */
+button[data-mika="sleep"] .mika {
+  animation:none;
+  clip-path:polygon(0 0,68% 0,68% 40.5%,100% 40.5%,100% 100%,0 100%);
+}
 button[data-mika="phone"] .mika {animation:mika-ring 3s steps(1,end) infinite}
 button[data-mika][data-still] .mika, button[data-mika][data-still] .orb,
 button[data-mika][data-quiet] .mika {animation:none}
@@ -96,7 +134,9 @@ export function createMika(button: HTMLButtonElement, orb: HTMLElement, pill: HT
   const art = document.createElement("span");
   art.className = "mika";
   art.setAttribute("aria-hidden","true");
-  art.append(mark("ear"));
+  const body = document.createElement("span");
+  body.className = "mika-body";
+  art.append(mark("ear"), body);
   const logo = mark("mika-mark");
   const seen = new Set<string>();
   let enabled = false;
@@ -114,6 +154,7 @@ export function createMika(button: HTMLButtonElement, orb: HTMLElement, pill: HT
     clearTimeout(timer);
     timer = undefined;
     reaction = null;
+    button.removeAttribute("data-kiss");
   }
 
   function draw() {
@@ -137,7 +178,7 @@ export function createMika(button: HTMLButtonElement, orb: HTMLElement, pill: HT
     cancel();
     reaction = next;
     draw();
-    timer = setTimeout(() => { reaction = null; draw(); }, ms);
+    timer = setTimeout(() => { cancel(); draw(); }, ms);
   }
 
   function visibility() {
@@ -152,6 +193,12 @@ export function createMika(button: HTMLButtonElement, orb: HTMLElement, pill: HT
 
   return {
     get enabled() { return enabled; },
+    body,
+    kiss() {
+      if (!enabled || live || ring || document.hidden || reaction === "alert" || reaction === "receipt") return;
+      react("hover", 1050);
+      button.setAttribute("data-kiss", "");
+    },
     enable(value: boolean) {
       if (value === enabled) return;
       enabled = value;

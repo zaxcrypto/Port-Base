@@ -1,4 +1,4 @@
-import { MIKA_KEY } from "./mika.ts";
+import { MIKA_KEY, MIKA_SIZE_KEY, mikaSize } from "./mika.ts";
 import { BRAND_PALETTES, sphereGradient } from "./brand.ts";
 import { asSyncHint, SYNC_KEY } from "./messages.ts";
 import {
@@ -30,7 +30,20 @@ const inputEl = document.getElementById("domain-input") as HTMLInputElement;
 const allSitesEl = document.getElementById("all-sites") as HTMLInputElement;
 
 const mika = document.getElementById("mika") as HTMLInputElement;
-mika.addEventListener("change", () => void writeLocalStorage({ [MIKA_KEY]: mika.checked }));
+const sizing = document.getElementById("mika-sizing")!;
+const slider = document.getElementById("mika-size") as HTMLInputElement;
+const percent = document.getElementById("mika-percent") as HTMLOutputElement;
+function showSize(value: unknown) {
+  slider.value = String(mikaSize(value));
+  percent.value = slider.value + "%";
+  slider.setAttribute("aria-valuetext", percent.value);
+}
+slider.addEventListener("input", () => showSize(slider.valueAsNumber));
+slider.addEventListener("change", () => void writeLocalStorage({ [MIKA_SIZE_KEY]: slider.valueAsNumber }));
+mika.addEventListener("change", () => {
+  sizing.hidden = !mika.checked;
+  void writeLocalStorage({ [MIKA_KEY]: mika.checked });
+});
 
 let prefs: OrbSitesPrefs = { customDomains: [], allSites: false };
 
@@ -155,7 +168,11 @@ allSitesEl.addEventListener("change", () => {
 
 addStorageChangedListener((changes, area) => {
   if (area !== "local") return;
-  if (MIKA_KEY in changes) mika.checked = changes[MIKA_KEY].newValue === true;
+  if (MIKA_KEY in changes) {
+    mika.checked = changes[MIKA_KEY].newValue === true;
+    sizing.hidden = !mika.checked;
+  }
+  if (MIKA_SIZE_KEY in changes) showSize(changes[MIKA_SIZE_KEY].newValue);
   if (SYNC_KEY in changes) applySyncTheme(changes[SYNC_KEY].newValue);
   if (ORB_SITES_KEY in changes) {
     prefs = asOrbSitesPrefs(changes[ORB_SITES_KEY].newValue);
@@ -164,8 +181,10 @@ addStorageChangedListener((changes, area) => {
 });
 
 renderDefaults();
-void readLocalStorage([ORB_SITES_KEY, SYNC_KEY, MIKA_KEY]).then((stored) => {
+void readLocalStorage([ORB_SITES_KEY, SYNC_KEY, MIKA_KEY, MIKA_SIZE_KEY]).then((stored) => {
   mika.checked = stored[MIKA_KEY] === true;
+  sizing.hidden = !mika.checked;
+  showSize(stored[MIKA_SIZE_KEY]);
   applySyncTheme(stored[SYNC_KEY]);
   prefs = asOrbSitesPrefs(stored[ORB_SITES_KEY]);
   render();
