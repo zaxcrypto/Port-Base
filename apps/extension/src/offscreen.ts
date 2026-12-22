@@ -220,10 +220,32 @@ function queueSignal(payload: CallSignalPayload): void {
   void sendSignal(payload).catch(() => {});
 }
 
+function scheduleSignalReads(current: OffscreenSession): void {
+  if (current.pollTimer) clearInterval(current.pollTimer);
+  if (session !== current || current.ending) return;
+  // Offscreen has no chat SSE. Keep a slow safety read for remote renegotiation.
+  const delay = current.phase === "active" && !current.reconnecting ? 5_000 : 350;
+  current.pollTimer = setInterval(() => void pollSignals(), delay);
+}
+
+const readingSignals = new WeakSet<OffscreenSession>();
 async function pollSignals(): Promise<void> {
   const current = session;
+  if (!current || readingSignals.has(current)) return;
+  readingSignals.add(current);
+  try {
+    await readSignals();
+  } finally {
+    readingSignals.delete(current);
+  }
+}
+
+async function readSignals(): Promise<void> {
+  const current = session;
   if (!current?.call || !current.signalKey || !current.engine || current.ending) return;
-  const res = await apiFetch(`/api/chat/calls/${current.call.id}/signals?after=${current.lastSignalId}`).catch(() => null);
+  const res = await apiFetch(`/api/chat/calls/${current.call.id}/signals?after=${current.lastSignalId}`, {
+    signal: AbortSignal.timeout(4_000),
+  }).catch(() => null);
   if (!res?.ok || session !== current) return;
   const body = (await res.json().catch(() => null)) as { signals?: SignalRow[] } | null;
   const decoded: Array<{ kind: SignalRow["kind"]; payload: CallSignalPayload }> = [];
@@ -269,6 +291,7 @@ async function markConnected(current: OffscreenSession): Promise<void> {
   // "connecting" after media is already flowing.
   if (current.phase !== "active") {
     current.phase = "active";
+    scheduleSignalReads(current);
     publishCurrent();
   }
   if (current.maxDurationTimer && current.connectedAtMs !== null) {
@@ -327,6 +350,8 @@ async function bootEngine(current: OffscreenSession, mic: MediaStream): Promise<
     onReconnecting: (reconnecting) => {
       if (session !== current || current.reconnecting === reconnecting) return;
       current.reconnecting = reconnecting;
+      scheduleSignalReads(current);
+      if (reconnecting) void pollSignals();
       publishCurrent();
     },
   });
@@ -451,7 +476,8 @@ async function acceptCall(callId: string, optimistic: { handle?: string | null; 
       session.phase = "connecting";
       publishCurrent();
     }
-    session.pollTimer = setInterval(() => void pollSignals(), 350);
+    if (!session || session.callId !== callId || session.ending) return { ok: false, reason: "stale" };
+    scheduleSignalReads(session);
     await pollSignals();
     if (session?.callId === callId && !engine.hasRemoteDescription()) {
       await sendSignal({ type: "renegotiate" }).catch(() => {});
