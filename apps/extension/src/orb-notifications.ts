@@ -912,13 +912,34 @@ export const NOTIFY_PILL_STYLE = `
   52%, 68% { transform: translateX(var(--fazer-marquee-shift, -32%)); }
   100% { transform: translateX(0); }
 }
+@keyframes fazer-call-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
 .notify-pill[data-layout="call"] {
   min-width: 224px; max-width: min(308px, calc(100vw - 88px));
 }
 .notify-pill[data-layout="call"] .notify-label {
+  position: relative;
   font-size: 14px; line-height: 1.2; letter-spacing: -0.015em;
-  display: inline-block; width: fit-content; min-width: 100%; max-width: none; overflow: visible; text-overflow: clip;
-  text-align: center;
+  display: inline-block; width: fit-content; min-width: 0; max-width: none; overflow: visible; overflow-x: clip; text-overflow: clip;
+  text-align: left;
+  align-self: flex-start;
+}
+.notify-pill[data-layout="call"] .notify-label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    100deg,
+    transparent 35%,
+    color-mix(in srgb, var(--fazer-surface-card, #ffffff) 72%, transparent) 50%,
+    transparent 65%
+  );
+  transform: translateX(-100%);
+  will-change: transform;
+  animation: fazer-call-shimmer 1.8s linear infinite;
 }
 .notify-pill[data-layout="call"] .notify-label[data-marquee="true"] {
   text-align: left;
@@ -939,6 +960,7 @@ export const NOTIFY_PILL_STYLE = `
   .notify-pill, .notify-action { transition: none; }
   .notify-action:hover, .notify-action-decline:hover, .notify-action-accept:hover, .notify-action:active { transform: none; }
   .notify-live-dots i { animation: none; transform: scaleY(0.6); }
+  .notify-pill[data-layout="call"] .notify-label::after { animation: none; display: none; }
   .notify-pill[data-layout="call"] .notify-label[data-marquee="true"] { animation: none; text-overflow: ellipsis; overflow: hidden; max-width: 100%; }
 }
 @media print { :host { display: none; } }
