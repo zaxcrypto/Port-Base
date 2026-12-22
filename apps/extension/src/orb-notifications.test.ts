@@ -1661,15 +1661,15 @@ test("Dynamic Island orb pill uses zero external images, reuses DOM nodes, has n
   assert.equal(callPres.layout, "call");
   assert.equal(callPres.visualKind, "avatar");
   assert.equal(callPres.avatarPreset, "astro-bot");
-  assert.equal(callPres.captionAbove, true);
-  assert.equal(callPres.secondaryText, "Incoming call");
+  assert.equal(callPres.captionAbove, false);
+  assert.equal(callPres.secondaryText, null);
   assert.equal(callPres.primaryText, "@dev");
 
   pillDom.render(callPres, callItem.summary);
   assert.equal(pillDom.pill.dataset.layout, "call");
   assert.equal(pillDom.pill.dataset.visual, "avatar");
-  assert.equal(pillDom.caption.textContent, "Incoming call");
-  assert.equal(pillDom.caption.dataset.visible, "");
+  assert.equal(pillDom.caption.textContent, "");
+  assert.equal(pillDom.caption.dataset.visible, undefined);
   assert.equal(pillDom.label.textContent, "@dev");
 
   const fakeAccept = pillDom.acceptButton as unknown as { dispatch: (t: string, e?: Record<string, unknown>) => void };
@@ -2097,9 +2097,9 @@ test("orb pill morphs into live-call mode with handle, live timer, mute and soli
   assert.ok(NOTIFY_PILL_STYLE.includes("font-variant-numeric: tabular-nums"));
   assert.ok(NOTIFY_PILL_STYLE.includes("min-width: 38px"));
   assert.ok(NOTIFY_PILL_STYLE.includes("width: 220px; min-width: 220px;"));
-  assert.ok(NOTIFY_PILL_STYLE.includes("min-width: 186px"));
-  assert.ok(NOTIFY_PILL_STYLE.includes("flex-direction: column-reverse"));
-  assert.ok(NOTIFY_PILL_STYLE.includes('.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-live-phone { display: none; }'));
+  assert.ok(NOTIFY_PILL_STYLE.includes("min-width: 224px"));
+  assert.ok(NOTIFY_PILL_STYLE.includes('@keyframes fazer-call-marquee'));
+  assert.ok(NOTIFY_PILL_STYLE.includes('.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-live-status { display: none; }'));
   assert.ok(NOTIFY_PILL_STYLE.includes("transform-origin: bottom center"));
   assert.ok(NOTIFY_PILL_STYLE.includes("transition: transform 100ms linear, opacity 100ms linear"));
   assert.ok(!NOTIFY_PILL_STYLE.includes("transition: height 100ms linear"));

@@ -565,8 +565,8 @@ export function describeOrbPillPresentation(
       chainBadge: null,
       avatarPreset: resolveOrbAvatarPreset(item?.avatar, who || item?.title),
       primaryText: who || sanitizeAsciiLine(item?.title ?? "") || "Fazer caller",
-      secondaryText: "Incoming call",
-      captionAbove: true,
+      secondaryText: null,
+      captionAbove: false,
       callId: typeof item?.callId === "string" && item.callId.length > 0 ? item.callId : null,
     };
   }
@@ -825,6 +825,7 @@ export const NOTIFY_PILL_STYLE = `
 .notify-pill[data-visual="alert"] .notify-icon-wrap [data-icon="alert"] { display: block; }
 .notify-copy {
   display: flex; flex-direction: column; justify-content: center; min-width: 0; flex: 1 1 auto; gap: 1px;
+  overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
 }
 .notify-caption {
@@ -906,19 +907,30 @@ export const NOTIFY_PILL_STYLE = `
 .notify-pill[data-mode="live-call"] .notify-live-status { display: flex; }
 .notify-pill[data-mode="live-call"][data-connected] .notify-live-dots { display: flex; }
 .notify-pill[data-mode="live-call"] .notify-action-accept { display: none; }
+@keyframes fazer-call-marquee {
+  0%, 18% { transform: translateX(0); }
+  52%, 68% { transform: translateX(var(--fazer-marquee-shift, -32%)); }
+  100% { transform: translateX(0); }
+}
+.notify-pill[data-layout="call"] {
+  min-width: 224px; max-width: min(308px, calc(100vw - 88px));
+}
+.notify-pill[data-layout="call"] .notify-label {
+  font-size: 14px; line-height: 1.2; letter-spacing: -0.015em;
+  display: inline-block; width: fit-content; min-width: 100%; max-width: none; overflow: visible; text-overflow: clip;
+  text-align: center;
+}
+.notify-pill[data-layout="call"] .notify-label[data-marquee="true"] {
+  text-align: left;
+  padding-right: 14px;
+  will-change: transform;
+  animation: fazer-call-marquee 6.5s ease-in-out infinite;
+}
 .notify-pill[data-mode="live-call"][data-phase="incoming"] {
-  width: fit-content; min-width: 186px; max-width: min(244px, calc(100vw - 88px));
-  padding: 7px 10px 7px 9px; gap: 9px;
+  width: fit-content; min-width: 224px; max-width: min(308px, calc(100vw - 88px));
+  padding: 7px 10px 7px 9px; gap: 10px;
 }
-.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-copy { flex-direction: column-reverse; gap: 1px; }
-.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-live-phone { display: none; }
-.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-live-time {
-  min-width: 0; font: 500 10.5px/1.15 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
-  opacity: 0.72; letter-spacing: 0;
-}
-.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-label {
-  font-size: 14px; line-height: 1.15; letter-spacing: -0.015em;
-}
+.notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-live-status { display: none; }
 .notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-actions { margin-left: 4px; }
 .notify-pill[data-mode="live-call"][data-phase="incoming"] .notify-action-accept { display: grid; }
 .notify-pill[data-mode="live-call"][data-connected] .notify-action-mute { display: grid; }
@@ -927,6 +939,7 @@ export const NOTIFY_PILL_STYLE = `
   .notify-pill, .notify-action { transition: none; }
   .notify-action:hover, .notify-action-decline:hover, .notify-action-accept:hover, .notify-action:active { transform: none; }
   .notify-live-dots i { animation: none; transform: scaleY(0.6); }
+  .notify-pill[data-layout="call"] .notify-label[data-marquee="true"] { animation: none; text-overflow: ellipsis; overflow: hidden; max-width: 100%; }
 }
 @media print { :host { display: none; } }
 `;
@@ -1434,6 +1447,14 @@ export function createOrbNotificationPillDom(
     }
 
     label.textContent = presentation.primaryText;
+    if (presentation.layout === "call" && presentation.primaryText.length > 14) {
+      label.dataset.marquee = "true";
+      const approxShiftPx = Math.max(24, (presentation.primaryText.length - 12) * 8);
+      label.style.setProperty("--fazer-marquee-shift", `-${approxShiftPx}px`);
+    } else {
+      delete label.dataset.marquee;
+      label.style.removeProperty?.("--fazer-marquee-shift");
+    }
   }
 
   function renderCall(state: CallIslandState, nowMs: number): void {
@@ -1453,6 +1474,14 @@ export function createOrbNotificationPillDom(
 
     const who = state.peerHandle || state.peerName || "Fazer user";
     if (label.textContent !== who) label.textContent = who;
+    if (state.phase === "incoming" && who.length > 14) {
+      label.dataset.marquee = "true";
+      const approxShiftPx = Math.max(24, (who.length - 12) * 8);
+      label.style.setProperty("--fazer-marquee-shift", `-${approxShiftPx}px`);
+    } else {
+      delete label.dataset.marquee;
+      label.style.removeProperty?.("--fazer-marquee-shift");
+    }
     const status = callIslandStatusText(state, nowMs);
     if (liveTime.textContent !== status) liveTime.textContent = status;
     if (state.phase === "active" && state.startedAtMs !== null) {
