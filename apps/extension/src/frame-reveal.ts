@@ -2,6 +2,8 @@ import { isReady } from "./messages.ts";
 
 /** How long the splash may show if the website never says it's ready (an older site, or a slow network). */
 const FALLBACK_MS = 3_500;
+/** Short grace window after iframe load for non-strict frames when fazer/ready is delayed or suppressed. */
+export const LOAD_GRACE_MS = 450;
 export const FRAME_SLOW_MS = 3_500;
 export const FRAME_LOAD_TIMEOUT_MS = 12_000;
 
@@ -20,12 +22,15 @@ export function revealWhenReady(
   onSlow?: () => void,
 ): (src: string) => void {
   let fallback: ReturnType<typeof setTimeout> | undefined;
+  let loadTimer: ReturnType<typeof setTimeout> | undefined;
   let slowTimer: ReturnType<typeof setTimeout> | undefined;
 
   function clearTimers(): void {
     clearTimeout(fallback);
+    clearTimeout(loadTimer);
     clearTimeout(slowTimer);
     fallback = undefined;
+    loadTimer = undefined;
     slowTimer = undefined;
   }
 
@@ -41,6 +46,11 @@ export function revealWhenReady(
   });
 
   if (typeof frame.addEventListener === "function") {
+    frame.addEventListener("load", () => {
+      if (waitForReady || onError || document.body.classList.contains("ready")) return;
+      clearTimeout(loadTimer);
+      loadTimer = setTimeout(reveal, LOAD_GRACE_MS);
+    });
     frame.addEventListener("error", () => {
       clearTimers();
       if (!document.body.classList.contains("ready")) onError?.();
