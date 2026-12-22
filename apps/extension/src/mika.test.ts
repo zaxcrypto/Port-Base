@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mikaSize, validMikaSize, callPose, mikaFrame, mikaSide, receiptEligible } from "./mika.ts";
+import { ISLAND_STYLE } from "./mika-island.ts";
+import { mikaSize, validMikaSize, callPose, mikaFrame, mikaSide, MIKA_STYLE, receiptEligible } from "./mika.ts";
 import type { CallIslandState, OrbNotificationItem } from "./orb-notifications.ts";
 
 test("turns inward with a dead band at the viewport midpoint", () => {
@@ -40,4 +41,14 @@ test("companion size respects supported bounds and defaults safely", () => {
     assert.equal(validMikaSize(value), false);
     assert.equal(mikaSize(value), 80);
   }
+});
+
+test("Mika call pill keeps Fazer avatar visible and enables live wave shimmer on caller name", () => {
+  assert.ok(!ISLAND_STYLE.includes("content:attr(data-initial)"));
+  assert.ok(!ISLAND_STYLE.includes(".notify-avatar"));
+  assert.ok(ISLAND_STYLE.includes("animation:fazer-call-shimmer"));
+  assert.ok(MIKA_STYLE.includes("image-rendering:auto"));
+  assert.ok(!MIKA_STYLE.includes("image-rendering:pixelated"));
+  assert.ok(MIKA_STYLE.includes(".mika-body"));
+  assert.ok(MIKA_STYLE.includes("pointer-events:auto"));
 });
