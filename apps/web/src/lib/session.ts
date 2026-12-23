@@ -7,7 +7,7 @@ import { approvalPasswords, profiles, sessions } from "@/db/schema";
 import type { MeResponse } from "./api/contract";
 import type { ApprovalStatus } from "./approval-password";
 import { apiError } from "./http";
-import { auth, authEnv, type Auth, type AuthEnv } from "./auth";
+import type { Auth, AuthEnv } from "./auth";
 import { sessionMfaVerificationFlags } from "./mfa";
 import { mockMode } from "./mock-mode";
 
@@ -47,6 +47,7 @@ function twoStepRequiredResponse(): Response {
 export const getRequestSession = cache(async (): Promise<SessionRecord | null> => {
   // Read headers first: marks the route dynamic so `next build` never evaluates auth without secrets.
   const headers = await requestHeaders();
+  const { auth } = await import("./auth");
   return auth().api.getSession({ headers });
 });
 
@@ -247,6 +248,7 @@ export async function mintSessionCookieWith(
 
 /** The app's auth and env: `mintSessionCookieWith` for route handlers. */
 export async function mintSessionCookie(userId: string, opts: { viaTelegram?: boolean } = {}): Promise<string> {
+  const { auth, authEnv } = await import("./auth");
   return mintSessionCookieWith(auth(), authEnv(), userId, opts);
 }
 

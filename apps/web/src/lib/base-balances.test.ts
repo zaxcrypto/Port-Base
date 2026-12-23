@@ -172,3 +172,32 @@ describe("detectBaseTokenHoldings", () => {
     expect(mocks.multicall).toHaveBeenCalledTimes(1);
   });
 });
+
+it("wallet summaries batch just USDC and ETH and never fill the full portfolio cache", async () => {
+  const { readBasePortfolioBalances } = await importFresh();
+  mocks.multicall.mockClear();
+  mockBalances([1250000n, 500000000000000000n]);
+  const read = () => readBasePortfolioBalances(WALLET, { walletOnly: true });
+  const [summary] = await Promise.all([read(), read()]);
+  expect(summary).toMatchObject({ usdc: "1.25", eth: "0.5", stocks: {} });
+  expect(mocks.multicall).toHaveBeenCalledTimes(1);
+  expect(mocks.multicall.mock.calls[0][0].contracts).toHaveLength(2);
+  await readBasePortfolioBalances(WALLET);
+  expect(mocks.multicall.mock.calls[1][0].contracts.length).toBeGreaterThan(2);
+});
+
+it("wallet invalidation detaches old batches while fresh SSE subscribers share one read", async () => {
+  const { readBasePortfolioBalances, invalidateBaseBalanceCache } = await importFresh();
+  const stale = Promise.withResolvers<unknown[]>();
+  mocks.multicall.mockClear().mockReturnValueOnce(stale.promise);
+  mockBalances([9000000n, 0n]);
+  const read = (fresh = false) => readBasePortfolioBalances(WALLET, { walletOnly: true, fresh });
+  const old = read();
+  invalidateBaseBalanceCache(WALLET);
+  const [next] = await Promise.all([read(true), read(true)]);
+  expect(next.usdc).toBe("9");
+  stale.resolve([{ status: "success", result: 1000000n }, { status: "success", result: 0n }]);
+  await old;
+  expect((await read()).usdc).toBe("9");
+  expect(mocks.multicall).toHaveBeenCalledTimes(2);
+});

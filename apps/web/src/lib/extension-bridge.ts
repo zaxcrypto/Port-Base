@@ -304,6 +304,14 @@ interface CoalescedRead {
 }
 
 const coalescedReads = new Map<string, CoalescedRead>();
+
+// Detach old reads without cancelling other consumers already awaiting their response.
+export function detachExtensionReads(urlPrefix = ""): void {
+  for (const key of coalescedReads.keys()) {
+    if (key.slice(key.indexOf("|") + 1).startsWith(urlPrefix)) coalescedReads.delete(key);
+  }
+}
+
 /** Learned per frame: a direct call was refused (401/423) but the worker proxy was answered. */
 let frameCookiesBlocked = false;
 
@@ -312,7 +320,7 @@ function coalescedReadKey(path: string, method: string, init: RequestInit): stri
   const [pathname = "", query = ""] = path.split("?");
   if (!COALESCED_READ_PATHS.has(pathname)) return null;
   // `?force=1` is an explicit "read the chain again" request and always goes to the network.
-  if (pathname === "/api/wallet" && /(^|&)force=/.test(query)) return null;
+  if (pathname === "/api/wallet" && /(^|&)(?:force|fresh)=/.test(query)) return null;
   const mode = new Headers(init.headers).get("x-fazer-network-mode") ?? "";
   return `${mode}|${path}`;
 }
@@ -424,7 +432,7 @@ export async function extensionFetch(path: string, init: RequestInit = {}): Prom
     // Only the last caller giving up (abort/timeout) cancels the network request. A normal settle must
     // never abort: cancelling after the headers arrive would also kill the response body.
     if (viaAbort && entry.joiners === 0) {
-      coalescedReads.delete(key);
+      if (coalescedReads.get(key) === entry) coalescedReads.delete(key);
       entry.controller.abort();
     }
   });

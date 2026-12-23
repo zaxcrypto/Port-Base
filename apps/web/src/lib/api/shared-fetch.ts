@@ -1,7 +1,7 @@
 "use client";
 
 import { AUTH_PROBE_HEADER, resetAuthLatch } from "@/lib/auth-latch";
-import { extensionFetch, resetExtensionBridgeForTests } from "@/lib/extension-bridge";
+import { detachExtensionReads, extensionFetch, resetExtensionBridgeForTests } from "@/lib/extension-bridge";
 import { networkModeHeaders, readNetworkMode } from "@/lib/network-mode-client";
 
 /**
@@ -60,7 +60,7 @@ function share<T extends JsonResult>(
       };
     })
     .then((result) => {
-      if (result.status >= 200 && result.status < 300 && result.data != null && ttlMs > 0) {
+      if (inflight.get(key) === p && result.status >= 200 && result.status < 300 && result.data != null && ttlMs > 0) {
         cache.set(key, { data: result.data, at: Date.now() });
       }
       return result;
@@ -76,9 +76,9 @@ function share<T extends JsonResult>(
       })
     : null;
 
-  const p = (timeoutPromise ? Promise.race([fetchPromise, timeoutPromise]) : fetchPromise).finally(() => {
+  const p: Promise<JsonResult> = (timeoutPromise ? Promise.race([fetchPromise, timeoutPromise]) : fetchPromise).finally(() => {
     if (timer !== null) clearTimeout(timer);
-    inflight.delete(key);
+    if (inflight.get(key) === p) inflight.delete(key);
   });
   inflight.set(key, p);
   return p as Promise<T>;
@@ -122,6 +122,7 @@ export function invalidateSharedFetch(urlPrefix: string, options?: { dropInfligh
     if (keyMatchesUrl(key, urlPrefix)) cache.delete(key);
   }
   if (options?.dropInflight === true) {
+    detachExtensionReads(urlPrefix);
     for (const key of inflight.keys()) {
       if (keyMatchesUrl(key, urlPrefix)) inflight.delete(key);
     }
@@ -129,6 +130,7 @@ export function invalidateSharedFetch(urlPrefix: string, options?: { dropInfligh
 }
 
 export function resetSharedFetchCache(): void {
+  detachExtensionReads();
   inflight.clear();
   cache.clear();
 }

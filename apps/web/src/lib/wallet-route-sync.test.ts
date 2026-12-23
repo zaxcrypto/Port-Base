@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  deleteWalletRouteSyncEntriesForUser,
   clearWalletRouteSyncCacheForTests,
   runCoalescedWalletSync,
   WALLET_ROUTE_SYNC_TTL_MS,
@@ -73,4 +74,15 @@ describe("runCoalescedWalletSync", () => {
     expect(b.value.balance).toBe("0");
     expect(aMainnet.value.balance).toBe("12.00");
   });
+});
+
+it("a pre-payment read cannot overwrite the post-payment result", async () => {
+  const old = Promise.withResolvers<number>();
+  const first = runCoalescedWalletSync("payer", "mainnet", () => old.promise);
+  deleteWalletRouteSyncEntriesForUser("payer");
+  const read = () => runCoalescedWalletSync("payer", "mainnet", async () => 8);
+  expect((await read()).value).toBe(8);
+  old.resolve(10);
+  await first;
+  expect(await read()).toMatchObject({ value: 8, cacheHit: true });
 });

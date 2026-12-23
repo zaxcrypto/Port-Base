@@ -1,8 +1,7 @@
 import { connection } from "next/server";
 import { cookies } from "next/headers";
 import { db } from "@/db/client";
-import { mockMode } from "@/lib/api/mocks";
-import { mockTokenizedStockBalance } from "@/mocks/ledger";
+import { mockMode } from "@/lib/mock-mode";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { readBaseCatalogStockBalances, resolveUserBaseAddress } from "@/lib/base-balances";
 import { guarded } from "@/lib/http";
@@ -67,9 +66,10 @@ async function catalogMarketPrices(navless: TokenizedStockCatalogEntry[]): Promi
 export async function GET(request: Request) {
   return guarded("tokenized-stocks", async () => {
     await connection();
-    const catalog = await getTokenizedStockCatalog();
-    const symbols = requestedCanonicalSymbols(request, catalog);
     if (mockMode()) {
+      const catalog = await getTokenizedStockCatalog();
+      const symbols = requestedCanonicalSymbols(request, catalog);
+      const { mockTokenizedStockBalance } = await import("@/mocks/ledger");
       // requireUser wraps the real Better Auth session, which does not exist against fixtures,
       // so the demo short-circuits here: a spread of fractional share positions across the
       // Tier 1 blue chips, priced from the catalog's live-synced nav with market fallback.
@@ -114,6 +114,8 @@ export async function GET(request: Request) {
     if (limited) return limited;
     const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
     if (lockBlock) return lockBlock;
+    const catalog = await getTokenizedStockCatalog();
+    const symbols = requestedCanonicalSymbols(request, catalog);
     const visible = filterCatalogByRequest(catalog, symbols);
     if (visible.length === 0) {
       // Every stock hidden: the privacy gate means zero external work - no price feed, no

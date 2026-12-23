@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NETWORK_MODE_HEADER } from "@/lib/network-mode";
 import { NETWORK_MODE_STORAGE_KEY } from "@/lib/network-mode-client";
 import {
+  invalidateSharedFetch,
   dedupedJson,
   dedupedJsonMeta,
   resetSharedFetchForTest,
@@ -23,6 +24,24 @@ describe("dedupedJson", () => {
     vi.stubGlobal("fetch", fetchSpy);
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("a detached session cannot cache its answer or remove a replacement request", async () => {
+    const url = "/api/me";
+    const old = Promise.withResolvers<Response>();
+    const current = Promise.withResolvers<Response>();
+    fetchSpy.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+    const read = () => dedupedJsonMeta(url, { ttlMs: 5000 });
+    const first = read();
+    invalidateSharedFetch(url, { dropInflight: true });
+    const second = read();
+    old.resolve(jsonResponse({ id: "old" }));
+    await first;
+    const third = read();
+    current.resolve(jsonResponse({ id: "new" }));
+    expect((await third).data).toEqual({ id: "new" });
+    await second;
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
 
   it("collapses concurrent identical GETs into one request", async () => {
     const [a, b, c] = await Promise.all([

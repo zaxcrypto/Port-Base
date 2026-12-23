@@ -1,7 +1,7 @@
 import type { NetworkMode } from "./network-mode";
 
 /**
- * Per-instance in-flight request coalescing and short 25s TTL response cache for `/api/wallet`.
+ * Per-instance in-flight request coalescing and short 60s TTL response cache for `/api/wallet`.
  * Keyed strictly by `(userId, networkMode)` so concurrent UI mounts, tab-focus wakes, or
  * multi-component boots share ONE upstream Circle/RPC fetch instead of triggering 429 storms.
  * Wallet events (send/swap/claim/bridge/gateway/webhook) drop the entry eagerly via
@@ -64,6 +64,7 @@ export async function runCoalescedWalletSync<T>(
 
   const run = loader()
     .then((value) => {
+      if (inFlight.get(key) !== run) return value;
       cache.delete(key);
       cache.set(key, { value, storedAt: now() });
       while (cache.size > MAX_ENTRIES) {
@@ -91,8 +92,10 @@ export async function runCoalescedWalletSync<T>(
  */
 export function deleteWalletRouteSyncEntriesForUser(userId: string): void {
   const cache = getCache();
-  for (const k of cache.keys()) {
-    if (k.endsWith(`:${userId}`)) cache.delete(k);
+  for (const mode of ["mainnet", "testnet"] as const) {
+    const key = syncKey(userId, mode);
+    cache.delete(key);
+    getInFlight().delete(key);
   }
 }
 

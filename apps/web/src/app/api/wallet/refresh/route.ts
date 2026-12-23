@@ -46,7 +46,7 @@ export async function POST(request: Request) {
         networkMode: mode,
       });
       const [basePortfolioSettled, ethPriceSettled] = await Promise.allSettled([
-        readBasePortfolioBalances(walletRes.wallet.address as Address, { fresh: true }),
+        readBasePortfolioBalances(walletRes.wallet.address as Address, { walletOnly: true, fresh: true }),
         getCachedEthUsdPrice(),
       ]);
       const ethNumber = basePortfolioSettled.status === "fulfilled" ? basePortfolioSettled.value.ethNumber : 0;

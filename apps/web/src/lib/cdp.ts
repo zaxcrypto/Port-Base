@@ -1,4 +1,4 @@
-import { CdpClient } from "@coinbase/cdp-sdk";
+import type { CdpClient } from "@coinbase/cdp-sdk";
 import { createHash } from "node:crypto";
 import { createWalletClient, encodeFunctionData, erc20Abi, http, type Address, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -24,7 +24,7 @@ export function isCdpConfigured(env: Record<string, string | undefined> = proces
 
 let cdpClient: CdpClient | null = null;
 
-function getCdpClient(): CdpClient {
+async function getCdpClient(): Promise<CdpClient> {
   if (cdpClient) return cdpClient;
   const apiKeyId = envValue("CDP_API_KEY_ID");
   const apiKeySecret = envValue("CDP_API_KEY_SECRET");
@@ -32,7 +32,9 @@ function getCdpClient(): CdpClient {
   if (!apiKeyId || !apiKeySecret || !walletSecret) {
     throw new Error("CDP is not configured: set CDP_API_KEY_ID, CDP_API_KEY_SECRET and CDP_WALLET_SECRET");
   }
-  cdpClient = new CdpClient({ apiKeyId, apiKeySecret, walletSecret });
+  // Balance-only RPC reads do not need the provider SDK.
+  const { CdpClient } = await import("@coinbase/cdp-sdk");
+  cdpClient ??= new CdpClient({ apiKeyId, apiKeySecret, walletSecret });
   return cdpClient;
 }
 
@@ -43,7 +45,7 @@ function shortHash(input: string): string {
 export async function getOrCreateCdpSmartAccount(
   userId: string,
 ): Promise<{ ownerAddress: Address; smartAccountAddress: Address }> {
-  const cdp = getCdpClient();
+  const cdp = await getCdpClient();
   const suffix = shortHash(userId);
   const owner = await cdp.evm.getOrCreateAccount({ name: `fazer-owner-${suffix}` });
   const smartAccount = await cdp.evm.getOrCreateSmartAccount({
@@ -182,7 +184,7 @@ export async function sendCdpSponsoredCalls(params: {
    */
   reimbursementUnits?: bigint;
 }): Promise<{ userOpHash: Hex; txHash: Hex; sponsored: boolean }> {
-  const cdp = getCdpClient();
+  const cdp = await getCdpClient();
   const paymasterUrl = envValue("CDP_PAYMASTER_URL");
   const suffix = shortHash(params.userId);
   const owner = await cdp.evm.getOrCreateAccount({ name: `fazer-owner-${suffix}` });

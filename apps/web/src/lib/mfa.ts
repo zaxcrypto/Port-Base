@@ -404,7 +404,9 @@ export type MeMfaSummary = Pick<
 
 /** Build the `/api/me` MFA fields from a `userMfaSettings` row plus facts `approvalStatus` already read. */
 export function meMfaSummaryFromRow(
-  settingsRow: typeof userMfaSettings.$inferSelect | undefined,
+  settingsRow: Pick<typeof userMfaSettings.$inferSelect,
+    "enabled" | "totpSecretEnc" | "totpVerifiedAt" | "securityPasswordHash" | "requireInternal2fa"
+  > | undefined,
   known: { hasPasskey: boolean; hasPin: boolean },
 ): MeMfaSummary {
   return {

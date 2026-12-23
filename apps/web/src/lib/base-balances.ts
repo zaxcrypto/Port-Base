@@ -32,14 +32,7 @@ export interface BasePortfolioBalances {
   fetchedAt: number;
 }
 
-/**
- * 100K-user scale invariant: one cold Home load costs exactly ONE Base RPC call for USDC plus
- * all 11 live B20 tokenized stocks, batched through Multicall3. Every consumer (/api/wallet,
- * /api/tokenized-stocks, /api/wallet/stream) shares the same 15-second per-wallet TTL cache and
- * in-flight promise dedupe, so a tab switch or a burst of concurrent requests for the same
- * wallet costs zero additional RPC calls. A failed batch never overwrites a confirmed balance
- * with zero - the last cached answer is served instead.
- */
+// Summary reads must never populate the full stock cache.
 const PORTFOLIO_TTL_MS = 15_000;
 
 const multicall3EthAbi = [
@@ -56,10 +49,12 @@ const portfolioInFlight = new Map<string, Promise<BasePortfolioBalances>>();
 
 async function fetchBasePortfolio(
   walletAddress: Address,
-  previous?: BasePortfolioBalances,
+  previous: BasePortfolioBalances | undefined,
+  walletOnly: boolean,
 ): Promise<{ data: BasePortfolioBalances; partialFailure: boolean }> {
   const client = getBaseMainnetClient();
-  const liveSeeds = TOKENIZED_STOCK_SEEDS.filter((seed) => seed.contractAddress !== null);
+  const seeds = walletOnly ? [] : TOKENIZED_STOCK_SEEDS;
+  const liveSeeds = seeds.filter((seed) => seed.contractAddress !== null);
   const contracts = [
     {
       address: BASE_MAINNET_USDC_ADDRESS as Address,
@@ -96,7 +91,7 @@ async function fetchBasePortfolio(
 
   let partialFailure = false;
   const stocks: Record<string, number> = {};
-  for (const seed of TOKENIZED_STOCK_SEEDS) {
+  for (const seed of seeds) {
     if (!seed.contractAddress) {
       stocks[seed.symbol] = 0;
       continue;
@@ -140,9 +135,9 @@ async function fetchBasePortfolio(
 
 export async function readBasePortfolioBalances(
   walletAddress: Address,
-  opts: { fresh?: boolean } = {},
+  opts: { fresh?: boolean; walletOnly?: boolean } = {},
 ): Promise<BasePortfolioBalances> {
-  const key = walletAddress.toLowerCase();
+  const key = walletAddress.toLowerCase() + (opts.walletOnly ? ":wallet" : "");
   const previous = portfolioCache.get(key)?.data;
   if (!opts.fresh) {
     const hit = portfolioCache.get(key);
@@ -150,9 +145,10 @@ export async function readBasePortfolioBalances(
   }
   const pending = portfolioInFlight.get(key);
   if (pending) return pending;
-  const promise = fetchBasePortfolio(walletAddress, previous)
+  const promise = fetchBasePortfolio(walletAddress, previous, !!opts.walletOnly)
     .then(({ data, partialFailure }) => {
       // Cache partial reads only briefly (expired) so the next request retries healthy RPC legs right away.
+      if (portfolioInFlight.get(key) !== promise) return data;
       portfolioCache.set(key, { at: partialFailure ? 0 : Date.now(), data });
       return data;
     })
@@ -162,7 +158,7 @@ export async function readBasePortfolioBalances(
       throw error;
     })
     .finally(() => {
-      portfolioInFlight.delete(key);
+      if (portfolioInFlight.get(key) === promise) portfolioInFlight.delete(key);
     });
   portfolioInFlight.set(key, promise);
   return promise;
@@ -193,12 +189,20 @@ const catalogBalanceInFlight = new Map<string, Promise<Record<string, number>>>(
 export function invalidateBaseBalanceCache(walletAddress?: string): void {
   if (walletAddress) {
     const prefix = walletAddress.toLowerCase();
-    portfolioCache.delete(prefix);
+    for (const key of [prefix, prefix + ":wallet"]) {
+      portfolioCache.delete(key);
+      portfolioInFlight.delete(key);
+    }
+    for (const key of catalogBalanceInFlight.keys()) {
+      if (key.startsWith(prefix + ":")) catalogBalanceInFlight.delete(key);
+    }
     for (const key of catalogBalanceCache.keys()) {
       if (key.startsWith(`${prefix}:`)) catalogBalanceCache.delete(key);
     }
     return;
   }
+  portfolioInFlight.clear();
+  catalogBalanceInFlight.clear();
   portfolioCache.clear();
   catalogBalanceCache.clear();
 }
@@ -267,6 +271,7 @@ export async function readBaseCatalogStockBalances(
   if (pending) return pending;
   const promise = fetchCatalogStockBalances(walletAddress, assets, hit?.data)
     .then(({ data, partialFailure }) => {
+      if (catalogBalanceInFlight.get(key) !== promise) return data;
       catalogBalanceCache.set(key, { at: partialFailure ? 0 : Date.now(), data });
       return data;
     })
@@ -276,7 +281,7 @@ export async function readBaseCatalogStockBalances(
       throw error;
     })
     .finally(() => {
-      catalogBalanceInFlight.delete(key);
+      if (catalogBalanceInFlight.get(key) === promise) catalogBalanceInFlight.delete(key);
     });
   catalogBalanceInFlight.set(key, promise);
   return promise;
