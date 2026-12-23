@@ -79,6 +79,30 @@ describe("#105 BridgeOwnerController race protection", () => {
     expect(ctrl.isUnconfirmed()).toBe(false);
   });
 
+  it("treats explicit status: unknown as unconfirmed and never confirmed absent", () => {
+    const ctrl = new BridgeOwnerController();
+    const { generation, reqId } = ctrl.beginQuery();
+    expect(ctrl.applyMessage({ status: "unknown", callId: null, seq: 1, reqId }, generation)).toBe(true);
+    expect(ctrl.isUnknown()).toBe(true);
+    expect(ctrl.isConfirmedAbsent()).toBe(false);
+    expect(ctrl.isUnconfirmed()).toBe(true);
+    expect(
+      canAttemptCalleeAccept({
+        callId: CALL_A,
+        extensionOwnedId: ctrl.ownedCallId(),
+        bridgeUnconfirmed: ctrl.isUnconfirmed(),
+        isPanel: true,
+      }),
+    ).toBe(false);
+    // Reject mismatched status + callId payloads.
+    expect(ctrl.applyMessage({ status: "absent", callId: CALL_A, seq: 2, reqId }, generation)).toBe(false);
+    expect(ctrl.applyMessage({ status: "owned", callId: null, seq: 2, reqId }, generation)).toBe(false);
+    expect(ctrl.isUnknown()).toBe(true);
+    // Authoritative absent clears cleanly.
+    expect(ctrl.applyMessage({ status: "absent", callId: null, seq: 3, reqId }, generation)).toBe(true);
+    expect(ctrl.isConfirmedAbsent()).toBe(true);
+  });
+
   it("releases a newly acquired web lease when ownership changes while awaiting claim", async () => {
     const ctrl = new BridgeOwnerController();
     const { generation } = ctrl.beginQuery();

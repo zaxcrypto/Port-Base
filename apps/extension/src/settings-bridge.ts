@@ -178,6 +178,35 @@ async function requestHostPermissionWithFallback(origins: string[], label: strin
  * It also relays the website's navigation requests - open the wallet in the browser's side
  * panel, or open the Orb Websites options tab - to the worker.
  */
+const CALL_OWNER_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type ParsedCallOwnerResponse =
+  | { status: "owned"; callId: string }
+  | { status: "absent"; callId: null }
+  | { status: "unknown"; callId: null };
+
+/**
+ * Classifies the worker's EXTENSION_CALL_OWNER_MESSAGE reply strictly.
+ * Only an authoritative `{ ok: true, callId: null }` means confirmed absent;
+ * transport failure, missing `ok: true`, `{ ok: false }`, or invalid payloads stay "unknown".
+ */
+export function parseCallOwnerResponse(response: unknown): ParsedCallOwnerResponse {
+  if (typeof response !== "object" || response === null) {
+    return { status: "unknown", callId: null };
+  }
+  const record = response as Record<string, unknown>;
+  if (record.ok !== true || !("callId" in record)) {
+    return { status: "unknown", callId: null };
+  }
+  if (record.callId === null) {
+    return { status: "absent", callId: null };
+  }
+  if (typeof record.callId === "string" && CALL_OWNER_UUID_RE.test(record.callId)) {
+    return { status: "owned", callId: record.callId };
+  }
+  return { status: "unknown", callId: null };
+}
+
 export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): void {
   function applySyncHint(): void {
     void readLocalStorage(SYNC_KEY).then((stored) => {
@@ -209,15 +238,15 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
 
   async function tellCallOwner(reqId?: number): Promise<void> {
     const seq = ++latestCallOwnerSeq;
-    const response = (await sendRuntimeMessage({ type: EXTENSION_CALL_OWNER_MESSAGE, query: true })) as { callId?: unknown } | undefined;
+    const response = await sendRuntimeMessage({ type: EXTENSION_CALL_OWNER_MESSAGE, query: true });
     // Drop late async replies if a newer ownership query or storage event already resolved.
     if (seq <= appliedCallOwnerSeq) return;
     appliedCallOwnerSeq = seq;
-    const raw = response?.callId;
-    const callId = typeof raw === "string" && /^[0-9a-f-]{36}$/i.test(raw) ? raw : null;
+    const parsed = parseCallOwnerResponse(response);
     postToFrame(frame, webOrigin, {
       type: "fazer/call-owner/state",
-      callId,
+      status: parsed.status,
+      callId: parsed.callId,
       seq,
       ...(typeof reqId === "number" && Number.isFinite(reqId) ? { reqId } : {}),
     });

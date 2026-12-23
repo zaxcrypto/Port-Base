@@ -2314,18 +2314,27 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
     }
     if (type === EXTENSION_CALL_OWNER_MESSAGE) {
       if ((message as { query?: unknown }).query === true) {
-        if (offscreenOwnedCallId) {
-          sendResponse?.({ callId: offscreenOwnedCallId });
+        if (offscreenOwnedCallId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(offscreenOwnedCallId)) {
+          sendResponse?.({ ok: true, callId: offscreenOwnedCallId });
           return true;
         }
         void chrome.storage.session
           .get(EXTENSION_OFFSCREEN_OWNER_SESSION_KEY)
           .then((stored) => {
             const persisted = stored[EXTENSION_OFFSCREEN_OWNER_SESSION_KEY];
-            offscreenOwnedCallId = typeof persisted === "string" && persisted.length > 0 ? persisted : null;
-            sendResponse?.({ callId: offscreenOwnedCallId });
+            if (persisted === undefined || persisted === null || persisted === "") {
+              offscreenOwnedCallId = null;
+              sendResponse?.({ ok: true, callId: null });
+              return;
+            }
+            if (typeof persisted === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(persisted)) {
+              offscreenOwnedCallId = persisted;
+              sendResponse?.({ ok: true, callId: persisted });
+              return;
+            }
+            sendResponse?.({ ok: false, error: "invalid_owner" });
           })
-          .catch(() => sendResponse?.({ callId: null }));
+          .catch(() => sendResponse?.({ ok: false, error: "storage_error" }));
         return true;
       }
       sendResponse?.({ ok: false });

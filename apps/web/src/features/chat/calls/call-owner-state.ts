@@ -10,6 +10,7 @@ export type BridgeOwnerState =
   | { status: "owned"; callId: string };
 
 export interface BridgeOwnerMessage {
+  status?: unknown;
   callId: unknown;
   seq?: unknown;
   reqId?: unknown;
@@ -111,16 +112,33 @@ export class BridgeOwnerController {
    */
   applyMessage(msg: BridgeOwnerMessage, expectedGeneration: number): boolean {
     if (expectedGeneration !== this.generation) return false;
-    const rawId = msg.callId;
-    if (rawId !== null && !(typeof rawId === "string" && UUID_RE.test(rawId))) {
-      return false;
-    }
     if (typeof msg.reqId === "number" && Number.isFinite(msg.reqId) && msg.reqId < this.latestReqId) {
       return false;
     }
     if (typeof msg.seq === "number" && Number.isFinite(msg.seq)) {
       if (msg.seq <= this.lastSeq) return false;
       this.lastSeq = msg.seq;
+    }
+    if (msg.status === "unknown") {
+      this.clearTimer();
+      this.state = { status: "unknown" };
+      return true;
+    }
+    const rawId = msg.callId;
+    if (msg.status === "absent") {
+      if (rawId !== null) return false;
+      this.clearTimer();
+      this.state = { status: "absent" };
+      return true;
+    }
+    if (msg.status === "owned") {
+      if (!(typeof rawId === "string" && UUID_RE.test(rawId))) return false;
+      this.clearTimer();
+      this.state = { status: "owned", callId: rawId };
+      return true;
+    }
+    if (rawId !== null && !(typeof rawId === "string" && UUID_RE.test(rawId))) {
+      return false;
     }
     this.clearTimer();
     this.state = rawId === null ? { status: "absent" } : { status: "owned", callId: rawId };

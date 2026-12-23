@@ -1998,7 +1998,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const msg = data as Record<string, unknown>;
       if (msg.type !== "fazer/call-owner/state") return;
       bridgeOwnerController.applyMessage(
-        { callId: msg.callId, seq: msg.seq, reqId: msg.reqId },
+        { status: msg.status, callId: msg.callId, seq: msg.seq, reqId: msg.reqId },
         generation,
       );
     };
