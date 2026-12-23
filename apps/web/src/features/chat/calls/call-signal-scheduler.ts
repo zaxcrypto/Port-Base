@@ -79,11 +79,14 @@ export class SignalFallbackScheduler {
     this.scheduleFallback(this.fallbackIntervalMs);
   }
 
-  /** Called when SSE or push delivers real progress; pushes back the next fallback tick. */
+  /** Called when SSE or push delivers real progress; pushes back the next fallback tick without shortening Retry-After. */
   markEventProgress(): void {
     if (this.disposed) return;
     this.lastProgressAt = this.now();
-    this.consecutiveFailures = 0;
+    // Never clear an active server Retry-After / backoff deadline on progress events.
+    if (this.nextAllowedAt <= this.now()) {
+      this.consecutiveFailures = 0;
+    }
     this.scheduleFallback(this.fallbackIntervalMs);
   }
 
@@ -113,6 +116,12 @@ export class SignalFallbackScheduler {
 
   private async executeOnce(): Promise<void> {
     if (this.disposed || this.inFlight) return;
+    const waitMs = this.nextAllowedAt - this.now();
+    if (waitMs > 0) {
+      this.trailingQueued = true;
+      this.scheduleFallback(waitMs);
+      return;
+    }
     this.clearTimer();
     this.inFlight = true;
     this.trailingQueued = false;
@@ -141,15 +150,20 @@ export class SignalFallbackScheduler {
         }
       } else {
         this.consecutiveFailures += 1;
-        const baseDelay =
-          typeof outcome.retryAfterMs === "number" && outcome.retryAfterMs > 0
-            ? Math.min(outcome.retryAfterMs, MAX_RETRY_AFTER_MS)
-            : Math.min(
-                this.fallbackIntervalMs * 2 ** (this.consecutiveFailures - 1),
-                this.maxBackoffMs,
-              );
-        const jitterFactor = 0.8 + this.random() * 0.4;
-        const delayMs = Math.max(250, Math.round(baseDelay * jitterFactor));
+        const hasRetryAfter = typeof outcome.retryAfterMs === "number" && outcome.retryAfterMs > 0;
+        let delayMs: number;
+        if (hasRetryAfter) {
+          // Never jitter below the bounded server Retry-After deadline.
+          const serverFloor = Math.min(outcome.retryAfterMs!, MAX_RETRY_AFTER_MS);
+          delayMs = Math.max(serverFloor, Math.round(serverFloor * (1 + this.random() * 0.2)));
+        } else {
+          const baseDelay = Math.min(
+            this.fallbackIntervalMs * 2 ** (this.consecutiveFailures - 1),
+            this.maxBackoffMs,
+          );
+          const jitterFactor = 0.8 + this.random() * 0.4;
+          delayMs = Math.max(250, Math.round(baseDelay * jitterFactor));
+        }
         this.nextAllowedAt = nowMs + delayMs;
         this.scheduleFallback(delayMs);
       }
@@ -159,9 +173,16 @@ export class SignalFallbackScheduler {
   private scheduleFallback(delayMs: number): void {
     this.clearTimer();
     if (this.disposed) return;
+    const minWait = Math.max(0, this.nextAllowedAt - this.now());
+    const effectiveDelay = Math.max(0, delayMs, minWait);
     this.fallbackTimer = setTimeout(() => {
       this.fallbackTimer = null;
       if (this.disposed) return;
+      const remaining = this.nextAllowedAt - this.now();
+      if (remaining > 0) {
+        this.scheduleFallback(remaining);
+        return;
+      }
       if (!this.isVisible()) {
         this.scheduleFallback(this.fallbackIntervalMs);
         return;
@@ -176,7 +197,7 @@ export class SignalFallbackScheduler {
         return;
       }
       void this.executeOnce();
-    }, Math.max(0, delayMs));
+    }, effectiveDelay);
   }
 
   private clearTimer(): void {

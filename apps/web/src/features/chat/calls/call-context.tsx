@@ -1237,6 +1237,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
    * fetch plus at most one queued run. The interval below is only a fallback.
    */
   const requestSignalsRef = useRef<() => void>(() => {});
+  const markSignalProgressRef = useRef<() => void>(() => {});
   useEffect(() => {
     requestSignalsRef.current = coalesceRequests(() => pollSignals());
   }, [pollSignals]);
@@ -1258,10 +1259,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       isVisible: () => typeof document === "undefined" || document.visibilityState === "visible",
     });
     const prevRequest = requestSignalsRef.current;
+    const prevProgress = markSignalProgressRef.current;
     requestSignalsRef.current = () => scheduler.requestNow();
+    markSignalProgressRef.current = () => scheduler.markEventProgress();
     return () => {
       scheduler.dispose();
       requestSignalsRef.current = prevRequest;
+      markSignalProgressRef.current = prevProgress;
     };
   }, [inHandshake, ownsMedia, phase, pollSignals, reconnecting]);
 
@@ -2016,6 +2020,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const callId = (payload.data as { callId?: string; call?: { id: string } } | undefined)?.callId
         ?? (payload.data as { call?: { id: string } } | undefined)?.call?.id;
       if (payload.type === "call:signal" && callRef.current?.id === callId) {
+        markSignalProgressRef.current();
         requestSignals();
         return;
       }

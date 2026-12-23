@@ -101,9 +101,9 @@ describe("#108 SignalFallbackScheduler behavioral tests", () => {
     await vi.advanceTimersByTimeAsync(9_000);
     expect(calls).toBe(1);
 
-    // Once Retry-After elapses, retry executes and recovers.
+    // Once Retry-After (10s * 1.1 = 11s with random=0.5) elapses, retry executes and recovers.
     mode = "ok";
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(calls).toBe(2);
     scheduler.dispose();
   });
@@ -158,12 +158,12 @@ describe("#108 SignalFallbackScheduler behavioral tests", () => {
     await Promise.resolve();
     expect(calls).toBe(1);
 
-    // During 12s Retry-After, immediate wake must be suppressed.
+    // During 12s Retry-After (12s * 1.1 = 13.2s with random=0.5), immediate wake must be suppressed.
     scheduler.requestNow();
-    await vi.advanceTimersByTimeAsync(11_999);
+    await vi.advanceTimersByTimeAsync(13_199);
     expect(calls).toBe(1);
 
-    // At 12s, attempt 2 runs and hits offline null -> exponential backoff (1500ms * 2 = 3000ms).
+    // At 13.2s, attempt 2 runs and hits offline null -> exponential backoff (1500ms * 2 = 3000ms).
     await vi.advanceTimersByTimeAsync(1);
     expect(calls).toBe(2);
     await vi.advanceTimersByTimeAsync(2_999);
@@ -172,6 +172,46 @@ describe("#108 SignalFallbackScheduler behavioral tests", () => {
     // At +3000ms, attempt 3 runs and recovers (200 OK).
     await vi.advanceTimersByTimeAsync(1);
     expect(calls).toBe(3);
+    scheduler.dispose();
+  });
+
+  it("never jitters below server Retry-After with random=0, even across progress, wakes, and visibility flips", async () => {
+    let calls = 0;
+    let visible = true;
+    const scheduler = new SignalFallbackScheduler({
+      run: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return classifySignalResponse(
+            new Response("rate limited", { status: 429, headers: { "retry-after": "10" } }),
+          );
+        }
+        return classifySignalResponse(new Response(JSON.stringify({ signals: [] }), { status: 200 }));
+      },
+      fallbackIntervalMs: HANDSHAKE_SIGNAL_FALLBACK_MS,
+      isVisible: () => visible,
+      random: () => 0, // Worst-case minimum jitter must NOT drop below 10_000ms
+    });
+
+    scheduler.requestNow();
+    await Promise.resolve();
+    expect(calls).toBe(1);
+
+    // Trigger queued wakes, progress events, and visibility changes before the 10s deadline.
+    await vi.advanceTimersByTimeAsync(5_000);
+    scheduler.requestNow();
+    scheduler.markEventProgress();
+    visible = false;
+    await vi.advanceTimersByTimeAsync(3_000); // t=8s (old 0.8x jitter bug fired here!)
+    expect(calls).toBe(1);
+    visible = true;
+    scheduler.requestNow();
+    await vi.advanceTimersByTimeAsync(1_999); // t=9.999s
+    expect(calls).toBe(1);
+
+    // At t=10s + fallback elapsed after progress, exactly one eligible retry runs.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toBe(2);
     scheduler.dispose();
   });
 });
