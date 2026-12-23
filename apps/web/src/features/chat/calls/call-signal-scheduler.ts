@@ -22,6 +22,26 @@ export interface SignalFallbackSchedulerOptions {
 const DEFAULT_MAX_BACKOFF_MS = 30_000;
 const MAX_RETRY_AFTER_MS = 60_000;
 
+/** Parses a numeric Retry-After header (seconds) capped at MAX_RETRY_AFTER_MS. */
+export function parseRetryAfterMs(header: string | null | undefined): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
+  return Math.min(Math.round(seconds * 1_000), MAX_RETRY_AFTER_MS);
+}
+
+/** Maps a real signal fetch Response (or null on network error) into an explicit scheduler outcome. */
+export function classifySignalResponse(res: Pick<Response, "ok" | "headers"> | null): SignalReadOutcome {
+  if (!res) return { ok: false };
+  if (!res.ok) {
+    return {
+      ok: false,
+      retryAfterMs: parseRetryAfterMs(res.headers.get("retry-after")),
+    };
+  }
+  return { ok: true };
+}
+
 /**
  * Coordinates call signal reads with SSE/push progress:
  * - Immediate first wake (never waits for a slow fallback interval).

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SignalFallbackScheduler } from "./call-signal-scheduler";
+import { SignalFallbackScheduler, classifySignalResponse } from "./call-signal-scheduler";
 import {
   HANDSHAKE_SIGNAL_FALLBACK_MS,
   RECONNECT_SIGNAL_FALLBACK_MS,
@@ -133,5 +133,45 @@ describe("#108 SignalFallbackScheduler behavioral tests", () => {
     await Promise.resolve();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(calls).toBe(1);
+  });
+
+  it("wires real Response statuses (429 Retry-After, offline null, recovery) into scheduler backoff", async () => {
+    let calls = 0;
+    const scheduler = new SignalFallbackScheduler({
+      run: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return classifySignalResponse(
+            new Response("rate limited", { status: 429, headers: { "retry-after": "12" } }),
+          );
+        }
+        if (calls === 2) {
+          return classifySignalResponse(null); // offline network drop
+        }
+        return classifySignalResponse(new Response(JSON.stringify({ signals: [] }), { status: 200 }));
+      },
+      fallbackIntervalMs: HANDSHAKE_SIGNAL_FALLBACK_MS,
+      random: () => 0.5, // jitterFactor = 1.0
+    });
+
+    scheduler.requestNow();
+    await Promise.resolve();
+    expect(calls).toBe(1);
+
+    // During 12s Retry-After, immediate wake must be suppressed.
+    scheduler.requestNow();
+    await vi.advanceTimersByTimeAsync(11_999);
+    expect(calls).toBe(1);
+
+    // At 12s, attempt 2 runs and hits offline null -> exponential backoff (1500ms * 2 = 3000ms).
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toBe(2);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(calls).toBe(2);
+
+    // At +3000ms, attempt 3 runs and recovers (200 OK).
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toBe(3);
+    scheduler.dispose();
   });
 });

@@ -32,7 +32,7 @@ import {
   type CallQuality,
 } from "./call-engine";
 import { routeCallAudio, resetCallAudio, supportsAudioOutputSwitch } from "./call-audio-route";
-import { SignalFallbackScheduler } from "./call-signal-scheduler";
+import { SignalFallbackScheduler, classifySignalResponse, type SignalReadOutcome } from "./call-signal-scheduler";
 import {
   CALL_REHYDRATION_EVENT,
   CALL_REHYDRATION_SESSION_KEY,
@@ -673,18 +673,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   );
 
   /** Pulls all signals addressed to me after the last seen id, decrypts, feeds the engine. */
-  const pollSignals = useCallback(async () => {
+  const pollSignals = useCallback(async (): Promise<SignalReadOutcome> => {
     const live = callRef.current;
     const key = signalKeyRef.current;
     const engine = engineRef.current;
-    if (!live || !key || !engine) return;
-    const res = await fetch(`/api/chat/calls/${live.id}/signals?after=${lastSignalIdRef.current}`, {
+    if (!live || !key || !engine) return { ok: true };
+    const callId = live.id;
+    const res = await fetch(`/api/chat/calls/${callId}/signals?after=${lastSignalIdRef.current}`, {
       cache: "no-store",
     }).catch(() => null);
-    if (!res?.ok) return;
-    const { signals } = (await res.json()) as { signals: SignalRow[] };
+    if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
+    if (!res?.ok) return classifySignalResponse(res);
+    const body = (await res.json().catch(() => null)) as { signals?: SignalRow[] } | null;
+    if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
+    if (!body || !Array.isArray(body.signals)) return { ok: false };
+    const { signals } = body;
     const decoded: { kind: SignalRow["kind"]; payload: CallSignalPayload }[] = [];
     for (const signal of signals) {
+      if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
       lastSignalIdRef.current = Math.max(lastSignalIdRef.current, signal.id);
       if (signal.fromUserId === currentUserId) continue;
       try {
@@ -694,13 +700,15 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           signal.iv,
           callSignalAad(signal.callId, signal.kind, signal.fromUserId),
         );
+        if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
         decoded.push({ kind: signal.kind, payload });
       } catch (error) {
+        if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
         // Undecryptable signals are dropped; a broken offer means the call can never connect.
         console.warn("call signal failed", error instanceof Error ? `${error.name}: ${error.message}` : error);
         if (signal.kind === "offer" || signal.kind === "renegotiate") {
           await endRemote("failed", "signal");
-          return;
+          return { ok: true };
         }
       }
     }
@@ -712,6 +720,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
     }
     for (let i = 0; i < decoded.length; i++) {
+      if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
       const { payload } = decoded[i]!;
       if ((payload.type === "offer" || payload.type === "renegotiate") && payload.sdp && i < latestOfferIdx) {
         continue;
@@ -720,6 +729,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         console.warn("call applyRemote failed", error instanceof Error ? `${error.name}: ${error.message}` : error);
       });
     }
+    return { ok: true };
   }, [currentUserId, endRemote]);
 
   /** Builds the engine for the live call, wires callbacks, connects media, returns it. */
