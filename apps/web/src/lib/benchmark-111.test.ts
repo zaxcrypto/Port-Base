@@ -154,8 +154,8 @@ describe("#111 benchmark safety and refusal guards", () => {
   });
 });
 
-describe("#111 baseline cohort benchmark (current origin/main rate-limit semantics)", () => {
-  it("measures ramp 10/25/50/100 under shared NAT vs distinct IP control", async () => {
+describe("#111 baseline unit model (synthetic IP-only rateLimit model - does NOT invoke route handlers)", () => {
+  it("models ramp 10/25/50/100 under shared NAT vs distinct IP control", async () => {
     const now = new Date("2026-12-23T10:00:00.000Z");
     const results: CohortResult[] = [];
     for (const users of [10, 25, 50, 100]) {

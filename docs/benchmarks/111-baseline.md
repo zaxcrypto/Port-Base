@@ -1,4 +1,6 @@
-# #111 Baseline Benchmark Report (Phase 1)
+# #111 Baseline Benchmark Report (Phase 1 - Unit Model)
+
+> **Scope note:** The table below is a **baseline unit model** calling `rateLimit()` directly with an IP-only key on an in-memory synthetic store (`apps/web/src/lib/benchmark-111.test.ts`). It does **not** invoke the real `/api/chat/calls/active` route handler and cannot by itself verify `#114`. See the Phase 2 handler-level runner in `docs/benchmarks/111-integrated.md` for actual route handler measurements.
 
 - **Untouched `origin/main` SHA:** `fb1ce5b`
 - **Date:** 2026-12-23
