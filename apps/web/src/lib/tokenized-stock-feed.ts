@@ -70,43 +70,99 @@ export async function coinbaseTokenizedStocks(): Promise<CoinbaseTokenizedStock[
   return sharedFeedRefresh();
 }
 
-const lifiPriceCache = new Map<string, { at: number; price: number | null }>();
-const lifiPriceInFlight = new Map<string, Promise<number | null>>();
+export const RETRY_BASE_DELAY_MS = 2_000;
+export const RETRY_MAX_DELAY_MS = 60_000;
+const MAX_RETRY_ENTRIES = 512;
 
-async function fetchLifiTokenPriceUsd(contractAddress: string): Promise<number | null> {
+interface RetryEntry {
+  failures: number;
+  nextAttemptAt: number;
+}
+
+const lifiPriceCache = new Map<string, { at: number; price: number }>();
+const lifiPriceInFlight = new Map<string, Promise<number | null>>();
+const lifiRetryState = new Map<string, RetryEntry>();
+
+function parseRetryAfterMs(header: string | null): number | null {
+  if (!header) return null;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(Math.round(seconds * 1_000), RETRY_MAX_DELAY_MS);
+  }
+  return null;
+}
+
+function recordRetryBackoff(map: Map<string, RetryEntry>, key: string, retryAfterMs?: number | null): void {
+  const prev = map.get(key);
+  const failures = (prev?.failures ?? 0) + 1;
+  const computed = Math.min(RETRY_BASE_DELAY_MS * 2 ** (failures - 1), RETRY_MAX_DELAY_MS);
+  const delay = typeof retryAfterMs === "number" && retryAfterMs > 0 ? Math.min(Math.max(retryAfterMs, RETRY_BASE_DELAY_MS), RETRY_MAX_DELAY_MS) : computed;
+  if (!map.has(key) && map.size >= MAX_RETRY_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, { failures, nextAttemptAt: Date.now() + delay });
+}
+
+/** Canonical cache key scoped by chain, provider, lowercase contract, and quote currency. */
+export function marketPriceCacheKey(
+  contractAddress: string,
+  chainId = 8453,
+  provider = "lifi",
+  quoteCurrency = "USD",
+): string {
+  return `${chainId}:${provider}:${contractAddress.trim().toLowerCase()}:${quoteCurrency.toUpperCase()}`;
+}
+
+async function fetchLifiTokenPriceUsd(contractAddress: string): Promise<{ price: number | null; retryAfterMs: number | null }> {
   try {
     const res = await fetch(`https://li.quest/v1/token?chain=8453&token=${contractAddress}`, {
       signal: AbortSignal.timeout(5_000),
       cache: "no-store",
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      return { price: null, retryAfterMs: parseRetryAfterMs(res.headers.get("retry-after")) };
+    }
     const json = (await res.json()) as { priceUSD?: string };
     const price = Number(json.priceUSD);
-    return Number.isFinite(price) && price > 0 ? price : null;
+    return Number.isFinite(price) && price > 0
+      ? { price, retryAfterMs: null }
+      : { price: null, retryAfterMs: null };
   } catch {
-    return null;
+    return { price: null, retryAfterMs: null };
   }
 }
 
 /**
  * LI.FI's live DEX market price for one tokenized-stock contract, cached for 45 seconds with
- * single-flight dedupe. Null when LI.FI carries no price or is unreachable - callers then keep
- * the static seed fallback, which exists only to keep offline dev mode deterministic.
+ * single-flight dedupe keyed by chain, provider, canonical lowercase contract, and USD quote.
+ * Failed or malformed responses never update observed-at and trigger bounded retry backoff
+ * tracked separately so sequential outage callers cannot storm upstream. Always releases the
+ * in-flight slot so callers can recover cleanly once the cooldown expires.
  */
 export function tokenizedStockMarketPriceUsd(contractAddress: string): Promise<number | null> {
-  const cached = lifiPriceCache.get(contractAddress);
-  if (cached && Date.now() - cached.at < FEED_TTL_MS) return Promise.resolve(cached.price);
-  const existing = lifiPriceInFlight.get(contractAddress);
+  const key = marketPriceCacheKey(contractAddress);
+  const now = Date.now();
+  const cached = lifiPriceCache.get(key);
+  if (cached && now - cached.at < FEED_TTL_MS) return Promise.resolve(cached.price);
+  const retry = lifiRetryState.get(key);
+  if (retry && now < retry.nextAttemptAt) return Promise.resolve(null);
+  const existing = lifiPriceInFlight.get(key);
   if (existing) return existing;
   const flight = fetchLifiTokenPriceUsd(contractAddress)
-    .then((price) => {
-      lifiPriceCache.set(contractAddress, { at: Date.now(), price });
+    .then(({ price, retryAfterMs }) => {
+      if (price !== null) {
+        lifiPriceCache.set(key, { at: Date.now(), price });
+        lifiRetryState.delete(key);
+      } else {
+        recordRetryBackoff(lifiRetryState, key, retryAfterMs);
+      }
       return price;
     })
     .finally(() => {
-      lifiPriceInFlight.delete(contractAddress);
+      lifiPriceInFlight.delete(key);
     });
-  lifiPriceInFlight.set(contractAddress, flight);
+  lifiPriceInFlight.set(key, flight);
   return flight;
 }
 
@@ -218,24 +274,42 @@ export function hydrateCatalogStock(
 }
 
 const ethPriceCache: { at: number; price: number } = { at: 0, price: 0 };
+const ethPriceRetryState: RetryEntry = { failures: 0, nextAttemptAt: 0 };
 let ethPriceInFlight: Promise<number> | null = null;
 
 const ETH_PRICE_FALLBACK = 2500;
 
 async function fetchEthUsdPrice(): Promise<number> {
+  let retryAfterMs: number | null = null;
   try {
     const res = await fetch("https://api.coinbase.com/v2/prices/ETH-USD/spot", {
       signal: AbortSignal.timeout(5_000),
       cache: "no-store",
     });
-    if (!res.ok) throw new Error(String(res.status));
+    if (!res.ok) {
+      retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after"));
+      throw new Error(String(res.status));
+    }
     const json = (await res.json()) as { data?: { amount?: string } };
     const amount = Number(json.data?.amount);
-    if (Number.isFinite(amount) && amount > 0) ethPriceCache.price = amount;
+    if (Number.isFinite(amount) && amount > 0) {
+      ethPriceCache.price = amount;
+      ethPriceCache.at = Date.now();
+      ethPriceRetryState.failures = 0;
+      ethPriceRetryState.nextAttemptAt = 0;
+      return amount;
+    }
   } catch {
-    // The last cached answer or the static fallback wins over a transient upstream failure.
+    // The last cached answer or the static fallback wins over a transient upstream failure,
+    // without advancing observed-at so stale/fallback values never appear freshly observed.
   }
-  ethPriceCache.at = Date.now();
+  ethPriceRetryState.failures += 1;
+  const computed = Math.min(RETRY_BASE_DELAY_MS * 2 ** (ethPriceRetryState.failures - 1), RETRY_MAX_DELAY_MS);
+  const delay =
+    typeof retryAfterMs === "number" && retryAfterMs > 0
+      ? Math.min(Math.max(retryAfterMs, RETRY_BASE_DELAY_MS), RETRY_MAX_DELAY_MS)
+      : computed;
+  ethPriceRetryState.nextAttemptAt = Date.now() + delay;
   return ethPriceCache.price > 0 ? ethPriceCache.price : ETH_PRICE_FALLBACK;
 }
 
@@ -278,15 +352,18 @@ export async function freshEthUsdPriceUsd(): Promise<number | null> {
 
 /** Freshness-aware variant of tokenizedStockMarketPriceUsd: null unless live-priced within the bound. */
 export async function freshTokenizedStockMarketPriceUsd(contractAddress: string): Promise<number | null> {
+  const key = marketPriceCacheKey(contractAddress);
   const price = await tokenizedStockMarketPriceUsd(contractAddress).catch(() => null);
-  const cached = lifiPriceCache.get(contractAddress);
+  const cached = lifiPriceCache.get(key);
   if (price === null || !cached || Date.now() - cached.at > PRICE_FRESHNESS_BOUND_MS) return null;
   return price;
 }
 
 export async function getCachedEthUsdPrice(): Promise<number> {
+  const now = Date.now();
   const stale = ethPriceCache.price > 0 ? ethPriceCache.price : ETH_PRICE_FALLBACK;
-  if (Date.now() - ethPriceCache.at < FEED_TTL_MS) return stale;
+  if (now - ethPriceCache.at < FEED_TTL_MS) return stale;
+  if (now < ethPriceRetryState.nextAttemptAt) return stale;
   if (ethPriceCache.price > 0) {
     void sharedEthPriceRefresh().catch(() => {});
     return ethPriceCache.price;
