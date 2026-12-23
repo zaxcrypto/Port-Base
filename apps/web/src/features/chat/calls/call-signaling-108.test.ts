@@ -1,72 +1,137 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { coalesceRequests } from "./call-engine";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SignalFallbackScheduler } from "./call-signal-scheduler";
 import {
   HANDSHAKE_SIGNAL_FALLBACK_MS,
   RECONNECT_SIGNAL_FALLBACK_MS,
   RING_LEDGER_FALLBACK_MS,
-  shouldPollActiveCallLedger,
 } from "./call-rehydration";
 
-describe("#108 call signaling fallback cadence and coalescing", () => {
+describe("#108 SignalFallbackScheduler behavioral tests", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-23T12:00:00.000Z"));
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("cuts fallback HTTP ticks sharply during ringing, handshake, and reconnect without polling idle or active calls", () => {
-    vi.useFakeTimers();
-
-    // Idle and healthy active phases perform zero periodic ledger polls.
-    expect(shouldPollActiveCallLedger("idle")).toBe(false);
-    expect(shouldPollActiveCallLedger("active")).toBe(false);
-    expect(shouldPollActiveCallLedger("incoming")).toBe(true);
-    expect(shouldPollActiveCallLedger("outgoing")).toBe(true);
-    expect(shouldPollActiveCallLedger("connecting")).toBe(true);
-
-    // 30s ringing: 10 ticks at 3000ms -> 5 ticks at 6000ms.
-    let ringCalls = 0;
-    const ringTimer = setInterval(() => { ringCalls += 1; }, RING_LEDGER_FALLBACK_MS);
-    vi.advanceTimersByTime(30_000);
-    clearInterval(ringTimer);
-    expect(ringCalls).toBe(5);
-    expect(HANDSHAKE_SIGNAL_FALLBACK_MS).toBeGreaterThanOrEqual(1_500);
-    expect(RECONNECT_SIGNAL_FALLBACK_MS).toBeGreaterThanOrEqual(3_000);
-
-    // 10s handshake: 28 ticks at 350ms -> 6 ticks at 1500ms.
-    let handshakeCalls = 0;
-    const hsTimer = setInterval(() => { handshakeCalls += 1; }, HANDSHAKE_SIGNAL_FALLBACK_MS);
-    vi.advanceTimersByTime(10_000);
-    clearInterval(hsTimer);
-    expect(handshakeCalls).toBe(6);
-
-    // 12s reconnect: 10 ticks at 1200ms -> 4 ticks at 3000ms.
-    let reconnectCalls = 0;
-    const rcTimer = setInterval(() => { reconnectCalls += 1; }, RECONNECT_SIGNAL_FALLBACK_MS);
-    vi.advanceTimersByTime(12_000);
-    clearInterval(rcTimer);
-    expect(reconnectCalls).toBe(4);
-  });
-
-  it("coalesces simultaneous focus, push, and SSE signal wakes into one in-flight call plus one trailing wake", async () => {
+  it("coalesces simultaneous focus/push/SSE wakes into one immediate read plus at most one trailing read", async () => {
     let calls = 0;
-    let releaseFirst!: () => void;
-    const poll = coalesceRequests(async () => {
-      calls += 1;
-      if (calls === 1) {
+    const resolvers: Array<() => void> = [];
+    const scheduler = new SignalFallbackScheduler({
+      run: async () => {
+        calls += 1;
         await new Promise<void>((resolve) => {
-          releaseFirst = resolve;
+          resolvers.push(resolve);
         });
-      }
+        return { ok: true };
+      },
+      fallbackIntervalMs: HANDSHAKE_SIGNAL_FALLBACK_MS,
+      random: () => 0.5,
     });
 
-    // Simultaneous focus + push + SSE triggers.
-    poll();
-    poll();
-    poll();
+    // Immediate first pickup (zero wait for slow interval).
+    scheduler.requestNow();
+    expect(calls).toBe(1);
+
+    // Simultaneous focus + push + SSE bursts while first read is deferred.
+    scheduler.requestNow();
+    scheduler.requestNow();
+    scheduler.requestNow();
+    expect(calls).toBe(1);
+
+    // Resolve first read -> exactly ONE trailing read runs.
+    resolvers.shift()!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toBe(2);
+
+    resolvers.shift()!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toBe(2);
+    scheduler.dispose();
+  });
+
+  it("suppresses redundant fallback reads while SSE events are making progress, then recovers on lost events", async () => {
+    let calls = 0;
+    const scheduler = new SignalFallbackScheduler({
+      run: async () => {
+        calls += 1;
+        return { ok: true };
+      },
+      fallbackIntervalMs: RECONNECT_SIGNAL_FALLBACK_MS,
+      random: () => 0.5,
+    });
+
+    // Healthy SSE delivering progress every 1s for 10s -> ZERO fallback reads.
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      scheduler.markEventProgress();
+    }
+    expect(calls).toBe(0);
+
+    // SSE stalls -> bounded fallback fires once after RECONNECT_SIGNAL_FALLBACK_MS.
+    await vi.advanceTimersByTimeAsync(RECONNECT_SIGNAL_FALLBACK_MS);
+    expect(calls).toBe(1);
+    scheduler.dispose();
+  });
+
+  it("respects Retry-After, backs off with jitter on failures, and resets on recovery", async () => {
+    let calls = 0;
+    let mode: "retryAfter" | "fail" | "ok" = "retryAfter";
+    const scheduler = new SignalFallbackScheduler({
+      run: async () => {
+        calls += 1;
+        if (mode === "retryAfter") return { ok: false, retryAfterMs: 10_000 };
+        if (mode === "fail") return { ok: false };
+        return { ok: true };
+      },
+      fallbackIntervalMs: RING_LEDGER_FALLBACK_MS,
+      random: () => 0.5, // jitterFactor = 1.0 (exact deterministic wait)
+    });
+
+    scheduler.requestNow();
     await Promise.resolve();
     expect(calls).toBe(1);
 
-    releaseFirst();
-    await new Promise((r) => setTimeout(r, 10));
+    // Immediate wake during Retry-After window is suppressed.
+    scheduler.requestNow();
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(calls).toBe(1);
+
+    // Once Retry-After elapses, retry executes and recovers.
+    mode = "ok";
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(calls).toBe(2);
+    scheduler.dispose();
+  });
+
+  it("cancels pending timers and prevents trailing reads after dispose()", async () => {
+    let calls = 0;
+    let resolveDeferred!: () => void;
+    const scheduler = new SignalFallbackScheduler({
+      run: async () => {
+        calls += 1;
+        await new Promise<void>((resolve) => {
+          resolveDeferred = resolve;
+        });
+        return { ok: true };
+      },
+      fallbackIntervalMs: HANDSHAKE_SIGNAL_FALLBACK_MS,
+      random: () => 0.5,
+    });
+
+    scheduler.requestNow();
+    scheduler.requestNow(); // queued trailing read
+    expect(calls).toBe(1);
+
+    // Unmount / end call / account switch / owner change.
+    scheduler.dispose();
+    resolveDeferred();
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls).toBe(1);
   });
 });

@@ -33,6 +33,7 @@ import {
   type CallQuality,
 } from "./call-engine";
 import { routeCallAudio, resetCallAudio, supportsAudioOutputSwitch } from "./call-audio-route";
+import { SignalFallbackScheduler } from "./call-signal-scheduler";
 import {
   CALL_REHYDRATION_EVENT,
   CALL_REHYDRATION_SESSION_KEY,
@@ -1242,11 +1243,18 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const wantsPoll = inHandshake || (phase === "active" && reconnecting);
     if (!wantsPoll || !ownsMedia) return;
     const intervalMs = inHandshake ? HANDSHAKE_SIGNAL_FALLBACK_MS : RECONNECT_SIGNAL_FALLBACK_MS;
-    // Hidden tabs skip the fallback ticks: SSE `call:signal` events (the primary trigger,
-    // not timer-throttled) still land, and the first tick fires again the moment the tab
-    // returns to visible.
-    return startVisibilityGatedInterval(requestSignals, intervalMs);
-  }, [inHandshake, ownsMedia, phase, reconnecting, requestSignals]);
+    const scheduler = new SignalFallbackScheduler({
+      run: () => pollSignals(),
+      fallbackIntervalMs: intervalMs,
+      isVisible: () => typeof document === "undefined" || document.visibilityState === "visible",
+    });
+    const prevRequest = requestSignalsRef.current;
+    requestSignalsRef.current = () => scheduler.requestNow();
+    return () => {
+      scheduler.dispose();
+      requestSignalsRef.current = prevRequest;
+    };
+  }, [inHandshake, ownsMedia, phase, pollSignals, reconnecting]);
 
   useEffect(() => {
     if (!inHandshake || !call?.id) return;
