@@ -33,10 +33,11 @@ export type PayButtonThemeVars = {
   "--fazer-btn-hover-filter": string;
   "--fazer-btn-shadow": string;
   "--fazer-btn-icon-shadow": string;
+  "--fazer-btn-radius"?: string;
 };
 
 /** The property names a theme can set, so clearing knows what to remove. */
-const PAY_BUTTON_VAR_DEFAULTS: PayButtonThemeVars = {
+const PAY_BUTTON_VAR_DEFAULTS: Required<PayButtonThemeVars> = {
   "--fazer-btn-bg": "",
   "--fazer-btn-ink": "",
   "--fazer-btn-border": "",
@@ -44,14 +45,16 @@ const PAY_BUTTON_VAR_DEFAULTS: PayButtonThemeVars = {
   "--fazer-btn-hover-filter": "",
   "--fazer-btn-shadow": "",
   "--fazer-btn-icon-shadow": "",
+  "--fazer-btn-radius": "",
 };
 
 /** Writes theme vars onto the button host; `null` clears them, restoring the `arc-blue` preset. */
 export function applyPayButtonThemeVars(host: HTMLElement, vars: PayButtonThemeVars | null): void {
   const keys = Object.keys(PAY_BUTTON_VAR_DEFAULTS) as (keyof PayButtonThemeVars)[];
   for (const key of keys) {
-    if (vars) host.style.setProperty(key, vars[key]);
-    else host.style.removeProperty(key);
+    const val = vars?.[key];
+    if (val) host.style.setProperty(key, val);
+    else host.style.removeProperty?.(key);
   }
 }
 
@@ -90,6 +93,7 @@ export type NativeButtonSample = {
   borderColor?: string;
   borderWidth?: string;
   borderStyle?: string;
+  borderRadius?: string;
   /** Default look when no sibling button style is available. */
   fallback?: "translucent-dark" | "surface";
 };
@@ -144,6 +148,7 @@ export function nativeButtonThemeVars(sample: NativeButtonSample): PayButtonThem
       : "1px solid rgba(15, 20, 25, 0.14)";
 
   const hoverTarget: RgbColor = dark ? { r: 255, g: 255, b: 255, a: 1 } : { r: 0, g: 0, b: 0, a: 1 };
+  const radius = sample.borderRadius && sample.borderRadius !== "" ? sample.borderRadius : undefined;
   return {
     "--fazer-btn-bg": formatColor(bg),
     "--fazer-btn-ink": formatColor(fg),
@@ -152,6 +157,7 @@ export function nativeButtonThemeVars(sample: NativeButtonSample): PayButtonThem
     "--fazer-btn-hover-filter": "none",
     "--fazer-btn-shadow": "none",
     "--fazer-btn-icon-shadow": "none",
+    ...(radius ? { "--fazer-btn-radius": radius } : {}),
   };
 }
 
@@ -182,6 +188,7 @@ export function applyNativePayButtonTheme(
     borderColor: computed?.borderTopColor,
     borderWidth: computed?.borderTopWidth,
     borderStyle: computed?.borderTopStyle,
+    borderRadius: computed?.borderTopLeftRadius,
     fallback: options?.fallback,
   });
   const sig = Object.values(vars).join("|");
@@ -209,7 +216,7 @@ const BUTTON_STYLE = `
 :host { all: initial; display: inline-flex; }
 button {
   display: grid; place-items: center; box-sizing: border-box; margin: 0; padding: 0;
-  width: var(--dots-size, 36px); height: var(--dots-size, 36px); border-radius: 9999px;
+  width: var(--dots-size, 36px); height: var(--dots-size, 36px); border-radius: var(--fazer-btn-radius, 9999px);
   border: var(--fazer-btn-border, 0 solid transparent);
   background: var(--fazer-btn-bg, var(--fazer-sphere, ${DOT})); color: var(--fazer-btn-ink, #fff); cursor: pointer;
   box-shadow: var(--fazer-btn-shadow, inset 0 -2px 5px rgb(0 0 0 / 0.22), inset 0 1.5px 2.5px rgb(255 255 255 / 0.35), 0 3px 10px -2px rgb(13 16 23 / 0.28));

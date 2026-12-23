@@ -334,9 +334,10 @@ function containsButtonish(element: Element): boolean {
   return false;
 }
 
-/** The height the modal's action row buttons render at, measured off its last child; 32px when unknown. */
-function actionRowButtonSize(row: Element): number {
+/** The height the modal's action row buttons render at, measured off its last non-host child; 32px when unknown. */
+function actionRowButtonSize(row: Element, skip?: Element): number {
   for (let child = lastElementChild(row); child; child = previousElementSibling(child)) {
+    if (child === skip) continue;
     const box = typeof (child as HTMLElement).getBoundingClientRect === "function" ? (child as HTMLElement).getBoundingClientRect() : null;
     if (box && box.height >= 20 && box.height <= 48) return Math.round(box.height);
   }
@@ -389,21 +390,36 @@ export function placeDiscordPayButton(root: Element, host: HTMLElement): boolean
   if (kind === "modal") {
     const row = findModalActionRow(root);
     if (!row) return false;
-    host.style.setProperty("--dots-size", `${actionRowButtonSize(row)}px`);
+    // Prefer the trailing secondary/icon button (e.g. "...") right beside Fazer, even if wrapped.
+    const buttons: Element[] = [];
+    const collect = (node: Node) => {
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType !== 1 || child === host) continue;
+        const el = child as Element;
+        if (el.tagName === "BUTTON" || el.getAttribute("role") === "button") {
+          buttons.push(el);
+        } else {
+          collect(el);
+        }
+      }
+    };
+    collect(row);
+    const nativeSibling = buttons[buttons.length - 1] ?? row.querySelector?.("button, [role='button']") ?? null;
+    const siblingBox =
+      nativeSibling && typeof (nativeSibling as HTMLElement).getBoundingClientRect === "function"
+        ? (nativeSibling as HTMLElement).getBoundingClientRect()
+        : null;
+    const size =
+      siblingBox && siblingBox.height >= 20 && siblingBox.height <= 48
+        ? Math.round(siblingBox.height)
+        : actionRowButtonSize(row, host);
+    host.style.setProperty("--dots-size", `${size}px`);
     host.style.margin = rowHasGap(row) ? "0" : "0 0 0 8px";
     host.style.position = "";
     host.style.top = "";
     host.style.right = "";
     host.style.zIndex = "";
     if (host.parentElement !== row || lastElementChild(row) !== host) row.appendChild(host);
-    // Prefer a trailing secondary/icon button over a primary blurple button when matching colors.
-    const buttons: Element[] = [];
-    for (let child = row.firstChild; child; child = child.nextSibling) {
-      if (child.nodeType !== 1 || child === host) continue;
-      const el = child as Element;
-      if (el.tagName === "BUTTON" || el.getAttribute("role") === "button") buttons.push(el);
-    }
-    const nativeSibling = buttons[buttons.length - 1] ?? buttons[0] ?? row.querySelector?.("button, [role='button']") ?? null;
     applyNativePayButtonTheme(host, nativeSibling, { surfaceFrom: root, fallback: "surface" });
     return true;
   }
