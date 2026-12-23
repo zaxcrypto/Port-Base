@@ -1,5 +1,6 @@
 import { BRAND_PALETTES } from "./brand.ts";
 import { MIKA_KEY, MIKA_SIZE_KEY, mikaSize, validMikaSize } from "./mika.ts";
+import { EXTENSION_CALL_OWNER_MESSAGE, EXTENSION_OFFSCREEN_OWNER_SESSION_KEY } from "./offscreen-call-crypto.ts";
 import { postToFrame } from "./frame-post.ts";
 import { addStorageChangedListener, readLocalStorage, sendRuntimeMessage, writeLocalStorage } from "./extension-context.ts";
 import {
@@ -203,6 +204,13 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
     postToFrame(frame, webOrigin, { type: "fazer/companion/state", companion });
   }
 
+  async function tellCallOwner(): Promise<void> {
+    const response = (await sendRuntimeMessage({ type: EXTENSION_CALL_OWNER_MESSAGE, query: true })) as { callId?: unknown } | undefined;
+    const raw = response?.callId;
+    const callId = typeof raw === "string" && /^[0-9a-f-]{36}$/i.test(raw) ? raw : null;
+    postToFrame(frame, webOrigin, { type: "fazer/call-owner/state", callId });
+  }
+
   async function readOrbSites(): Promise<OrbSitesPrefs> {
     const stored = await readLocalStorage(ORB_SITES_KEY);
     return asOrbSitesPrefs(stored[ORB_SITES_KEY]);
@@ -255,6 +263,8 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
       const keys = Object.keys(data);
       if (keys.length === 1 && data.type === ORB_OPEN_OPTIONS_MESSAGE) {
         void sendRuntimeMessage({ type: ORB_OPEN_OPTIONS_MESSAGE });
+      } else if (keys.length === 1 && data.type === "fazer/call-owner/get") {
+        void tellCallOwner();
       } else if (keys.length === 1 && data.type === "fazer/companion-size/get") {
         void tellSize();
       } else if (keys.length === 2 && data.type === "fazer/companion-size/set" && validMikaSize(data.size)) {
@@ -333,6 +343,10 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
   });
 
   addStorageChangedListener((changes, area) => {
+    if (area === "session" && EXTENSION_OFFSCREEN_OWNER_SESSION_KEY in changes) {
+      void tellCallOwner();
+      return;
+    }
     if (area !== "local") return;
     if (SYNC_KEY in changes) {
       const sync = asSyncHint(changes[SYNC_KEY].newValue);
