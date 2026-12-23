@@ -70,8 +70,18 @@ export async function coinbaseTokenizedStocks(): Promise<CoinbaseTokenizedStock[
   return sharedFeedRefresh();
 }
 
-const lifiPriceCache = new Map<string, { at: number; price: number | null }>();
+const lifiPriceCache = new Map<string, { at: number; price: number }>();
 const lifiPriceInFlight = new Map<string, Promise<number | null>>();
+
+/** Canonical cache key scoped by chain, provider, lowercase contract, and quote currency. */
+export function marketPriceCacheKey(
+  contractAddress: string,
+  chainId = 8453,
+  provider = "lifi",
+  quoteCurrency = "USD",
+): string {
+  return `${chainId}:${provider}:${contractAddress.trim().toLowerCase()}:${quoteCurrency.toUpperCase()}`;
+}
 
 async function fetchLifiTokenPriceUsd(contractAddress: string): Promise<number | null> {
   try {
@@ -90,23 +100,28 @@ async function fetchLifiTokenPriceUsd(contractAddress: string): Promise<number |
 
 /**
  * LI.FI's live DEX market price for one tokenized-stock contract, cached for 45 seconds with
- * single-flight dedupe. Null when LI.FI carries no price or is unreachable - callers then keep
- * the static seed fallback, which exists only to keep offline dev mode deterministic.
+ * single-flight dedupe keyed by chain, provider, canonical lowercase contract, and USD quote.
+ * Failed or malformed responses are never stored as observed prices and always release the
+ * in-flight slot so retries can recover immediately. Null when LI.FI carries no price or is
+ * unreachable - callers then keep the static seed fallback.
  */
 export function tokenizedStockMarketPriceUsd(contractAddress: string): Promise<number | null> {
-  const cached = lifiPriceCache.get(contractAddress);
+  const key = marketPriceCacheKey(contractAddress);
+  const cached = lifiPriceCache.get(key);
   if (cached && Date.now() - cached.at < FEED_TTL_MS) return Promise.resolve(cached.price);
-  const existing = lifiPriceInFlight.get(contractAddress);
+  const existing = lifiPriceInFlight.get(key);
   if (existing) return existing;
   const flight = fetchLifiTokenPriceUsd(contractAddress)
     .then((price) => {
-      lifiPriceCache.set(contractAddress, { at: Date.now(), price });
+      if (price !== null) {
+        lifiPriceCache.set(key, { at: Date.now(), price });
+      }
       return price;
     })
     .finally(() => {
-      lifiPriceInFlight.delete(contractAddress);
+      lifiPriceInFlight.delete(key);
     });
-  lifiPriceInFlight.set(contractAddress, flight);
+  lifiPriceInFlight.set(key, flight);
   return flight;
 }
 
@@ -231,11 +246,14 @@ async function fetchEthUsdPrice(): Promise<number> {
     if (!res.ok) throw new Error(String(res.status));
     const json = (await res.json()) as { data?: { amount?: string } };
     const amount = Number(json.data?.amount);
-    if (Number.isFinite(amount) && amount > 0) ethPriceCache.price = amount;
+    if (Number.isFinite(amount) && amount > 0) {
+      ethPriceCache.price = amount;
+      ethPriceCache.at = Date.now();
+    }
   } catch {
-    // The last cached answer or the static fallback wins over a transient upstream failure.
+    // The last cached answer or the static fallback wins over a transient upstream failure,
+    // without advancing observed-at so stale/fallback values never appear freshly observed.
   }
-  ethPriceCache.at = Date.now();
   return ethPriceCache.price > 0 ? ethPriceCache.price : ETH_PRICE_FALLBACK;
 }
 
@@ -278,8 +296,9 @@ export async function freshEthUsdPriceUsd(): Promise<number | null> {
 
 /** Freshness-aware variant of tokenizedStockMarketPriceUsd: null unless live-priced within the bound. */
 export async function freshTokenizedStockMarketPriceUsd(contractAddress: string): Promise<number | null> {
+  const key = marketPriceCacheKey(contractAddress);
   const price = await tokenizedStockMarketPriceUsd(contractAddress).catch(() => null);
-  const cached = lifiPriceCache.get(contractAddress);
+  const cached = lifiPriceCache.get(key);
   if (price === null || !cached || Date.now() - cached.at > PRICE_FRESHNESS_BOUND_MS) return null;
   return price;
 }
