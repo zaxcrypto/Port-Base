@@ -19,7 +19,10 @@ import {IEIP3009} from "./interfaces/IEIP3009.sol";
 /// the sender.
 /// @dev Fees are deducted: the sender pays `total`, the recipient gets `total - fee`. A deposit's fee
 /// stays in escrow with it and goes to the treasury on claim, or back to the sender on refund, so nobody
-/// pays a fee for a payment that never arrived. MAX_FEE_BPS caps every fee on-chain.
+/// pays a fee for a payment that never arrived. Standard sends cap fees at `MAX_FEE_BPS` (1%), while
+/// EIP-3009 gasless auth sends allow up to `1% + MAX_AUTH_GAS_FEE` (`0.10 USDC`, assuming 6-decimal
+/// USDC). `fee = 0` is intentionally supported for sponsored, free, and testnet flows. Only standard
+/// ERC-20 tokens (non-rebasing, non-fee-on-transfer) are intended to be allow-listed.
 /// @dev `recipient` is an opaque key chosen off-chain (a salted hash of the X user ID), so deposits
 /// to the same person cannot be linked on-chain. Refunds keep working while the contract is paused.
 contract DotsPayEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
@@ -125,6 +128,7 @@ contract DotsPayEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
     error InvalidAuthSignatureLength();
     error UnexpectedPullAmount(uint256 received, uint256 expected);
     error UnauthorizedRelayer(address caller);
+    error RenounceOwnershipDisabled();
 
     modifier onlyRelayer() {
         if (!isRelayer[msg.sender]) revert UnauthorizedRelayer(msg.sender);
@@ -182,7 +186,10 @@ contract DotsPayEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         });
 
         emit Deposited(depositId, msg.sender, token, total - fee, fee, recipient, refundAt);
+        uint256 beforeBal = IERC20(token).balanceOf(address(this));
         IERC20(token).safeTransferFrom(msg.sender, address(this), total);
+        uint256 received = IERC20(token).balanceOf(address(this)) - beforeBal;
+        if (received != total) revert UnexpectedPullAmount(received, total);
     }
 
     /// @notice Gasless direct payment via EIP-3009 `receiveWithAuthorization`: pulls `total` from `from`
@@ -396,6 +403,11 @@ contract DotsPayEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
 
     function unpause() external onlyOwner {
         _unpause();
+    }
+
+    /// @notice Disabled so a paused escrow can never become permanently unrecoverable.
+    function renounceOwnership() public pure override {
+        revert RenounceOwnershipDisabled();
     }
 
     function _claimDigest(uint256 depositId, bytes32 recipient, address to, uint256 deadline)
