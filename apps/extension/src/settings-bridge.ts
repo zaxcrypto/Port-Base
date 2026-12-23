@@ -204,11 +204,23 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
     postToFrame(frame, webOrigin, { type: "fazer/companion/state", companion });
   }
 
-  async function tellCallOwner(): Promise<void> {
+  let latestCallOwnerSeq = 0;
+  let appliedCallOwnerSeq = 0;
+
+  async function tellCallOwner(reqId?: number): Promise<void> {
+    const seq = ++latestCallOwnerSeq;
     const response = (await sendRuntimeMessage({ type: EXTENSION_CALL_OWNER_MESSAGE, query: true })) as { callId?: unknown } | undefined;
+    // Drop late async replies if a newer ownership query or storage event already resolved.
+    if (seq <= appliedCallOwnerSeq) return;
+    appliedCallOwnerSeq = seq;
     const raw = response?.callId;
     const callId = typeof raw === "string" && /^[0-9a-f-]{36}$/i.test(raw) ? raw : null;
-    postToFrame(frame, webOrigin, { type: "fazer/call-owner/state", callId });
+    postToFrame(frame, webOrigin, {
+      type: "fazer/call-owner/state",
+      callId,
+      seq,
+      ...(typeof reqId === "number" && Number.isFinite(reqId) ? { reqId } : {}),
+    });
   }
 
   async function readOrbSites(): Promise<OrbSitesPrefs> {
@@ -263,8 +275,11 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
       const keys = Object.keys(data);
       if (keys.length === 1 && data.type === ORB_OPEN_OPTIONS_MESSAGE) {
         void sendRuntimeMessage({ type: ORB_OPEN_OPTIONS_MESSAGE });
-      } else if (keys.length === 1 && data.type === "fazer/call-owner/get") {
-        void tellCallOwner();
+      } else if (
+        data.type === "fazer/call-owner/get" &&
+        (keys.length === 1 || (keys.length === 2 && typeof data.reqId === "number" && Number.isFinite(data.reqId)))
+      ) {
+        void tellCallOwner(typeof data.reqId === "number" ? data.reqId : undefined);
       } else if (keys.length === 1 && data.type === "fazer/companion-size/get") {
         void tellSize();
       } else if (keys.length === 2 && data.type === "fazer/companion-size/set" && validMikaSize(data.size)) {

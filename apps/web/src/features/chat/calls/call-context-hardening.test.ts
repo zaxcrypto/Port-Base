@@ -20,7 +20,7 @@ describe("call context cross-surface hardening", () => {
     assert.ok(source.includes("const inHandshake = ownsMedia &&"));
     assert.ok(source.includes("if (!wantsPoll || !ownsMedia) return;"));
     const timeout = source.slice(source.indexOf("const hardTimeout"), source.indexOf("}, HANDSHAKE_TIMEOUT_MS)"));
-    assert.match(timeout, /if \(isWalletPanel\(\) \|\| !engineRef\.current \|\| extensionOwnedCallId\(\) === callId\) return;\s*void endRemote/);
+    assert.match(timeout, /!canEnforceAutomaticEnd\([\s\S]*?hasLocalEngine:\s*Boolean\(engineRef\.current\)[\s\S]*?void endRemote/);
     assert.ok(!timeout.includes("toast.error"));
   });
 
@@ -28,9 +28,10 @@ describe("call context cross-surface hardening", () => {
     assert.ok(source.includes("isPinnedExtensionOrigin(window.location.ancestorOrigins?.[0])"));
     assert.ok(source.includes('if (event.source !== window.parent || event.origin !== ancestor) return;'));
     assert.ok(source.includes('if (msg.type !== "fazer/call-owner/state") return;'));
+    assert.ok(source.includes("bridgeOwnerController.applyMessage("));
     assert.ok(
       source.includes(
-        'if (callRef.current?.id !== liveCallId || callRef.current.status !== "ringing" || isWalletPanel() || extensionOwnedCallId() === liveCallId) return;',
+        "if (isWalletPanel() && (bridgeOwnerController.isPending() || !engineRef.current)) return;",
       ),
     );
   });

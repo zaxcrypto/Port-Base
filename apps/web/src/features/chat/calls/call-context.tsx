@@ -5,6 +5,11 @@ import { toast } from "@/components/dynamic-island-toast";
 import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
 import { isExactAppLockExemptPath } from "@/lib/app-lock-state";
 import { callSignalAad, decryptCallSignal, encryptCallSignal, type CallSignalPayload } from "@/lib/chat-crypto";
+import {
+  BridgeOwnerController,
+  canAttemptCalleeAccept,
+  canEnforceAutomaticEnd,
+} from "./call-owner-state";
 import { isPinnedExtensionOrigin } from "@/lib/fazer-extension-ids";
 import { useOnAnotherSite } from "@/lib/on-another-site";
 import { appLockBlocksLiveReads, subscribeToNotificationEvents } from "@/lib/use-live-wallet";
@@ -236,10 +241,10 @@ const EXTENSION_CALL_OWNER_STORAGE_KEY = "fazer.call.extensionOwner.v1";
  * frame via validated postMessage (`fazer/call-owner/state`). Needed because the iframe's
  * partitioned localStorage never receives fazer-sync.js broadcasts.
  */
-let bridgeOwnedCallId: string | null = null;
+const bridgeOwnerController = new BridgeOwnerController();
 
 export function setBridgeOwnedCallIdForTests(callId: string | null): void {
-  bridgeOwnedCallId = callId && isUuid(callId) ? callId : null;
+  bridgeOwnerController.setOwnedForTest(callId);
 }
 
 /**
@@ -249,7 +254,8 @@ export function setBridgeOwnedCallIdForTests(callId: string | null): void {
  */
 function extensionOwnedCallId(): string | null {
   if (typeof window === "undefined") return null;
-  if (bridgeOwnedCallId && isUuid(bridgeOwnedCallId)) return bridgeOwnedCallId;
+  const bridgeId = bridgeOwnerController.ownedCallId();
+  if (bridgeId && isUuid(bridgeId)) return bridgeId;
   try {
     const value = window.localStorage.getItem(EXTENSION_CALL_OWNER_STORAGE_KEY);
     return value && isUuid(value) ? value : null;
@@ -1015,10 +1021,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (!live || !currentPeer) return;
     if (acceptInFlightRef.current === live.id || engineRef.current) return;
     // Single-owner invariant: an offscreen extension document that already answered this call
-    // owns the only callee RTCPeerConnection. A later Fazer tab may mirror the island, but it
-    // must never answer the same call again.
-    if (extensionOwnedCallId() === live.id) return;
-    if (!(await claimWebCallOwner(live.id)) || extensionOwnedCallId() === live.id) return;
+    // owns the only callee RTCPeerConnection. A later Fazer tab or framed Side Panel awaiting
+    // the initial bridge owner lookup must never claim a competing web lease.
+    const canAccept = () =>
+      canAttemptCalleeAccept({
+        callId: live.id,
+        extensionOwnedId: extensionOwnedCallId(),
+        bridgePending: bridgeOwnerController.isPending(),
+        isPanel: isWalletPanel(),
+      });
+    if (!canAccept()) return;
+    if (!(await claimWebCallOwner(live.id)) || !canAccept()) return;
     // The visible lease must outlive a slow mic prompt and the whole connected call. The held
     // Web Lock is authoritative; this heartbeat covers browsers without Web Locks and keeps the
     // localStorage diagnostic record fresh for other tabs.
@@ -1281,7 +1294,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         : null;
     const hardTimeout = setTimeout(() => {
       if (callRef.current?.id !== callId || phaseRef.current === "active" || phaseRef.current === "idle") return;
-      if (isWalletPanel() || !engineRef.current || extensionOwnedCallId() === callId) return;
+      if (
+        !canEnforceAutomaticEnd({
+          callId,
+          hasLocalEngine: Boolean(engineRef.current),
+          extensionOwnedId: extensionOwnedCallId(),
+          bridgePending: bridgeOwnerController.isPending(),
+          isPanel: isWalletPanel(),
+        })
+      ) {
+        return;
+      }
       void endRemote("failed", "ice");
     }, HANDSHAKE_TIMEOUT_MS);
     return () => {
@@ -1296,7 +1319,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const liveCallId = call.id;
     const remainingMs = ringTimeoutRemainingMs(call.createdAt, Date.now(), Date.now());
     const timeout = window.setTimeout(() => {
-      if (callRef.current?.id !== liveCallId || callRef.current.status !== "ringing" || isWalletPanel() || extensionOwnedCallId() === liveCallId) return;
+      if (callRef.current?.id !== liveCallId || callRef.current.status !== "ringing") return;
+      if (extensionOwnedCallId() === liveCallId) return;
+      if (isWalletPanel() && (bridgeOwnerController.isPending() || !engineRef.current)) return;
       if (phaseRef.current !== "incoming" && phaseRef.current !== "outgoing") return;
       void endRemote("timeout");
     }, remainingMs);
@@ -1326,6 +1351,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         toast.info("30 seconds remaining in this call");
       }
       if (isCallDurationExceeded(elapsed) && cutoffCallIdRef.current !== liveCallId) {
+        if (
+          !canEnforceAutomaticEnd({
+            callId: liveCallId,
+            hasLocalEngine: Boolean(engineRef.current),
+            extensionOwnedId: extensionOwnedCallId(),
+            bridgePending: bridgeOwnerController.isPending(),
+            isPanel: isWalletPanel(),
+          })
+        ) {
+          return;
+        }
         cutoffCallIdRef.current = liveCallId;
         toast.info("Call ended - 5 min limit reached");
         void endRemote("timeout");
@@ -1344,6 +1380,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const timeout = window.setTimeout(() => {
       if (callRef.current?.id !== liveCallId || phaseRef.current !== "active") return;
       if (cutoffCallIdRef.current === liveCallId) return;
+      if (
+        !canEnforceAutomaticEnd({
+          callId: liveCallId,
+          hasLocalEngine: Boolean(engineRef.current),
+          extensionOwnedId: extensionOwnedCallId(),
+          bridgePending: bridgeOwnerController.isPending(),
+          isPanel: isWalletPanel(),
+        })
+      ) {
+        return;
+      }
       cutoffCallIdRef.current = liveCallId;
       toast.info("Call ended - 5 min limit reached");
       void endRemote("timeout");
@@ -1922,24 +1969,23 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === "undefined" || window.parent === window) return;
     const ancestor = window.location.ancestorOrigins?.[0];
     if (!isPinnedExtensionOrigin(ancestor)) return;
+    const { generation, reqId } = bridgeOwnerController.beginQuery();
     const onOwnerMessage = (event: MessageEvent) => {
       if (event.source !== window.parent || event.origin !== ancestor) return;
       const data: unknown = event.data;
       if (typeof data !== "object" || data === null) return;
       const msg = data as Record<string, unknown>;
       if (msg.type !== "fazer/call-owner/state") return;
-      const rawId = msg.callId;
-      if (rawId === null) {
-        bridgeOwnedCallId = null;
-      } else if (typeof rawId === "string" && isUuid(rawId)) {
-        bridgeOwnedCallId = rawId;
-      }
+      bridgeOwnerController.applyMessage(
+        { callId: msg.callId, seq: msg.seq, reqId: msg.reqId },
+        generation,
+      );
     };
     window.addEventListener("message", onOwnerMessage);
-    window.parent.postMessage({ type: "fazer/call-owner/get" }, ancestor);
+    window.parent.postMessage({ type: "fazer/call-owner/get", reqId }, ancestor);
     return () => {
       window.removeEventListener("message", onOwnerMessage);
-      bridgeOwnedCallId = null;
+      bridgeOwnerController.reset({ status: "absent" });
     };
   }, [currentUserId]);
 
