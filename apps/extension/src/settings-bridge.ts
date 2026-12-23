@@ -1,5 +1,6 @@
 import { BRAND_PALETTES } from "./brand.ts";
 import { MIKA_KEY, MIKA_SIZE_KEY, mikaSize, validMikaSize } from "./mika.ts";
+import { EXTENSION_CALL_OWNER_MESSAGE, EXTENSION_OFFSCREEN_OWNER_SESSION_KEY } from "./offscreen-call-crypto.ts";
 import { postToFrame } from "./frame-post.ts";
 import { addStorageChangedListener, readLocalStorage, sendRuntimeMessage, writeLocalStorage } from "./extension-context.ts";
 import {
@@ -177,6 +178,35 @@ async function requestHostPermissionWithFallback(origins: string[], label: strin
  * It also relays the website's navigation requests - open the wallet in the browser's side
  * panel, or open the Orb Websites options tab - to the worker.
  */
+const CALL_OWNER_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type ParsedCallOwnerResponse =
+  | { status: "owned"; callId: string }
+  | { status: "absent"; callId: null }
+  | { status: "unknown"; callId: null };
+
+/**
+ * Classifies the worker's EXTENSION_CALL_OWNER_MESSAGE reply strictly.
+ * Only an authoritative `{ ok: true, callId: null }` means confirmed absent;
+ * transport failure, missing `ok: true`, `{ ok: false }`, or invalid payloads stay "unknown".
+ */
+export function parseCallOwnerResponse(response: unknown): ParsedCallOwnerResponse {
+  if (typeof response !== "object" || response === null) {
+    return { status: "unknown", callId: null };
+  }
+  const record = response as Record<string, unknown>;
+  if (record.ok !== true || !("callId" in record)) {
+    return { status: "unknown", callId: null };
+  }
+  if (record.callId === null) {
+    return { status: "absent", callId: null };
+  }
+  if (typeof record.callId === "string" && CALL_OWNER_UUID_RE.test(record.callId)) {
+    return { status: "owned", callId: record.callId };
+  }
+  return { status: "unknown", callId: null };
+}
+
 export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): void {
   function applySyncHint(): void {
     void readLocalStorage(SYNC_KEY).then((stored) => {
@@ -201,6 +231,25 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
     const stored = await readLocalStorage(MIKA_KEY);
     const companion = stored[MIKA_KEY] === true ? "mika" : "orb";
     postToFrame(frame, webOrigin, { type: "fazer/companion/state", companion });
+  }
+
+  let latestCallOwnerSeq = 0;
+  let appliedCallOwnerSeq = 0;
+
+  async function tellCallOwner(reqId?: number): Promise<void> {
+    const seq = ++latestCallOwnerSeq;
+    const response = await sendRuntimeMessage({ type: EXTENSION_CALL_OWNER_MESSAGE, query: true });
+    // Drop late async replies if a newer ownership query or storage event already resolved.
+    if (seq <= appliedCallOwnerSeq) return;
+    appliedCallOwnerSeq = seq;
+    const parsed = parseCallOwnerResponse(response);
+    postToFrame(frame, webOrigin, {
+      type: "fazer/call-owner/state",
+      status: parsed.status,
+      callId: parsed.callId,
+      seq,
+      ...(typeof reqId === "number" && Number.isFinite(reqId) ? { reqId } : {}),
+    });
   }
 
   async function readOrbSites(): Promise<OrbSitesPrefs> {
@@ -255,6 +304,11 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
       const keys = Object.keys(data);
       if (keys.length === 1 && data.type === ORB_OPEN_OPTIONS_MESSAGE) {
         void sendRuntimeMessage({ type: ORB_OPEN_OPTIONS_MESSAGE });
+      } else if (
+        data.type === "fazer/call-owner/get" &&
+        (keys.length === 1 || (keys.length === 2 && typeof data.reqId === "number" && Number.isFinite(data.reqId)))
+      ) {
+        void tellCallOwner(typeof data.reqId === "number" ? data.reqId : undefined);
       } else if (keys.length === 1 && data.type === "fazer/companion-size/get") {
         void tellSize();
       } else if (keys.length === 2 && data.type === "fazer/companion-size/set" && validMikaSize(data.size)) {
@@ -333,6 +387,10 @@ export function connectSettings(frame: HTMLIFrameElement, webOrigin: string): vo
   });
 
   addStorageChangedListener((changes, area) => {
+    if (area === "session" && EXTENSION_OFFSCREEN_OWNER_SESSION_KEY in changes) {
+      void tellCallOwner();
+      return;
+    }
     if (area !== "local") return;
     if (SYNC_KEY in changes) {
       const sync = asSyncHint(changes[SYNC_KEY].newValue);

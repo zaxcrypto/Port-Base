@@ -20,8 +20,20 @@ describe("call context cross-surface hardening", () => {
     assert.ok(source.includes("const inHandshake = ownsMedia &&"));
     assert.ok(source.includes("if (!wantsPoll || !ownsMedia) return;"));
     const timeout = source.slice(source.indexOf("const hardTimeout"), source.indexOf("}, HANDSHAKE_TIMEOUT_MS)"));
-    assert.match(timeout, /if \(!engineRef.current \|\| extensionOwnedCallId\(\) === callId\) return;\s*void endRemote/);
+    assert.match(timeout, /!canEnforceAutomaticEnd\([\s\S]*?hasLocalEngine:\s*Boolean\(engineRef\.current\)[\s\S]*?void endRemote/);
     assert.ok(!timeout.includes("toast.error"));
+  });
+
+  it("issue #105: keeps passive panel ownership across /wallet navigation and validates parent owner bridge", () => {
+    assert.ok(source.includes("isPinnedExtensionOrigin(window.location.ancestorOrigins?.[0])"));
+    assert.ok(source.includes('if (event.source !== window.parent || event.origin !== ancestor) return;'));
+    assert.ok(source.includes('if (msg.type !== "fazer/call-owner/state") return;'));
+    assert.ok(source.includes("bridgeOwnerController.applyMessage("));
+    assert.ok(
+      source.includes(
+        "if (isWalletPanel() && (bridgeOwnerController.isUnconfirmed() || !engineRef.current)) return;",
+      ),
+    );
   });
 
   it("never lets a ringing ledger response downgrade accept progress", () => {
