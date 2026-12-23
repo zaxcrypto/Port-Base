@@ -115,6 +115,50 @@ describe("readBaseCatalogStockBalances", () => {
     await readBaseCatalogStockBalances(WALLET as never, [asset(2, "NVDAc")]);
     expect(mocks.multicall).toHaveBeenCalledTimes(2);
   });
+
+  it("preserves previous cached token balance on partial failure and retries next read immediately", async () => {
+    const { readBaseCatalogStockBalances } = await importFresh();
+    const assets = [asset(1, "TSLAc"), asset(2, "NVDAc")];
+    mockBalances([500_000_000n, 300_000_000n]);
+    const initial = await readBaseCatalogStockBalances(WALLET as never, assets);
+    expect(initial.TSLAc).toBeCloseTo(5);
+
+    // Expire TTL, then fail only TSLAc leg.
+    const realNow = Date.now;
+    Date.now = () => realNow() + 20_000;
+    try {
+      mocks.multicall.mockImplementationOnce(async () => [
+        { status: "failure", result: undefined },
+        { status: "success", result: 400_000_000n },
+      ]);
+      const degraded = await readBaseCatalogStockBalances(WALLET as never, assets);
+      expect(degraded.TSLAc).toBeCloseTo(5);
+      expect(degraded.NVDAc).toBeCloseTo(4);
+
+      // Next read must retry immediately (partial failure was not pinned for full TTL).
+      mocks.multicall.mockImplementationOnce(async () => [
+        { status: "success", result: 600_000_000n },
+        { status: "success", result: 400_000_000n },
+      ]);
+      const recovered = await readBaseCatalogStockBalances(WALLET as never, assets);
+      expect(recovered.TSLAc).toBeCloseTo(6);
+      expect(mocks.multicall).toHaveBeenCalledTimes(3);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it("throws instead of caching all zeros when every catalog leg fails", async () => {
+    const { readBaseCatalogStockBalances } = await importFresh();
+    const assets = [asset(1, "TSLAc"), asset(2, "NVDAc")];
+    mocks.multicall.mockImplementationOnce(async () => [
+      { status: "failure", result: undefined },
+      { status: "failure", result: undefined },
+    ]);
+    await expect(readBaseCatalogStockBalances(WALLET as never, assets)).rejects.toThrow(
+      /no successful legs/i,
+    );
+  });
 });
 
 describe("detectBaseTokenHoldings", () => {
