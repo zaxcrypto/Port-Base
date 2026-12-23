@@ -955,7 +955,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       <div className="mt-auto pt-2 md:mt-4 md:pt-0">
         <NumericKeypad
           value={amount}
-          onChange={(next) => { setExecuteError(null); setAmount(next); }}
+          onChange={(next) => { setExecuteError(null); setQuoteError(null); setAmount(next); }}
           balance={sellAsset ? (sellAsset.symbol === "ETH" ? Math.max(0, sellAsset.balance - ETH_SEND_GAS_BUFFER) : sellAsset.balance) : 0}
           decimals={sellAsset ? Math.min(sellAsset.decimals, 8) : 8}
           disabled={!sellAsset || !buyAsset}
@@ -965,6 +965,11 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
           <button type="button" onClick={clearDraft} className="mt-2 w-full cursor-pointer text-center text-[12px] font-medium text-muted-foreground hover:text-foreground transition-colors">
             Clear
           </button>
+        ) : null}
+        {quoteError ? (
+          <p role="alert" className="mt-2 text-center text-[13px] font-medium text-destructive">
+            {quoteError}
+          </p>
         ) : null}
         <button type="button" disabled={!amountValid || belowMinSwap || quoteLoading || stocksLoading} onClick={() => void review()} className="mt-4 h-12 w-full cursor-pointer rounded-full bg-theme-btn text-[15px] font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">
         {belowMinSwap ? `Minimum swap is ${MIN_SWAP_AMOUNT_USD.toFixed(2)}` : quoteLoading ? <span className="inline-flex items-center gap-2"><RotateCw className="size-4 animate-spin" /> Getting Quote</span> : "Review Swap"}
