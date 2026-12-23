@@ -989,18 +989,16 @@ contract FazerMultiEscrowTest is Test {
         assertEq(bob.balance, 1 ether);
     }
 
-    function test_native_refundToRejectingSenderStaysHeld() public {
+    function test_native_refundToRejectingSenderCreditsPendingWithdrawal() public {
         RejectingReceiver rejecting = new RejectingReceiver();
         vm.deal(address(rejecting), 1 ether);
         uint256 id = rejecting.depositNative{value: 1 ether}(escrow, 1 ether, 0, RECIPIENT, DELAY);
         vm.warp(vm.getBlockTimestamp() + DELAY);
 
-        vm.expectRevert(
-            abi.encodeWithSelector(FazerMultiEscrow.NativeTransferFailed.selector, address(rejecting))
-        );
         escrow.refund(id);
-        assertEq(uint8(escrow.getDeposit(id).status), uint8(FazerMultiEscrow.Status.Held));
-        assertEq(escrow.heldTotal(NATIVE), 1 ether);
+        assertEq(uint8(escrow.getDeposit(id).status), uint8(FazerMultiEscrow.Status.Refunded));
+        assertEq(escrow.heldTotal(NATIVE), 0);
+        assertEq(escrow.pendingNativeWithdrawals(address(rejecting)), 1 ether);
     }
 
     function test_native_reentrantReceiverCannotReenterClaim() public {

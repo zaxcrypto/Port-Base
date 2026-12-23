@@ -25,7 +25,11 @@ import {IEIP3009} from "./interfaces/IEIP3009.sol";
 /// claim signed for one deployment or chain can never be replayed on another.
 /// @dev Fees are deducted: the sender pays `total`, the recipient gets `total - fee` (of what was
 /// received). A deposit's fee stays in escrow with it and goes to the treasury on claim, or back to the
-/// sender on refund. MAX_FEE_BPS caps every fee on-chain. Refunds keep working while paused.
+/// sender on refund. Standard sends cap fees at `MAX_FEE_BPS` (1%), while EIP-3009 gasless auth sends
+/// allow up to `1% + MAX_AUTH_GAS_FEE` (`0.10 USDC`, assuming 6-decimal USDC). `fee = 0` is
+/// intentionally supported for sponsored, free, and testnet flows. Only standard ERC-20 tokens
+/// (non-rebasing, non-fee-on-transfer) are intended to be allow-listed. Refunds keep working while
+/// paused, and failed native ETH refunds fall back to `pendingNativeWithdrawals`.
 /// @dev Passwords are not on-chain: the backend refuses to sign a claim until the claimer proves the
 /// password (scrypt + lockout), exactly as with DotsPayEscrow.
 contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
@@ -103,6 +107,10 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
     /// balance of that asset can never be lower.
     mapping(address token => uint256 held) public heldTotal;
 
+    /// @notice Native ETH owed to recipients whose direct refund transfer reverted (e.g., smart contract
+    /// wallets without a payable receive/fallback function). Pullable via `withdrawPendingNative`.
+    mapping(address recipient => uint256 amount) public pendingNativeWithdrawals;
+
     mapping(uint256 depositId => Deposit) private _deposits;
 
     event Deposited(
@@ -123,6 +131,8 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
     event TokenAllowed(address indexed token, bool allowed);
     event TreasuryUpdated(address indexed previousTreasury, address indexed newTreasury);
     event RelayerUpdated(address indexed relayer, bool allowed);
+    event NativeWithdrawalPending(address indexed recipient, uint256 amount);
+    event PendingNativeWithdrawn(address indexed recipient, address indexed to, uint256 amount);
 
     error TokenNotAllowed(address token);
     error ZeroAmount();
@@ -143,6 +153,7 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
     error UnexpectedNativeValue(uint256 sent);
     error NativeNotSupported();
     error NativeTransferFailed(address to);
+    error RenounceOwnershipDisabled();
 
     modifier onlyRelayer() {
         if (!isRelayer[msg.sender]) revert UnauthorizedRelayer(msg.sender);
@@ -315,7 +326,23 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         uint256 total = d.amount + d.fee;
         heldTotal[token] -= total;
         emit Refunded(depositId, d.sender);
-        _sendOut(token, d.sender, total);
+        if (token == NATIVE) {
+            _sendNativeRefundOrPending(d.sender, total);
+        } else {
+            _sendOut(token, d.sender, total);
+        }
+    }
+
+    /// @notice Pull native ETH credited after a reverting direct refund transfer.
+    function withdrawPendingNative() external nonReentrant {
+        _withdrawPendingNativeTo(msg.sender);
+    }
+
+    /// @notice Pull native ETH credited after a reverting direct refund transfer to `to`.
+    /// Useful for contract wallets that can call out but cannot receive native ETH directly.
+    function withdrawPendingNativeTo(address to) external nonReentrant {
+        if (to == address(0)) revert ZeroAddress();
+        _withdrawPendingNativeTo(to);
     }
 
     function getDeposit(uint256 depositId) external view returns (Deposit memory) {
@@ -386,6 +413,11 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         _unpause();
     }
 
+    /// @notice Disabled so a paused escrow can never become permanently unrecoverable.
+    function renounceOwnership() public pure override {
+        revert RenounceOwnershipDisabled();
+    }
+
     /// @dev Takes `total` of `token` from the caller and returns what actually arrived.
     function _pullIn(address token, uint256 total) private returns (uint256 received) {
         if (token == NATIVE) {
@@ -407,6 +439,25 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         } else {
             IERC20(token).safeTransfer(to, amount);
         }
+    }
+
+    function _sendNativeRefundOrPending(address recipient, uint256 amount) private {
+        if (amount == 0) return;
+        (bool ok,) = recipient.call{value: amount}("");
+        if (!ok) {
+            pendingNativeWithdrawals[recipient] += amount;
+            emit NativeWithdrawalPending(recipient, amount);
+        }
+    }
+
+    function _withdrawPendingNativeTo(address to) private {
+        uint256 amount = pendingNativeWithdrawals[msg.sender];
+        if (amount == 0) revert ZeroAmount();
+        // CEI: clear pending balance before external native transfer.
+        pendingNativeWithdrawals[msg.sender] = 0;
+        emit PendingNativeWithdrawn(msg.sender, to, amount);
+        (bool ok,) = to.call{value: amount}("");
+        if (!ok) revert NativeTransferFailed(to);
     }
 
     function _record(
