@@ -1,14 +1,20 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/client";
-import { clientIp, rateLimit, rateLimited } from "@/lib/rate-limit";
 
-function createInMemoryRateLimitDb() {
+const state = vi.hoisted(() => {
   const buckets = new Map<string, number>();
+  let dbOps = 0;
+  let activeCallsInvoked = 0;
+  let startCallInvoked = 0;
+  let iceFetchInvoked = 0;
+  let currentUser: { id: string } | Response = { id: "user-1" };
+
   const db = {
     insert: () => ({
       values: (val: { key: string; windowStart: Date; count: number }) => ({
         onConflictDoUpdate: () => ({
           returning: async () => {
+            dbOps += 1;
             const k = `${val.key}:${val.windowStart.getTime()}`;
             const next = (buckets.get(k) ?? 0) + 1;
             buckets.set(k, next);
@@ -17,104 +23,231 @@ function createInMemoryRateLimitDb() {
         }),
       }),
     }),
-    delete: () => ({ where: async () => [] }),
+    delete: () => ({
+      where: async () => {
+        dbOps += 1;
+        return [];
+      },
+    }),
   } as unknown as Database;
 
-  return { db, reset: () => buckets.clear() };
+  return {
+    db,
+    reset() {
+      buckets.clear();
+      dbOps = 0;
+      activeCallsInvoked = 0;
+      startCallInvoked = 0;
+      iceFetchInvoked = 0;
+      currentUser = { id: "user-1" };
+    },
+    setUser(user: { id: string } | Response) {
+      currentUser = user;
+    },
+    getUser: () => currentUser,
+    getCounts: () => ({ dbOps, activeCallsInvoked, startCallInvoked, iceFetchInvoked }),
+    incActive: () => {
+      activeCallsInvoked += 1;
+    },
+    incStart: () => {
+      startCallInvoked += 1;
+    },
+    incIce: () => {
+      iceFetchInvoked += 1;
+    },
+  };
+});
+
+vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("@/db/client", () => ({ db: () => state.db, ensureDbWarm: async () => {} }));
+vi.mock("@/lib/session", () => ({ requireUser: async () => state.getUser() }));
+vi.mock("@/lib/mock-mode", () => ({ mockMode: () => false }));
+vi.mock("@/lib/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/env")>();
+  return {
+    ...actual,
+    cloudflareTurnEnv: () => ({ CLOUDFLARE_TURN_KEY_ID: "test-key", CLOUDFLARE_TURN_API_TOKEN: "test-token" }),
+  };
+});
+vi.mock("@/lib/chat-calls", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/chat-calls")>();
+  return {
+    ...actual,
+    getActiveCall: async () => {
+      state.incActive();
+      return null;
+    },
+    startCall: async () => {
+      state.incStart();
+      return {
+        ok: true,
+        value: {
+          id: "11111111-1111-4111-8111-111111111111",
+          conversationId: "22222222-2222-4222-8222-222222222222",
+          callerId: "caller",
+          calleeId: "callee",
+          callerKeyVersion: 1,
+          calleeKeyVersion: 1,
+          status: "ringing",
+          createdAt: new Date("2026-12-23T12:00:00.000Z"),
+          acceptedAt: null,
+          connectedAt: null,
+          endedAt: null,
+          endReason: null,
+          endDetail: null,
+        },
+      };
+    },
+  };
+});
+vi.mock("@/lib/chat-server", () => ({
+  getOrDefaultChatSettings: async () => ({ showOnlineStatus: true }),
+  hydrateChatPeers: async () => new Map(),
+}));
+vi.mock("@/lib/chat-events", () => ({
+  isUserOnline: () => true,
+}));
+
+import { GET as activeGet } from "./active/route";
+import { POST as callsPost } from "./route";
+import { GET as iceGet } from "./ice/route";
+
+const VALID_START_BODY = JSON.stringify({
+  conversationId: "22222222-2222-4222-8222-222222222222",
+  callerKeyVersion: 1,
+  calleeKeyVersion: 1,
+});
+
+function req(url: string, opts: { method?: string; ip?: string; xff?: string; body?: string } = {}) {
+  const headers = new Headers({ "content-type": "application/json" });
+  if (opts.ip) headers.set("x-real-ip", opts.ip);
+  if (opts.xff) headers.set("x-forwarded-for", opts.xff);
+  return new Request(url, { method: opts.method ?? "GET", headers, body: opts.body });
 }
 
-async function checkCallLimit(
-  db: Database,
-  route: { ns: string; userLimit: number; ipLimit: number; unauthLimit: number },
-  userId: string | null,
-  headers: Headers,
-  now: Date,
-): Promise<Response | null> {
-  const ip = clientIp(headers);
-  if (!userId) {
-    const res = await rateLimit(db, `${route.ns}:unauth:ip:${ip}`, { limit: route.unauthLimit, windowMs: 60_000, now });
-    return res.ok ? null : rateLimited(res.retryAfterSeconds);
-  }
-  const uRes = await rateLimit(db, `${route.ns}:u:${userId}`, { limit: route.userLimit, windowMs: 60_000, now });
-  if (!uRes.ok) return rateLimited(uRes.retryAfterSeconds);
-  const ipRes = await rateLimit(db, `${route.ns}:ip:${ip}`, { limit: route.ipLimit, windowMs: 60_000, now });
-  return ipRes.ok ? null : rateLimited(ipRes.retryAfterSeconds);
-}
-
-const ROUTES = {
-  active: { ns: "chat-call-read", userLimit: 60, ipLimit: 600, unauthLimit: 60 },
-  create: { ns: "chat-call", userLimit: 20, ipLimit: 200, unauthLimit: 30 },
-  ice: { ns: "chat-call-ice", userLimit: 30, ipLimit: 300, unauthLimit: 30 },
-} as const;
-
-describe("#107 shared-NAT call rate limiting", () => {
-  const store = createInMemoryRateLimitDb();
-  const now = new Date("2026-12-23T12:00:15.000Z");
-
+describe("#107 real route handler rate-limit tests", () => {
   beforeEach(() => {
-    store.reset();
+    state.reset();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-23T12:00:15.000Z"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        state.incIce();
+        return new Response(JSON.stringify({ iceServers: [{ urls: "stun:stun.example.com:3478" }] }), { status: 200 });
+      }),
+    );
   });
 
-  it("allows 100 signed-in users behind one IPv4 NAT and 50 call pairs with zero 429s", async () => {
-    const natHeaders = new Headers({ "x-real-ip": "203.0.113.42" });
-    let active429 = 0;
-    let create429 = 0;
-    let ice429 = 0;
-
-    for (let i = 0; i < 100; i += 1) {
-      if (await checkCallLimit(store.db, ROUTES.active, `user-${i}`, natHeaders, now)) active429 += 1;
-      if (await checkCallLimit(store.db, ROUTES.ice, `user-${i}`, natHeaders, now)) ice429 += 1;
-    }
-    for (let i = 0; i < 50; i += 1) {
-      if (await checkCallLimit(store.db, ROUTES.create, `caller-${i}`, natHeaders, now)) create429 += 1;
-    }
-
-    expect({ active429, create429, ice429 }).toEqual({ active429: 0, create429: 0, ice429: 0 });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
-  it("groups IPv6 addresses by /64 prefix and ignores forged x-forwarded-for headers", async () => {
-    const h1 = new Headers({
-      "x-real-ip": "2001:db8:abcd:0001::1",
-      "x-forwarded-for": "198.51.100.99",
-    });
-    const h2 = new Headers({
-      "x-real-ip": "2001:db8:abcd:0001::ffff",
-      "x-forwarded-for": "192.0.2.77",
-    });
-    expect(clientIp(h1)).toBe("2001:0db8:abcd:0001::/64");
-    expect(clientIp(h2)).toBe("2001:0db8:abcd:0001::/64");
+  it("allows 100 distinct authenticated users behind one NAT IP on real GET /active, 50 POST /calls, and 100 GET /ice", async () => {
+    const sharedIp = "203.0.113.10";
 
-    // Exhaust unauth bucket across two hosts in the same /64.
-    let throttled = 0;
-    for (let i = 0; i < 31; i += 1) {
-      const res = await checkCallLimit(store.db, ROUTES.create, null, i % 2 === 0 ? h1 : h2, now);
-      if (res?.status === 429) throttled += 1;
+    for (let i = 0; i < 100; i++) {
+      state.setUser({ id: `user-${i}` });
+      const res = await activeGet(req("http://127.0.0.1:3000/api/chat/calls/active", { ip: sharedIp }));
+      expect(res.status).toBe(200);
     }
-    expect(throttled).toBe(1);
+
+    for (let i = 0; i < 50; i++) {
+      state.setUser({ id: `user-${i}` });
+      const res = await callsPost(
+        req("http://127.0.0.1:3000/api/chat/calls", { method: "POST", ip: sharedIp, body: VALID_START_BODY }),
+      );
+      expect(res.status).toBe(201);
+    }
+
+    for (let i = 0; i < 100; i++) {
+      state.setUser({ id: `user-${i}` });
+      const res = await iceGet(req("http://127.0.0.1:3000/api/chat/calls/ice", { ip: sharedIp }));
+      expect(res.status).toBe(200);
+    }
+
+    const counts = state.getCounts();
+    expect(counts.activeCallsInvoked).toBe(100);
+    expect(counts.startCallInvoked).toBe(50);
+    expect(counts.iceFetchInvoked).toBe(100);
   });
 
-  it("throttles a single abusive caller with 429 + Retry-After without starving a peer on the same IP", async () => {
-    const natHeaders = new Headers({ "x-real-ip": "203.0.113.42" });
-    for (let i = 0; i < 20; i += 1) {
-      expect(await checkCallLimit(store.db, ROUTES.create, "abuser", natHeaders, now)).toBeNull();
+  it("throttles one abusive account with 429 + Retry-After and zero provider calls while a peer on the same IP succeeds", async () => {
+    const sharedIp = "203.0.113.42";
+    state.setUser({ id: "abuser" });
+    for (let i = 0; i < 20; i++) {
+      const ok = await callsPost(
+        req("http://127.0.0.1:3000/api/chat/calls", { method: "POST", ip: sharedIp, body: VALID_START_BODY }),
+      );
+      expect(ok.status).toBe(201);
     }
-    const blocked = await checkCallLimit(store.db, ROUTES.create, "abuser", natHeaders, now);
-    expect(blocked?.status).toBe(429);
-    expect(Number(blocked?.headers.get("retry-after"))).toBeGreaterThan(0);
+    const before = state.getCounts().startCallInvoked;
+    const blocked = await callsPost(
+      req("http://127.0.0.1:3000/api/chat/calls", { method: "POST", ip: sharedIp, body: VALID_START_BODY }),
+    );
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(state.getCounts().startCallInvoked).toBe(before);
 
-    // Peer behind the exact same NAT IP is unaffected.
-    const peer = await checkCallLimit(store.db, ROUTES.create, "legit-peer", natHeaders, now);
-    expect(peer).toBeNull();
+    // Peer behind the exact same NAT IP succeeds cleanly.
+    state.setUser({ id: "peer" });
+    const peerOk = await callsPost(
+      req("http://127.0.0.1:3000/api/chat/calls", { method: "POST", ip: sharedIp, body: VALID_START_BODY }),
+    );
+    expect(peerOk.status).toBe(201);
+    expect(state.getCounts().startCallInvoked).toBe(before + 1);
   });
 
-  it("resets per-user limits on window rollover", async () => {
-    const natHeaders = new Headers({ "x-real-ip": "203.0.113.42" });
-    for (let i = 0; i < 20; i += 1) {
-      expect(await checkCallLimit(store.db, ROUTES.create, "caller-x", natHeaders, now)).toBeNull();
+  it("keeps unauthenticated POST /calls strictly capped at 20/min and ignores spoofed x-forwarded-for", async () => {
+    state.setUser(new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Sign in" } }), { status: 401 }));
+    for (let i = 0; i < 20; i++) {
+      const res = await callsPost(
+        req("http://127.0.0.1:3000/api/chat/calls", {
+          method: "POST",
+          ip: "198.51.100.7",
+          xff: `10.0.0.${i + 1}`,
+          body: VALID_START_BODY,
+        }),
+      );
+      expect(res.status).toBe(401);
     }
-    expect((await checkCallLimit(store.db, ROUTES.create, "caller-x", natHeaders, now))?.status).toBe(429);
+    const throttled = await callsPost(
+      req("http://127.0.0.1:3000/api/chat/calls", {
+        method: "POST",
+        ip: "198.51.100.7",
+        xff: "10.0.0.250",
+        body: VALID_START_BODY,
+      }),
+    );
+    expect(throttled.status).toBe(429);
+    expect(state.getCounts().startCallInvoked).toBe(0);
+  });
 
-    const nextWindow = new Date(now.getTime() + 60_000);
-    expect(await checkCallLimit(store.db, ROUTES.create, "caller-x", natHeaders, nextWindow)).toBeNull();
+  it("enforces aggregate IP cap on /active and recovers cleanly after window rollover", async () => {
+    const sharedIp = "2001:db8:abcd:1234::1";
+    // 10 distinct users * 60 reads each = 600 reads filling the aggregate IP ceiling.
+    for (let u = 0; u < 10; u++) {
+      state.setUser({ id: `nat-u-${u}` });
+      for (let r = 0; r < 60; r++) {
+        const res = await activeGet(req("http://127.0.0.1:3000/api/chat/calls/active", { ip: sharedIp }));
+        expect(res.status).toBe(200);
+      }
+    }
+    const before = state.getCounts().activeCallsInvoked;
+    state.setUser({ id: "nat-u-11" });
+    // Same IPv6 /64 prefix shares the aggregate ceiling.
+    const capped = await activeGet(
+      req("http://127.0.0.1:3000/api/chat/calls/active", { ip: "2001:db8:abcd:1234::9999" }),
+    );
+    expect(capped.status).toBe(429);
+    expect(state.getCounts().activeCallsInvoked).toBe(before);
+
+    // Advance past the 1-minute window -> succeeds again.
+    vi.advanceTimersByTime(60_000);
+    const recovered = await activeGet(
+      req("http://127.0.0.1:3000/api/chat/calls/active", { ip: "2001:db8:abcd:1234::9999" }),
+    );
+    expect(recovered.status).toBe(200);
   });
 });

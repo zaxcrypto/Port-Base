@@ -16,7 +16,7 @@ async function handlePost(request: Request) {
   const ip = clientIp(request.headers as Headers);
   const user = await requireUser();
   if (user instanceof Response) {
-    const unauthLimited = await limitRequest(`chat-call:unauth:ip:${ip}`, 30);
+    const unauthLimited = await limitRequest(`chat-call:unauth:ip:${ip}`, 20);
     return unauthLimited ?? user;
   }
   // Check verified session user bucket first so one abusive caller cannot exhaust the shared-NAT IP ceiling.
