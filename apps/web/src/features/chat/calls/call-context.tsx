@@ -7,8 +7,10 @@ import { isExactAppLockExemptPath } from "@/lib/app-lock-state";
 import { callSignalAad, decryptCallSignal, encryptCallSignal, type CallSignalPayload } from "@/lib/chat-crypto";
 import {
   BridgeOwnerController,
+  MAX_OWNER_REQUERIES,
   canAttemptCalleeAccept,
   canEnforceAutomaticEnd,
+  claimAndRecheckWebLease,
 } from "./call-owner-state";
 import { isPinnedExtensionOrigin } from "@/lib/fazer-extension-ids";
 import { useOnAnotherSite } from "@/lib/on-another-site";
@@ -1027,11 +1029,19 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       canAttemptCalleeAccept({
         callId: live.id,
         extensionOwnedId: extensionOwnedCallId(),
-        bridgePending: bridgeOwnerController.isPending(),
+        bridgeUnconfirmed: bridgeOwnerController.isUnconfirmed(),
         isPanel: isWalletPanel(),
       });
-    if (!canAccept()) return;
-    if (!(await claimWebCallOwner(live.id)) || !canAccept()) return;
+    const leased = await claimAndRecheckWebLease({
+      callId: live.id,
+      claim: claimWebCallOwner,
+      release: (id) => {
+        stopWebOwnerHeartbeat();
+        releaseWebCallOwner(id);
+      },
+      canAccept,
+    });
+    if (!leased) return;
     // The visible lease must outlive a slow mic prompt and the whole connected call. The held
     // Web Lock is authoritative; this heartbeat covers browsers without Web Locks and keeps the
     // localStorage diagnostic record fresh for other tabs.
@@ -1299,7 +1309,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           callId,
           hasLocalEngine: Boolean(engineRef.current),
           extensionOwnedId: extensionOwnedCallId(),
-          bridgePending: bridgeOwnerController.isPending(),
+          bridgeUnconfirmed: bridgeOwnerController.isUnconfirmed(),
           isPanel: isWalletPanel(),
         })
       ) {
@@ -1321,7 +1331,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const timeout = window.setTimeout(() => {
       if (callRef.current?.id !== liveCallId || callRef.current.status !== "ringing") return;
       if (extensionOwnedCallId() === liveCallId) return;
-      if (isWalletPanel() && (bridgeOwnerController.isPending() || !engineRef.current)) return;
+      if (isWalletPanel() && (bridgeOwnerController.isUnconfirmed() || !engineRef.current)) return;
       if (phaseRef.current !== "incoming" && phaseRef.current !== "outgoing") return;
       void endRemote("timeout");
     }, remainingMs);
@@ -1356,7 +1366,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             callId: liveCallId,
             hasLocalEngine: Boolean(engineRef.current),
             extensionOwnedId: extensionOwnedCallId(),
-            bridgePending: bridgeOwnerController.isPending(),
+            bridgeUnconfirmed: bridgeOwnerController.isUnconfirmed(),
             isPanel: isWalletPanel(),
           })
         ) {
@@ -1385,7 +1395,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           callId: liveCallId,
           hasLocalEngine: Boolean(engineRef.current),
           extensionOwnedId: extensionOwnedCallId(),
-          bridgePending: bridgeOwnerController.isPending(),
+          bridgeUnconfirmed: bridgeOwnerController.isUnconfirmed(),
           isPanel: isWalletPanel(),
         })
       ) {
@@ -1969,7 +1979,18 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === "undefined" || window.parent === window) return;
     const ancestor = window.location.ancestorOrigins?.[0];
     if (!isPinnedExtensionOrigin(ancestor)) return;
-    const { generation, reqId } = bridgeOwnerController.beginQuery();
+    let retriesLeft = MAX_OWNER_REQUERIES;
+    let activeGeneration = 0;
+    const onTimeout = () => {
+      if (retriesLeft <= 0) return;
+      retriesLeft -= 1;
+      const nextReqId = bridgeOwnerController.requery(activeGeneration, onTimeout);
+      if (nextReqId !== null) {
+        window.parent.postMessage({ type: "fazer/call-owner/get", reqId: nextReqId }, ancestor);
+      }
+    };
+    const { generation, reqId } = bridgeOwnerController.beginQuery(onTimeout);
+    activeGeneration = generation;
     const onOwnerMessage = (event: MessageEvent) => {
       if (event.source !== window.parent || event.origin !== ancestor) return;
       const data: unknown = event.data;

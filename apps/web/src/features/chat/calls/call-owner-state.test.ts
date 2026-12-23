@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BridgeOwnerController,
+  OWNER_QUERY_TIMEOUT_MS,
   canAttemptCalleeAccept,
   canEnforceAutomaticEnd,
-  OWNER_QUERY_TIMEOUT_MS,
+  claimAndRecheckWebLease,
 } from "./call-owner-state";
 
 const CALL_A = "11111111-1111-4111-8111-111111111111";
@@ -25,24 +26,20 @@ describe("#105 BridgeOwnerController race protection", () => {
       canAttemptCalleeAccept({
         callId: CALL_B,
         extensionOwnedId: ctrl.ownedCallId(),
-        bridgePending: ctrl.isPending(),
+        bridgeUnconfirmed: ctrl.isUnconfirmed(),
         isPanel: true,
       }),
     ).toBe(false);
 
-    // Newer push event for call B arrives first with seq 2.
     expect(ctrl.applyMessage({ callId: CALL_B, seq: 2 }, generation)).toBe(true);
     expect(ctrl.getState()).toEqual({ status: "owned", callId: CALL_B });
 
-    // Delayed initial lookup reply for call A (seq 1) must be ignored.
     expect(ctrl.applyMessage({ callId: CALL_A, seq: 1, reqId }, generation)).toBe(false);
     expect(ctrl.ownedCallId()).toBe(CALL_B);
 
-    // Delayed null reply (seq 1) must NOT clear call B.
     expect(ctrl.applyMessage({ callId: null, seq: 1, reqId }, generation)).toBe(false);
     expect(ctrl.ownedCallId()).toBe(CALL_B);
 
-    // Newer explicit release (seq 3) clears cleanly to confirmed absent.
     expect(ctrl.applyMessage({ callId: null, seq: 3 }, generation)).toBe(true);
     expect(ctrl.isConfirmedAbsent()).toBe(true);
   });
@@ -55,57 +52,98 @@ describe("#105 BridgeOwnerController race protection", () => {
     expect(ctrl.ownedCallId()).toBeNull();
   });
 
-  it("recovers from a missing owner response after OWNER_QUERY_TIMEOUT_MS", () => {
+  it("transitions pending -> unknown (never absent) on timeout and accepts delayed owner reply afterward", () => {
+    let timedOut = 0;
     const ctrl = new BridgeOwnerController();
-    ctrl.beginQuery();
+    const { generation, reqId } = ctrl.beginQuery(() => {
+      timedOut += 1;
+    });
     expect(ctrl.isPending()).toBe(true);
-    vi.advanceTimersByTime(OWNER_QUERY_TIMEOUT_MS - 1);
-    expect(ctrl.isPending()).toBe(true);
-    vi.advanceTimersByTime(1);
-    expect(ctrl.isConfirmedAbsent()).toBe(true);
+    vi.advanceTimersByTime(OWNER_QUERY_TIMEOUT_MS);
+    expect(timedOut).toBe(1);
+    expect(ctrl.isUnknown()).toBe(true);
+    expect(ctrl.isConfirmedAbsent()).toBe(false);
+    expect(ctrl.isUnconfirmed()).toBe(true);
+    expect(
+      canAttemptCalleeAccept({
+        callId: CALL_B,
+        extensionOwnedId: ctrl.ownedCallId(),
+        bridgeUnconfirmed: ctrl.isUnconfirmed(),
+        isPanel: true,
+      }),
+    ).toBe(false);
+
+    // Delayed owner reply arriving AFTER timeout cleanly moves unknown -> owned.
+    expect(ctrl.applyMessage({ callId: CALL_B, seq: 1, reqId }, generation)).toBe(true);
+    expect(ctrl.ownedCallId()).toBe(CALL_B);
+    expect(ctrl.isUnconfirmed()).toBe(false);
   });
 
-  it("gates automatic end strictly on local engine ownership and never fires from a mirror", () => {
-    // Mirror with no engine -> never auto-ends.
+  it("releases a newly acquired web lease when ownership changes while awaiting claim", async () => {
+    const ctrl = new BridgeOwnerController();
+    const { generation } = ctrl.beginQuery();
+    ctrl.applyMessage({ callId: null, seq: 1 }, generation);
+    expect(ctrl.isConfirmedAbsent()).toBe(true);
+
+    const released: string[] = [];
+    const leased = await claimAndRecheckWebLease({
+      callId: CALL_B,
+      claim: async () => {
+        // Simulate offscreen extension taking ownership while claimWebCallOwner is awaited.
+        ctrl.applyMessage({ callId: CALL_B, seq: 2 }, generation);
+        return true;
+      },
+      release: (id) => released.push(id),
+      canAccept: () =>
+        canAttemptCalleeAccept({
+          callId: CALL_B,
+          extensionOwnedId: ctrl.ownedCallId(),
+          bridgeUnconfirmed: ctrl.isUnconfirmed(),
+          isPanel: true,
+        }),
+    });
+
+    expect(leased).toBe(false);
+    expect(released).toEqual([CALL_B]);
+  });
+
+  it("gates automatic end strictly on confirmed local engine ownership and never fires from a mirror or unknown state", () => {
     expect(
       canEnforceAutomaticEnd({
         callId: CALL_B,
         hasLocalEngine: false,
         extensionOwnedId: CALL_B,
-        bridgePending: false,
+        bridgeUnconfirmed: false,
         isPanel: true,
       }),
     ).toBe(false);
 
-    // Panel awaiting owner lookup -> never auto-ends.
     expect(
       canEnforceAutomaticEnd({
         callId: CALL_B,
         hasLocalEngine: true,
         extensionOwnedId: null,
-        bridgePending: true,
+        bridgeUnconfirmed: true,
         isPanel: true,
       }),
     ).toBe(false);
 
-    // Panel where owner is confirmed absent and local engine owns the call -> MAY auto-end.
     expect(
       canEnforceAutomaticEnd({
         callId: CALL_B,
         hasLocalEngine: true,
         extensionOwnedId: null,
-        bridgePending: false,
+        bridgeUnconfirmed: false,
         isPanel: true,
       }),
     ).toBe(true);
 
-    // Top-level tab owning the call -> MAY auto-end.
     expect(
       canEnforceAutomaticEnd({
         callId: CALL_B,
         hasLocalEngine: true,
         extensionOwnedId: null,
-        bridgePending: false,
+        bridgeUnconfirmed: false,
         isPanel: false,
       }),
     ).toBe(true);

@@ -31,7 +31,7 @@ describe("call context cross-surface hardening", () => {
     assert.ok(source.includes("bridgeOwnerController.applyMessage("));
     assert.ok(
       source.includes(
-        "if (isWalletPanel() && (bridgeOwnerController.isPending() || !engineRef.current)) return;",
+        "if (isWalletPanel() && (bridgeOwnerController.isUnconfirmed() || !engineRef.current)) return;",
       ),
     );
   });
