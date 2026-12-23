@@ -61,7 +61,8 @@ describe("network mode isolation", () => {
   });
 
   it("the shared fetch layer partitions cache and in-flight keys by network mode", () => {
-    expect(sharedFetchSrc).toContain("return `${readNetworkMode()}:${url}`;");
+    expect(sharedFetchSrc).toContain("const mode = opts?.mode ?? readNetworkMode();");
+    expect(sharedFetchSrc).toContain("return `${userScope}\\0${mode}\\0${probeTag}\\0${url}`;");
   });
 
   it("the mode toggle survives transient Circle validation blips for existing wallets", () => {
