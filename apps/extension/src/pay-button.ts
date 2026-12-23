@@ -228,7 +228,7 @@ button:hover {
 }
 button:active { scale: 0.94; }
 button:focus-visible { outline: 2px solid var(--fazer-ring); outline-offset: 2px; }
-svg { display: block; width: 52%; height: 52%; fill: currentColor; filter: var(--fazer-btn-icon-shadow, drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.22))); }
+svg { display: block; width: var(--fazer-btn-icon-size, 62%); height: var(--fazer-btn-icon-size, 62%); fill: currentColor; filter: var(--fazer-btn-icon-shadow, drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.22))); }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } button:active { scale: none; } }
 @media print { :host { display: none; } }
 `;

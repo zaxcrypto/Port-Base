@@ -411,7 +411,11 @@ export function placeDiscordPayButton(root: Element, host: HTMLElement): boolean
         : null;
     const size =
       siblingBox && siblingBox.height >= 20 && siblingBox.height <= 48
-        ? Math.round(siblingBox.height)
+        ? Math.round(
+            siblingBox.width <= 48 && Math.abs(siblingBox.width - siblingBox.height) <= 6
+              ? Math.max(siblingBox.height, siblingBox.width)
+              : siblingBox.height,
+          )
         : actionRowButtonSize(row, host);
     host.style.setProperty("--dots-size", `${size}px`);
     host.style.margin = rowHasGap(row) ? "0" : "0 0 0 8px";
