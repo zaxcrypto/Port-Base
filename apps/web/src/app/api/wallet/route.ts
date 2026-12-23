@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import type { Address } from "viem";
 import { db } from "@/db/client";
 import { wallets } from "@/db/schema";
-import { getDynamicMockWallet, mockMode, resetDynamicMockWallet } from "@/lib/api/mocks";
+import { mockMode } from "@/lib/mock-mode";
 import { circleBlockchainForMode } from "@/lib/chain";
 import { circleWalletProvider, listUserCircleWallets } from "@/lib/circle";
 import { isWalletEnvironmentConfigured } from "@/lib/env";
@@ -116,7 +116,7 @@ async function wallet(request: Request) {
             }).catch(() => {});
           }
           const [basePortfolioSettled, ethPriceSettled] = await Promise.allSettled([
-            raceTimeout(readBasePortfolioBalances(payload.wallet.address as Address), 4_000, "base portfolio read"),
+            raceTimeout(readBasePortfolioBalances(payload.wallet.address as Address, { walletOnly: true, fresh: force }), 4_000, "base portfolio read"),
             raceTimeout(getCachedEthUsdPrice(), 4_000, "eth price read"),
           ]);
           if (basePortfolioSettled.status === "fulfilled" && ethPriceSettled.status === "fulfilled") {
@@ -207,6 +207,7 @@ async function wallet(request: Request) {
       latencyMs,
       status: 200,
       cacheHit,
+      force,
       coalesced,
       source: data.wallet.source ?? "live",
       stale: Boolean(data.wallet.stale),
@@ -231,6 +232,7 @@ async function wallet(request: Request) {
 }
 
 async function getMockWallet(request: Request) {
+  const { getDynamicMockWallet, resetDynamicMockWallet } = await import("@/lib/api/mocks");
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get("fazer_mock_session")?.value;
   if (!sessionCookie || sessionCookie === "signed-out") {

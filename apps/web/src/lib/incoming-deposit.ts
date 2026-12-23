@@ -3,9 +3,8 @@ import { erc20Abi, type Address } from "viem";
 import type { Database } from "@/db/client";
 import { wallets } from "@/db/schema";
 import { getBaseMainnetClient } from "@/lib/cdp";
-import { formatUsdc, parseUsdc } from "@/lib/chain";
+import { BASE_MAINNET_USDC_ADDRESS, formatUsdc, parseUsdc } from "@/lib/chain";
 import { notifySafe } from "@/lib/notifications";
-import { BASE_USDC_ADDRESS } from "@/lib/swap";
 
 /**
  * Incoming Base Mainnet USDC deposit detection, driven by the balance the wallet route just read.
@@ -109,7 +108,7 @@ export async function syncBaseUsdcWatermarkSilent(
       onChainUnits = readLiveUsdcBalance
         ? await readLiveUsdcBalance(walletAddress as Address)
         : await getBaseMainnetClient().readContract({
-            address: BASE_USDC_ADDRESS as Address,
+            address: BASE_MAINNET_USDC_ADDRESS as Address,
             abi: erc20Abi,
             functionName: "balanceOf",
             args: [walletAddress as Address],

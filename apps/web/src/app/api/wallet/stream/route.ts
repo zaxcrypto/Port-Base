@@ -188,7 +188,7 @@ export async function GET(request: Request) {
             const readAt = Date.now();
             const [portfolioSettled, ethPriceSettled] = await Promise.allSettled([
               withTimeoutMs(
-                readBasePortfolioBalances(wallet.address, { fresh: opts.freshChainBalances }),
+                readBasePortfolioBalances(wallet.address, { walletOnly: true, fresh: opts.freshChainBalances }),
                 6_000,
                 "base portfolio read",
               ),

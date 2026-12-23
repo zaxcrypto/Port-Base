@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { settings, userMfaSettings } from "@/db/schema";
-import { MOCK, mockMode } from "@/lib/api/mocks";
+import { mockMode } from "@/lib/mock-mode";
 import { approvalStatus } from "@/lib/approval-password";
 import { mockResponse } from "@/lib/http";
 import { getMfaMethods, meMfaSummaryFromRow } from "@/lib/mfa";
@@ -34,6 +34,7 @@ export async function GET() {
    * This allows testing the complete sign-in -> wallet creation -> logout -> sign-in lifecycle locally.
    */
   if (mockMode()) {
+    const { MOCK } = await import("@/lib/api/mocks");
     const cookieStore = await cookies();
     const sessionCookie = cookieStore.get("fazer_mock_session")?.value;
     if (sessionCookie !== "setup" && sessionCookie !== "profile" && sessionCookie !== "ready") {
@@ -108,7 +109,13 @@ export async function GET() {
     // One userMfaSettings read replaces the old four-query status lookup: the passkey count and
     // PIN flag already come back inside `approvals`, and /api/me never reads recovery codes.
     db()
-      .select()
+      .select({
+        enabled: userMfaSettings.enabled,
+        totpSecretEnc: userMfaSettings.totpSecretEnc,
+        totpVerifiedAt: userMfaSettings.totpVerifiedAt,
+        securityPasswordHash: userMfaSettings.securityPasswordHash,
+        requireInternal2fa: userMfaSettings.requireInternal2fa,
+      })
       .from(userMfaSettings)
       .where(eq(userMfaSettings.userId, user.id))
       .limit(1)
