@@ -36,6 +36,9 @@ import { routeCallAudio, resetCallAudio, supportsAudioOutputSwitch } from "./cal
 import {
   CALL_REHYDRATION_EVENT,
   CALL_REHYDRATION_SESSION_KEY,
+  HANDSHAKE_SIGNAL_FALLBACK_MS,
+  RECONNECT_SIGNAL_FALLBACK_MS,
+  RING_LEDGER_FALLBACK_MS,
   clearCallRehydrationSnapshot,
   hasStoredRehydrationSnapshot,
   readCallRehydrationSnapshot,
@@ -1238,7 +1241,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     // ledger both trigger immediate signaling when acceptance arrives.
     const wantsPoll = inHandshake || (phase === "active" && reconnecting);
     if (!wantsPoll || !ownsMedia) return;
-    const intervalMs = inHandshake ? 350 : 1_200;
+    const intervalMs = inHandshake ? HANDSHAKE_SIGNAL_FALLBACK_MS : RECONNECT_SIGNAL_FALLBACK_MS;
     // Hidden tabs skip the fallback ticks: SSE `call:signal` events (the primary trigger,
     // not timer-throttled) still land, and the first tick fires again the moment the tab
     // returns to visible.
@@ -1728,7 +1731,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           void syncActiveCall();
         }
       }
-    }, 3_000);
+    }, RING_LEDGER_FALLBACK_MS);
     const onWake = () => {
       // Hidden tabs never idle-wake: a backgrounded focus event must not fan out reads.
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
