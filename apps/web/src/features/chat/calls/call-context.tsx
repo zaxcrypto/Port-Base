@@ -17,7 +17,6 @@ import { useOnAnotherSite } from "@/lib/on-another-site";
 import { appLockBlocksLiveReads, subscribeToNotificationEvents } from "@/lib/use-live-wallet";
 import { isAuthLatched } from "@/lib/auth-latch";
 import { extensionFetch } from "@/lib/extension-bridge";
-import { startVisibilityGatedInterval } from "@/lib/visibility-poll";
 import { useChat } from "../chat-context";
 import {
   computeCallPollBackoffMs,
@@ -41,9 +40,13 @@ import {
   type CallQuality,
 } from "./call-engine";
 import { routeCallAudio, resetCallAudio, supportsAudioOutputSwitch } from "./call-audio-route";
+import { SignalFallbackScheduler, classifySignalResponse, type SignalReadOutcome } from "./call-signal-scheduler";
 import {
   CALL_REHYDRATION_EVENT,
   CALL_REHYDRATION_SESSION_KEY,
+  HANDSHAKE_SIGNAL_FALLBACK_MS,
+  RECONNECT_SIGNAL_FALLBACK_MS,
+  RING_LEDGER_FALLBACK_MS,
   clearCallRehydrationSnapshot,
   hasStoredRehydrationSnapshot,
   readCallRehydrationSnapshot,
@@ -698,18 +701,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   );
 
   /** Pulls all signals addressed to me after the last seen id, decrypts, feeds the engine. */
-  const pollSignals = useCallback(async () => {
+  const pollSignals = useCallback(async (): Promise<SignalReadOutcome> => {
     const live = callRef.current;
     const key = signalKeyRef.current;
     const engine = engineRef.current;
-    if (!live || !key || !engine) return;
-    const res = await fetch(`/api/chat/calls/${live.id}/signals?after=${lastSignalIdRef.current}`, {
+    if (!live || !key || !engine) return { ok: true };
+    const callId = live.id;
+    const res = await fetch(`/api/chat/calls/${callId}/signals?after=${lastSignalIdRef.current}`, {
       cache: "no-store",
     }).catch(() => null);
-    if (!res?.ok) return;
-    const { signals } = (await res.json()) as { signals: SignalRow[] };
+    if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
+    if (!res?.ok) return classifySignalResponse(res);
+    const body = (await res.json().catch(() => null)) as { signals?: SignalRow[] } | null;
+    if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
+    if (!body || !Array.isArray(body.signals)) return { ok: false };
+    const { signals } = body;
     const decoded: { kind: SignalRow["kind"]; payload: CallSignalPayload }[] = [];
     for (const signal of signals) {
+      if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
       lastSignalIdRef.current = Math.max(lastSignalIdRef.current, signal.id);
       if (signal.fromUserId === currentUserId) continue;
       try {
@@ -719,13 +728,15 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           signal.iv,
           callSignalAad(signal.callId, signal.kind, signal.fromUserId),
         );
+        if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
         decoded.push({ kind: signal.kind, payload });
       } catch (error) {
+        if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
         // Undecryptable signals are dropped; a broken offer means the call can never connect.
         console.warn("call signal failed", error instanceof Error ? `${error.name}: ${error.message}` : error);
         if (signal.kind === "offer" || signal.kind === "renegotiate") {
           await endRemote("failed", "signal");
-          return;
+          return { ok: true };
         }
       }
     }
@@ -737,6 +748,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
     }
     for (let i = 0; i < decoded.length; i++) {
+      if (callRef.current?.id !== callId || engineRef.current !== engine) return { ok: true };
       const { payload } = decoded[i]!;
       if ((payload.type === "offer" || payload.type === "renegotiate") && payload.sdp && i < latestOfferIdx) {
         continue;
@@ -745,6 +757,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         console.warn("call applyRemote failed", error instanceof Error ? `${error.name}: ${error.message}` : error);
       });
     }
+    return { ok: true };
   }, [currentUserId, endRemote]);
 
   /** Builds the engine for the live call, wires callbacks, connects media, returns it. */
@@ -1267,6 +1280,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
    * fetch plus at most one queued run. The interval below is only a fallback.
    */
   const requestSignalsRef = useRef<() => void>(() => {});
+  const markSignalProgressRef = useRef<() => void>(() => {});
   useEffect(() => {
     requestSignalsRef.current = coalesceRequests(() => pollSignals());
   }, [pollSignals]);
@@ -1281,12 +1295,22 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     // ledger both trigger immediate signaling when acceptance arrives.
     const wantsPoll = inHandshake || (phase === "active" && reconnecting);
     if (!wantsPoll || !ownsMedia) return;
-    const intervalMs = inHandshake ? 350 : 1_200;
-    // Hidden tabs skip the fallback ticks: SSE `call:signal` events (the primary trigger,
-    // not timer-throttled) still land, and the first tick fires again the moment the tab
-    // returns to visible.
-    return startVisibilityGatedInterval(requestSignals, intervalMs);
-  }, [inHandshake, ownsMedia, phase, reconnecting, requestSignals]);
+    const intervalMs = inHandshake ? HANDSHAKE_SIGNAL_FALLBACK_MS : RECONNECT_SIGNAL_FALLBACK_MS;
+    const scheduler = new SignalFallbackScheduler({
+      run: () => pollSignals(),
+      fallbackIntervalMs: intervalMs,
+      isVisible: () => typeof document === "undefined" || document.visibilityState === "visible",
+    });
+    const prevRequest = requestSignalsRef.current;
+    const prevProgress = markSignalProgressRef.current;
+    requestSignalsRef.current = () => scheduler.requestNow();
+    markSignalProgressRef.current = () => scheduler.markEventProgress();
+    return () => {
+      scheduler.dispose();
+      requestSignalsRef.current = prevRequest;
+      markSignalProgressRef.current = prevProgress;
+    };
+  }, [inHandshake, ownsMedia, phase, pollSignals, reconnecting]);
 
   useEffect(() => {
     if (!inHandshake || !call?.id) return;
@@ -1805,7 +1829,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           void syncActiveCall();
         }
       }
-    }, 3_000);
+    }, RING_LEDGER_FALLBACK_MS);
     const onWake = () => {
       // Hidden tabs never idle-wake: a backgrounded focus event must not fan out reads.
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
@@ -2109,6 +2133,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const callId = (payload.data as { callId?: string; call?: { id: string } } | undefined)?.callId
         ?? (payload.data as { call?: { id: string } } | undefined)?.call?.id;
       if (payload.type === "call:signal" && callRef.current?.id === callId) {
+        markSignalProgressRef.current();
         requestSignals();
         return;
       }

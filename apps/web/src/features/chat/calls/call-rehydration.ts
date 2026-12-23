@@ -15,6 +15,14 @@ export function shouldPollActiveCallLedger(phase: "idle" | "outgoing" | "incomin
 }
 
 /**
+ * Bounded fallback cadences while SSE/Web Push remain the primary instant delivery path.
+ * Idle and healthy active calls perform zero periodic ledger polling.
+ */
+export const HANDSHAKE_SIGNAL_FALLBACK_MS = 1_500;
+export const RECONNECT_SIGNAL_FALLBACK_MS = 3_000;
+export const RING_LEDGER_FALLBACK_MS = 6_000;
+
+/**
  * Hard restore window for ringing snapshots: a ring older than 30s is never rehydrated,
  * measured from the server createdAt when present, else the snapshot's updatedAt. Deliberately
  * tighter than the server's 45s ring TTL so a restored ring still has time to be answered or
