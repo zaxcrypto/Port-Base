@@ -55,13 +55,19 @@ describe("tokenized-stock-feed (#110 public market caching and outage backoff)",
       instanceB.tokenizedStockMarketPriceUsd(i % 2 === 0 ? SAMPLE_CONTRACT_MIXED : SAMPLE_CONTRACT_LOWER),
     );
 
+    const cpuStart = process.cpuUsage();
+    const t0 = performance.now();
     release();
     const [resultsA, resultsB] = await Promise.all([Promise.all(readsA), Promise.all(readsB)]);
+    const elapsedMs = Number((performance.now() - t0).toFixed(3));
+    const cpuDelta = process.cpuUsage(cpuStart);
+    const cpuMs = Number(((cpuDelta.user + cpuDelta.system) / 1000).toFixed(3));
 
     expect(resultsA.every((p) => p === 123.45)).toBe(true);
     expect(resultsB.every((p) => p === 123.45)).toBe(true);
     // Per-instance sharing only: 1 upstream call per isolated instance (2 total, 0 DB writes).
     expect(upstreamCalls).toBe(2);
+    console.log(JSON.stringify({ benchmark: "110-two-instance", readers: 100, instances: 2, upstreamCalls, dbWrites: 0, elapsedMs, cpuMs }));
   });
 
   it("keeps distinct contracts isolated and expires entries after 45s TTL", async () => {
