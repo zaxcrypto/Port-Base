@@ -1,5 +1,6 @@
 "use client";
 
+import { getActiveUserId } from "@/lib/active-user";
 import { AUTH_PROBE_HEADER, resetAuthLatch } from "@/lib/auth-latch";
 import { detachExtensionReads, extensionFetch, resetExtensionBridgeForTests } from "@/lib/extension-bridge";
 import { networkModeHeaders, readNetworkMode } from "@/lib/network-mode-client";
@@ -14,14 +15,25 @@ import { networkModeHeaders, readNetworkMode } from "@/lib/network-mode-client";
 type JsonResult = { status: number; data: unknown; errorBody?: unknown };
 
 const inflight = new Map<string, Promise<JsonResult>>();
-const cache = new Map<string, { data: unknown; at: number }>();
+const cache = new Map<string, { url: string; data: unknown; at: number }>();
+const inflightUrls = new Map<string, string>();
+
+function buildSharedKey(url: string, opts?: { authProbe?: boolean; mode?: string; userId?: string | null }): string {
+  const mode = opts?.mode ?? readNetworkMode();
+  const userScope = opts?.userId !== undefined ? (opts.userId ?? "anon") : (getActiveUserId() ?? "anon");
+  const probeTag = opts?.authProbe ? "probe" : "std";
+  return `${userScope}\0${mode}\0${probeTag}\0${url}`;
+}
 
 function sharedFetchKey(url: string): string {
-  return `${readNetworkMode()}:${url}`;
+  return buildSharedKey(url);
 }
 
 function keyMatchesUrl(key: string, urlPrefix: string): boolean {
-  return key.startsWith(urlPrefix) || key.slice(key.indexOf(":") + 1).startsWith(urlPrefix);
+  const cachedUrl = cache.get(key)?.url ?? inflightUrls.get(key);
+  if (cachedUrl !== undefined) return cachedUrl.startsWith(urlPrefix);
+  const lastSep = key.lastIndexOf("\0");
+  return lastSep >= 0 ? key.slice(lastSep + 1).startsWith(urlPrefix) : key.startsWith(urlPrefix);
 }
 
 function share<T extends JsonResult>(
@@ -31,7 +43,8 @@ function share<T extends JsonResult>(
   opts?: { authProbe?: boolean },
 ): Promise<T> {
   const mode = readNetworkMode();
-  const key = `${mode}:${url}`;
+  const startUserId = getActiveUserId();
+  const key = buildSharedKey(url, { authProbe: opts?.authProbe, mode, userId: startUserId });
   if (ttlMs > 0) {
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < ttlMs) {
@@ -60,8 +73,16 @@ function share<T extends JsonResult>(
       };
     })
     .then((result) => {
-      if (inflight.get(key) === p && result.status >= 200 && result.status < 300 && result.data != null && ttlMs > 0) {
-        cache.set(key, { data: result.data, at: Date.now() });
+      if (
+        inflight.get(key) === p &&
+        getActiveUserId() === startUserId &&
+        readNetworkMode() === mode &&
+        result.status >= 200 &&
+        result.status < 300 &&
+        result.data != null &&
+        ttlMs > 0
+      ) {
+        cache.set(key, { url, data: result.data, at: Date.now() });
       }
       return result;
     })
@@ -78,9 +99,13 @@ function share<T extends JsonResult>(
 
   const p: Promise<JsonResult> = (timeoutPromise ? Promise.race([fetchPromise, timeoutPromise]) : fetchPromise).finally(() => {
     if (timer !== null) clearTimeout(timer);
-    if (inflight.get(key) === p) inflight.delete(key);
+    if (inflight.get(key) === p) {
+      inflight.delete(key);
+      inflightUrls.delete(key);
+    }
   });
   inflight.set(key, p);
+  inflightUrls.set(key, url);
   return p as Promise<T>;
 }
 
@@ -114,7 +139,7 @@ export function shouldRunFallbackPoll(
 }
 
 export function writeSharedFetchCache(url: string, data: unknown): void {
-  cache.set(sharedFetchKey(url), { data, at: Date.now() });
+  cache.set(sharedFetchKey(url), { url, data, at: Date.now() });
 }
 
 export function invalidateSharedFetch(urlPrefix: string, options?: { dropInflight?: boolean }): void {
@@ -124,7 +149,10 @@ export function invalidateSharedFetch(urlPrefix: string, options?: { dropInfligh
   if (options?.dropInflight === true) {
     detachExtensionReads(urlPrefix);
     for (const key of inflight.keys()) {
-      if (keyMatchesUrl(key, urlPrefix)) inflight.delete(key);
+      if (keyMatchesUrl(key, urlPrefix)) {
+        inflight.delete(key);
+        inflightUrls.delete(key);
+      }
     }
   }
 }
@@ -132,6 +160,7 @@ export function invalidateSharedFetch(urlPrefix: string, options?: { dropInfligh
 export function resetSharedFetchCache(): void {
   detachExtensionReads();
   inflight.clear();
+  inflightUrls.clear();
   cache.clear();
 }
 
