@@ -1,34 +1,33 @@
-# #111 Integrated Benchmark Report (Phase 2 - Round 2 Review Update)
+# #111 Integrated Benchmark Report (Phase 2 - Round 3 HOLD Checklist Update)
 
-- **Base `origin/main` SHA:** `fb1ce5b`
+- **Latest `origin/main` SHA:** `4c5ffd9` (includes merged PRs `#116` at `192bf9a` and `#117` at `4c5ffd9`)
+- **Prior baseline SHA:** `fb1ce5b` (`docs/benchmarks/111-baseline.md` is a **synthetic unit model**, NOT real HTTP route handler measurements)
 - **Date:** 2026-12-23
-- **Target mode:** Loopback/in-memory synthetic providers only (production hosts, external redirects, non-loopback DB URLs, and `.env.local` explicitly refused).
-- **Important distinction:** `docs/benchmarks/111-baseline.md` documents a **synthetic unit model** (`rateLimit()` called directly with an IP-only key). The evidence below comes from the **actual production modules and route handler exports** in PRs `#113`-`#117`.
+- **PR `#112` status:** **DRAFT / HOLD** (not merged; required live DB soak and two-context Chromium fake-media call cohorts are unverified in this environment)
 
-## Candidate PR Heads (All Open & Unmerged for Independent Codex Re-Review)
+## Remaining Open PR Heads
 
-| Issue | PR | Branch | Latest SHA | Round-2 Fix |
-| --- | --- | --- | --- | --- |
-| #105 | #113 | `fix/105-side-panel-call-ownership` | `12572e1` | Timeout transitions `pending -> unknown` (never `absent`) with bounded `requery()`; `claimAndRecheckWebLease()` releases newly acquired lease on ownership race |
-| #107 | #114 | `fix/107-call-rate-limits` | `9bec950` | Added 45s no-SSE ring lifecycle cohort test (initial wake + 6s fallback = 8 reads/user) measuring exact 429s under finite `600/min` shared-IP cap |
-| #108 | #115 | `perf/108-call-signaling-coalescing` | `fead507` | Wired explicit `SignalReadOutcome` + bounded `Retry-After` (`classifySignalResponse`) directly into `pollSignals`; guarded stale `callId`/engine before mutating cursor, decrypting, applying signals, or ending calls |
-| #109 | #116 | `perf/109-refresh-coordination` | `687ee9f` | Updated PR body to `Refs #109` (repaired escaped markdown) and explicitly deferred full real tab + Side Panel request matrix |
-| #110 | #117 | `perf/110-public-market-cache` | `7ce8c6f` | Added two-instance CPU/latency measurement output; updated PR body to `Refs #110` (repaired escaped markdown) and explicitly deferred cross-instance sharing |
+| Issue | PR | Branch | Latest SHA | Round-3 Fix Applied | Merge Gate Status |
+| --- | --- | --- | --- | --- | --- |
+| #105 | #113 | `fix/105-side-panel-call-ownership` | `71cf20f` | `background.ts` now returns `{ ok: true, callId }` on authoritative lookup and `{ ok: false, error: "storage_error" \| "invalid_owner" }` on failure (never `{ callId: null }`); `settings-bridge.ts` adds `parseCallOwnerResponse()` sending explicit `status: "owned" \| "absent" \| "unknown"`; `call-owner-state.ts` handles `status: "unknown"` as unconfirmed; merged `origin/main` | **HOLD** (unit tests green; two-context Chromium fake-media call E2E with Orb + Mika + App Lock missing) |
+| #108 | #115 | `perf/108-call-signaling-coalescing` | `df1c014` | `call-signal-scheduler.ts` never jitters below server `Retry-After` (`1.0..1.2x` upward jitter only) and enforces `nextAllowedAt` at every dispatch (`markEventProgress`, `requestNow`, `executeOnce`, `scheduleFallback`); wired real SSE `call:signal` progress events to `markSignalProgressRef`; merged `origin/main` | **HOLD** (unit tests green; two-peer HTTP pickup/reconnect p95 comparison vs baseline missing) |
+| #107 | #114 | `fix/107-call-rate-limits` | `e8746ad` | Split 45s no-SSE ring test into **supported cohort** (`60 shared-NAT -> 480 OK / 0 429s` + `100 distinct-IP -> 800 OK / 0 429s`) and **explicit overload test** (`100 shared-NAT -> 600 OK / 200 429s` against finite `600/min` cap); merged `origin/main` | **HOLD** (100-user pure no-SSE shared-NAT ringing mathematically requires `800 reads/min > 600/min` ceiling; cap intentionally not raised without approval) |
 
-## Measured Local Evidence (Actual Production Code Paths)
+## Merged PRs on `origin/main`
 
-| Surface / Test File | Result |
-| --- | --- |
-| `#105` `call-owner-state.test.ts` + `call-context-hardening.test.ts` + `no-em-dash.test.ts` | Web `typecheck` PASS; **3/3 files, 16/16 tests PASS** (delayed reply after timeout moves `unknown -> owned`; lease released on mid-claim ownership change) |
-| `#107` `rate-limit-107.test.ts` (real `GET /active`, `POST /calls`, `GET /ice` exports) | **5/5 tests PASS**: 100 shared-NAT `/active` wake -> `200`, 50 `/calls` -> `201`, 100 `/ice` -> `200`; 45s no-SSE ring lifecycle (`8 reads/user`): **100 users -> `600 OK / 200 429s`**, supported no-SSE cohort **60 users -> `480 OK / 0 429s`** |
-| `#108` `call-signaling-108.test.ts` + `call-context-hardening.test.ts` + `visibility-poll.test.ts` | Web `typecheck` PASS; **4/4 files, 28/28 tests PASS** (`429 Retry-After: 12s` -> offline `null` backoff `3000ms` -> `200` recovery) |
-| `#109` `shared-fetch-109.test.ts` + `shared-fetch.test.ts` + `network-mode-isolation.test.ts` | Web `typecheck` PASS; **4/4 files, 39/39 tests PASS** (real `shared-fetch` + real `extension-bridge`; Chromium 390px/1280px reset + dedupe checked by reviewer) |
-| `#110` `tokenized-stock-feed-110.test.ts` (2 isolated module instances, 100 readers) | **2/2 files, 6/6 tests PASS**: `upstreamCalls: 2, dbWrites: 0, cpuMs: 140` (`elapsedMs: 0` under fake clock; 165ms wall test duration) |
+| Issue | PR | Merge SHA | Notes |
+| --- | --- | --- | --- |
+| #109 | #116 | `192bf9a` | Scoped both `shared-fetch` and `extension-bridge` registries by `(userScope, mode, probeTag, url/path)` (`Refs #109`) |
+| #110 | #117 | `4c5ffd9` | Canonical `marketPriceCacheKey`, bounded retry backoff (`2s..60s`, `Retry-After`), never advances `observed-at` on failure (`Refs #110`) |
 
-## Unverified / Deferred Cohorts (Honest Gap Log)
-- **Live 30-minute idle wallet soak** across 180s stream rotations and **live Postgres pool wait / SCRAM auth latencies** are **unverified** (no staging DB attached; production is strictly off-limits).
-- **Two-context Chromium fake-media call E2E** (Orb + Mika open/navigate/close mid-call with App Lock) is **unverified** in this environment.
-- **Full real tab + Side Panel request matrix** across focus, unlock, payment refresh, and leader loss (`#109`) is **deferred** (`Refs #109`).
-- **Cross-instance public market price sharing** (`#110`) is **deferred** (`Refs #110`).
-- **Vercel Fluid billing projections** cannot be extrapolated from local synthetic runs.
-- Keep PR `#112` as **draft**. All six PRs (`#112`-`#117`) remain open and **unmerged** for independent Codex re-review.
+## Measured Local Evidence (Actual Test Counts)
+
+- **PR `#113` (`71cf20f`):** Extension `typecheck` PASS, **`386/386` PASS** (including new `call-owner-bridge.test.ts`); Web `typecheck` PASS, **`3/3` files, `17/17` PASS** (`call-context-hardening.test.ts`, `call-owner-state.test.ts`, `no-em-dash.test.ts`).
+- **PR `#115` (`df1c014`):** Web `typecheck` PASS, **`4/4` files, `29/29` PASS** (`call-signaling-108.test.ts`, `call-context-hardening.test.ts`, `visibility-poll.test.ts`, `no-em-dash.test.ts`). Proved `random=0` with `Retry-After: 10s` produces **0 early calls** across wakes, progress events, and visibility flips.
+- **PR `#114` (`e8746ad`):** Web **`3/3` files, `12/12` PASS** (`rate-limit-107.test.ts`, `rate-limit.test.ts`, `no-em-dash.test.ts`). Supported no-SSE: `60 shared-NAT -> 480 OK / 0 429s`, `100 distinct-IP -> 800 OK / 0 429s`. Overload: `100 shared-NAT -> 600 OK / 200 429s` (`ceiling: 600`).
+
+## Exact Unverified / Blocking Items (Why Zero Remaining PRs Were Merged)
+1. **No disposable PostgreSQL server** attached in this environment for the 30-minute idle wallet soak across 180s stream rotations, pool wait times, or SCRAM auth latency metrics.
+2. **No two-context Chromium fake-media E2E** executed for Orb + Mika panel open/navigate/close/App Lock (`#113`) or pickup/reconnect p95 HTTP measurements (`#115`).
+3. **100-user pure no-SSE shared-NAT ringing (`#114`):** `800 reads/min` exceeds the preserved `600/min` finite ceiling; per checklist, the cap was NOT blindly raised and `#114` remains OPEN.
+4. **Honest 100-user private beta readiness assessment:** **NOT ready to claim verified 100-user readiness yet.** Code-level ownership races (`#113`), `Retry-After` jitter/enforcement (`#115`), and per-user rate-limit fairness (`#114`) are fixed and unit-tested, and `#116`/`#117` are merged, but staging verification of live DB pooling, two-context WebRTC media calls, and the `600/min` shared-IP no-SSE ceiling decision must complete before declaring 100-user private beta ready.
