@@ -1248,14 +1248,24 @@ export function useLiveWallet(options?: {
   }, [effectiveEnabled, remote, reload]);
 
   // When the server returns a Last-Known-Good cached balance (stale: true) during a transient
-  // RPC blip, keep the real balance visible and quietly revalidate once in the background.
+  // RPC blip, keep the real balance visible and retry on a short bounded ladder (2s, 4s, 8s)
+  // so a cold-start blip never leaves the user stuck at $0.00 until they manually refresh.
+  const staleRetryCountRef = useRef(0);
   useEffect(() => {
-    if (!effectiveEnabled || remote.status !== "ready" || remote.data.wallet?.stale !== true) return;
+    if (!effectiveEnabled || remote.status !== "ready") return;
+    if (remote.data.wallet?.stale !== true) {
+      staleRetryCountRef.current = 0;
+      return;
+    }
+    const attempt = staleRetryCountRef.current;
+    if (attempt >= 3) return;
+    const delayMs = 2_000 * 2 ** attempt;
     const timer = setTimeout(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       if (appLockBlocksLiveReads()) return;
+      staleRetryCountRef.current = attempt + 1;
       reload();
-    }, 4_000);
+    }, delayMs);
     return () => clearTimeout(timer);
   }, [effectiveEnabled, remote, reload]);
 

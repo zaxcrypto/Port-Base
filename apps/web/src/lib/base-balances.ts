@@ -54,7 +54,10 @@ const multicall3EthAbi = [
 const portfolioCache = new Map<string, { at: number; data: BasePortfolioBalances }>();
 const portfolioInFlight = new Map<string, Promise<BasePortfolioBalances>>();
 
-async function fetchBasePortfolio(walletAddress: Address): Promise<BasePortfolioBalances> {
+async function fetchBasePortfolio(
+  walletAddress: Address,
+  previous?: BasePortfolioBalances,
+): Promise<{ data: BasePortfolioBalances; partialFailure: boolean }> {
   const client = getBaseMainnetClient();
   const liveSeeds = TOKENIZED_STOCK_SEEDS.filter((seed) => seed.contractAddress !== null);
   const contracts = [
@@ -91,6 +94,7 @@ async function fetchBasePortfolio(walletAddress: Address): Promise<BasePortfolio
   }
   const usdcRaw = usdcEntry.result as bigint;
 
+  let partialFailure = false;
   const stocks: Record<string, number> = {};
   for (const seed of TOKENIZED_STOCK_SEEDS) {
     if (!seed.contractAddress) {
@@ -100,24 +104,37 @@ async function fetchBasePortfolio(walletAddress: Address): Promise<BasePortfolio
     const index = liveSeeds.findIndex((live) => live.symbol === seed.symbol) + 1;
     const entry = results[index];
     if (!entry || entry.status !== "success") {
-      stocks[seed.symbol] = 0;
+      partialFailure = true;
+      stocks[seed.symbol] = previous?.stocks[seed.symbol] ?? 0;
       continue;
     }
     stocks[seed.symbol] = Number(formatUnits(entry.result as bigint, seed.decimals));
   }
 
   const ethEntry = results[liveSeeds.length + 1];
-  // Native ETH only ever funds gas - a failed leg degrades to 0 rather than failing the batch,
-  // since hiding a real USDC balance over a gas-token read would be the worse regression.
-  const ethRaw = ethEntry && ethEntry.status === "success" ? (ethEntry.result as bigint) : 0n;
+  // Native ETH only ever funds gas - preserve previous reading on a flaky leg instead of zeroing it out.
+  let eth = "0";
+  let ethNumber = 0;
+  if (ethEntry && ethEntry.status === "success") {
+    const ethRaw = ethEntry.result as bigint;
+    eth = formatUnits(ethRaw, 18);
+    ethNumber = Number(eth);
+  } else {
+    partialFailure = true;
+    eth = previous?.eth ?? "0";
+    ethNumber = previous?.ethNumber ?? 0;
+  }
 
   return {
-    usdc: formatUnits(usdcRaw, 6),
-    usdcNumber: Number(formatUnits(usdcRaw, 6)),
-    eth: formatUnits(ethRaw, 18),
-    ethNumber: Number(formatUnits(ethRaw, 18)),
-    stocks,
-    fetchedAt: Date.now(),
+    partialFailure,
+    data: {
+      usdc: formatUnits(usdcRaw, 6),
+      usdcNumber: Number(formatUnits(usdcRaw, 6)),
+      eth,
+      ethNumber,
+      stocks,
+      fetchedAt: Date.now(),
+    },
   };
 }
 
@@ -126,15 +143,17 @@ export async function readBasePortfolioBalances(
   opts: { fresh?: boolean } = {},
 ): Promise<BasePortfolioBalances> {
   const key = walletAddress.toLowerCase();
+  const previous = portfolioCache.get(key)?.data;
   if (!opts.fresh) {
     const hit = portfolioCache.get(key);
     if (hit && Date.now() - hit.at < PORTFOLIO_TTL_MS) return hit.data;
   }
   const pending = portfolioInFlight.get(key);
   if (pending) return pending;
-  const promise = fetchBasePortfolio(walletAddress)
-    .then((data) => {
-      portfolioCache.set(key, { at: Date.now(), data });
+  const promise = fetchBasePortfolio(walletAddress, previous)
+    .then(({ data, partialFailure }) => {
+      // Cache partial reads only briefly (expired) so the next request retries healthy RPC legs right away.
+      portfolioCache.set(key, { at: partialFailure ? 0 : Date.now(), data });
       return data;
     })
     .catch((error) => {
@@ -191,9 +210,15 @@ export function invalidateBaseBalanceCache(walletAddress?: string): void {
  * decimals for display; the result is keyed by canonical symbol. Failed legs degrade to 0 for
  * that token only - a single broken precompile read must never blank the whole portfolio.
  */
-async function fetchCatalogStockBalances(walletAddress: Address, assets: CatalogBalanceTarget[]): Promise<Record<string, number>> {
+async function fetchCatalogStockBalances(
+  walletAddress: Address,
+  assets: CatalogBalanceTarget[],
+  previous?: Record<string, number>,
+): Promise<{ data: Record<string, number>; partialFailure: boolean }> {
   const client = getBaseMainnetClient();
   const out: Record<string, number> = {};
+  let succeeded = 0;
+  let partialFailure = false;
   for (let start = 0; start < assets.length; start += CATALOG_BATCH_CHUNK) {
     const chunk = assets.slice(start, start + CATALOG_BATCH_CHUNK);
     const contracts = chunk.map((asset) => ({
@@ -209,10 +234,19 @@ async function fetchCatalogStockBalances(walletAddress: Address, assets: Catalog
     );
     chunk.forEach((asset, index) => {
       const entry = results[index];
-      out[asset.symbol] = entry && entry.status === "success" ? Number(formatUnits(entry.result as bigint, asset.decimals)) : 0;
+      if (entry && entry.status === "success") {
+        succeeded += 1;
+        out[asset.symbol] = Number(formatUnits(entry.result as bigint, asset.decimals));
+      } else {
+        partialFailure = true;
+        out[asset.symbol] = previous?.[asset.symbol] ?? 0;
+      }
     });
   }
-  return out;
+  if (assets.length > 0 && succeeded === 0) {
+    throw new Error("catalog stock balance multicall returned no successful legs");
+  }
+  return { data: out, partialFailure };
 }
 
 /**
@@ -231,9 +265,9 @@ export async function readBaseCatalogStockBalances(
   if (hit && Date.now() - hit.at < PORTFOLIO_TTL_MS) return hit.data;
   const pending = catalogBalanceInFlight.get(key);
   if (pending) return pending;
-  const promise = fetchCatalogStockBalances(walletAddress, assets)
-    .then((data) => {
-      catalogBalanceCache.set(key, { at: Date.now(), data });
+  const promise = fetchCatalogStockBalances(walletAddress, assets, hit?.data)
+    .then(({ data, partialFailure }) => {
+      catalogBalanceCache.set(key, { at: partialFailure ? 0 : Date.now(), data });
       return data;
     })
     .catch((error) => {
