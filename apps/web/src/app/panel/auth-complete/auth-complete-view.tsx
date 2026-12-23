@@ -244,10 +244,6 @@ export function AuthCompleteView() {
       return <FazerBootScreen />;
     }
 
-    const identityLine = session.profile?.username
-      ? `@${session.profile.username}`
-      : session.user.email;
-
     const completedCount = (pinnedDone ? 1 : 0) + (sidebarOpened ? 1 : 0);
     const progressPct = Math.round(((completedCount + 0.35) / 3) * 100);
 
@@ -275,11 +271,6 @@ export function AuthCompleteView() {
                 >
                   <Wordmark />
                 </Link>
-                {identityLine ? (
-                  <span className="inline-flex max-w-[160px] items-center truncate rounded-full border border-border/80 bg-card px-3 py-1 text-[12px] font-medium text-muted-foreground shadow-2xs sm:max-w-[200px]">
-                    {identityLine}
-                  </span>
-                ) : null}
               </div>
               <ThemeToggle />
             </div>
