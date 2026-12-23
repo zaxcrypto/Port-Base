@@ -250,4 +250,42 @@ describe("#107 real route handler rate-limit tests", () => {
     );
     expect(recovered.status).toBe(200);
   });
+
+  it("measures 45s no-SSE ring lifecycle (initial wake + 6s fallback) against the 600/min shared-IP ceiling", async () => {
+    const sharedIp = "203.0.113.99";
+    const tickSeconds = [0, 6, 12, 18, 24, 30, 36, 42]; // 8 reads/user in one 45s ring (within 60s window)
+
+    // 100 concurrent no-SSE ringing users -> 800 reads -> 600 OK / 200 429s under finite 600/min cap.
+    let ok100 = 0;
+    let throttled100 = 0;
+    for (const sec of tickSeconds) {
+      vi.setSystemTime(new Date(Date.parse("2026-12-23T12:00:00.000Z") + sec * 1_000));
+      for (let u = 0; u < 100; u++) {
+        state.setUser({ id: `ring-100-${u}` });
+        const res = await activeGet(req("http://127.0.0.1:3000/api/chat/calls/active", { ip: sharedIp }));
+        if (res.status === 200) ok100 += 1;
+        else if (res.status === 429) throttled100 += 1;
+      }
+    }
+    expect(ok100).toBe(600);
+    expect(throttled100).toBe(200);
+    expect(state.getCounts().activeCallsInvoked).toBe(600);
+
+    // Next minute window: supported no-SSE ringing cohort (60 users * 8 reads = 480 <= 600 -> 0 429s).
+    vi.setSystemTime(new Date("2026-12-23T12:01:00.000Z"));
+    let ok60 = 0;
+    let throttled60 = 0;
+    for (const sec of tickSeconds) {
+      vi.setSystemTime(new Date(Date.parse("2026-12-23T12:01:00.000Z") + sec * 1_000));
+      for (let u = 0; u < 60; u++) {
+        state.setUser({ id: `ring-60-${u}` });
+        const res = await activeGet(req("http://127.0.0.1:3000/api/chat/calls/active", { ip: sharedIp }));
+        if (res.status === 200) ok60 += 1;
+        else if (res.status === 429) throttled60 += 1;
+      }
+    }
+    expect(ok60).toBe(480);
+    expect(throttled60).toBe(0);
+    console.log(JSON.stringify({ benchmark: "107-no-sse-ring", ok100, throttled100, ok60, throttled60 }));
+  });
 });
