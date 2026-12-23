@@ -4,7 +4,7 @@ const SAMPLE_CONTRACT_LOWER = "0xb2000000000000000000000000000000000000aa";
 const SAMPLE_CONTRACT_MIXED = "0xB2000000000000000000000000000000000000Aa";
 const OTHER_CONTRACT = "0xb2000000000000000000000000000000000000bb";
 
-describe("tokenized-stock-feed (#110 public market caching)", () => {
+describe("tokenized-stock-feed (#110 public market caching and outage backoff)", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.useFakeTimers();
@@ -18,18 +18,14 @@ describe("tokenized-stock-feed (#110 public market caching)", () => {
 
   it("keys cache entries canonically by chain, provider, lowercase contract, and quote currency", async () => {
     const { marketPriceCacheKey } = await import("./tokenized-stock-feed");
-    expect(marketPriceCacheKey(SAMPLE_CONTRACT_MIXED)).toBe(
-      marketPriceCacheKey(SAMPLE_CONTRACT_LOWER),
-    );
+    expect(marketPriceCacheKey(SAMPLE_CONTRACT_MIXED)).toBe(marketPriceCacheKey(SAMPLE_CONTRACT_LOWER));
     expect(marketPriceCacheKey(SAMPLE_CONTRACT_LOWER, 8453, "lifi", "usd")).toBe(
       `8453:lifi:${SAMPLE_CONTRACT_LOWER}:USD`,
     );
     expect(marketPriceCacheKey(SAMPLE_CONTRACT_LOWER, 5042002, "lifi", "USD")).not.toBe(
       marketPriceCacheKey(SAMPLE_CONTRACT_LOWER, 8453, "lifi", "USD"),
     );
-    expect(marketPriceCacheKey(SAMPLE_CONTRACT_LOWER)).not.toBe(
-      marketPriceCacheKey(OTHER_CONTRACT),
-    );
+    expect(marketPriceCacheKey(SAMPLE_CONTRACT_LOWER)).not.toBe(marketPriceCacheKey(OTHER_CONTRACT));
   });
 
   it("deduplicates mixed-case and lowercase reads for 100 concurrent callers across two isolated instances", async () => {
@@ -52,7 +48,6 @@ describe("tokenized-stock-feed (#110 public market caching)", () => {
     vi.resetModules();
     const instanceB = await import("./tokenized-stock-feed");
 
-    // 50 readers on instance A (mix of checksum/lowercase) + 50 readers on instance B.
     const readsA = Array.from({ length: 50 }, (_, i) =>
       instanceA.tokenizedStockMarketPriceUsd(i % 2 === 0 ? SAMPLE_CONTRACT_LOWER : SAMPLE_CONTRACT_MIXED),
     );
@@ -65,7 +60,7 @@ describe("tokenized-stock-feed (#110 public market caching)", () => {
 
     expect(resultsA.every((p) => p === 123.45)).toBe(true);
     expect(resultsB.every((p) => p === 123.45)).toBe(true);
-    // In-process single-flight collapses 50->1 per isolated instance (2 total, 0 DB writes).
+    // Per-instance sharing only: 1 upstream call per isolated instance (2 total, 0 DB writes).
     expect(upstreamCalls).toBe(2);
   });
 
@@ -86,18 +81,16 @@ describe("tokenized-stock-feed (#110 public market caching)", () => {
     expect(await feed.tokenizedStockMarketPriceUsd(OTHER_CONTRACT)).toBe(250);
     expect(calls).toBe(2);
 
-    // Still inside 45s TTL.
     await vi.advanceTimersByTimeAsync(44_999);
     expect(await feed.tokenizedStockMarketPriceUsd(SAMPLE_CONTRACT_LOWER)).toBe(100);
     expect(calls).toBe(2);
 
-    // Past 45s TTL -> refreshes.
     await vi.advanceTimersByTimeAsync(2);
     expect(await feed.tokenizedStockMarketPriceUsd(SAMPLE_CONTRACT_LOWER)).toBe(100);
     expect(calls).toBe(3);
   });
 
-  it("never caches malformed/failed responses as fresh and releases in-flight for retry", async () => {
+  it("bounds sequential outage retries with Retry-After and resets backoff on valid recovery", async () => {
     let attempt = 0;
     vi.stubGlobal(
       "fetch",
@@ -105,29 +98,58 @@ describe("tokenized-stock-feed (#110 public market caching)", () => {
         attempt += 1;
         if (attempt === 1) return new Response("bad-json", { status: 200 });
         if (attempt === 2) return new Response(JSON.stringify({ priceUSD: "-5" }), { status: 200 });
-        if (attempt === 3) return new Response("down", { status: 503 });
+        if (attempt === 3) {
+          return new Response("rate-limited", {
+            status: 429,
+            headers: { "retry-after": "15" },
+          });
+        }
         return new Response(JSON.stringify({ priceUSD: "142.50" }), { status: 200 });
       }),
     );
 
     const feed = await import("./tokenized-stock-feed");
+    // Wave 1: malformed JSON -> failure recorded, 2s backoff (no immediate storm).
     expect(await feed.tokenizedStockMarketPriceUsd(SAMPLE_CONTRACT_LOWER)).toBeNull();
+    expect(await feed.tokenizedStockMarketPriceUsd(SAMPLE_CONTRACT_MIXED)).toBeNull();
+    expect(attempt).toBe(1);
+
+    // Wave 2 after 2s: invalid negative price -> 4s backoff.
+    await vi.advanceTimersByTimeAsync(feed.RETRY_BASE_DELAY_MS);
     expect(await feed.tokenizedStockMarketPriceUsd(SAMPLE_CONTRACT_LOWER)).toBeNull();
     expect(await feed.freshTokenizedStockMarketPriceUsd(SAMPLE_CONTRACT_LOWER)).toBeNull();
-    // Retry immediately succeeds once upstream recovers.
+    expect(attempt).toBe(2);
+
+    // Wave 3 after 4s: 429 with Retry-After: 15 -> cooled down for 15s.
+    await vi.advanceTimersByTimeAsync(feed.RETRY_BASE_DELAY_MS * 2);
+    expect(await feed.tokenizedStockMarketPriceUsd(SAMPLE_CONTRACT_LOWER)).toBeNull();
+    expect(attempt).toBe(3);
+
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(await feed.tokenizedStockMarketPriceUsd(SAMPLE_CONTRACT_LOWER)).toBeNull();
+    expect(attempt).toBe(3);
+
+    // Recovery after cooldown succeeds and resets delay.
+    await vi.advanceTimersByTimeAsync(1);
     expect(await feed.freshTokenizedStockMarketPriceUsd(SAMPLE_CONTRACT_LOWER)).toBe(142.5);
     expect(attempt).toBe(4);
   });
 
-  it("does not advance ethUsdPriceObservedAt on malformed or failed ETH-USD responses", async () => {
+  it("does not advance ethUsdPriceObservedAt or storm Coinbase on failed/malformed ETH-USD responses", async () => {
+    let calls = 0;
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ data: { amount: "not-a-number" } }), { status: 200 })),
+      vi.fn(async () => {
+        calls += 1;
+        return new Response(JSON.stringify({ data: { amount: "not-a-number" } }), { status: 200 });
+      }),
     );
 
     const feed = await import("./tokenized-stock-feed");
     expect(feed.ethUsdPriceObservedAt()).toBe(0);
     expect(await feed.freshEthUsdPriceUsd()).toBeNull();
+    expect(await feed.freshEthUsdPriceUsd()).toBeNull();
+    expect(calls).toBe(1);
     expect(feed.ethUsdPriceObservedAt()).toBe(0);
   });
 });
