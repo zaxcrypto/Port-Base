@@ -13,13 +13,17 @@ async function handlePost(request: Request) {
   await connection();
   const mock = callsUnavailableInMock();
   if (mock) return mock;
-  // Rate-limit and auth run concurrently, the failure order stays the same.
-  const [limited, user] = await Promise.all([
-    limitRequest(`chat-call:${clientIp(request.headers as Headers)}`, 20),
-    requireUser(),
-  ]);
-  if (limited) return limited;
-  if (user instanceof Response) return user;
+  const ip = clientIp(request.headers as Headers);
+  const user = await requireUser();
+  if (user instanceof Response) {
+    const unauthLimited = await limitRequest(`chat-call:unauth:ip:${ip}`, 30);
+    return unauthLimited ?? user;
+  }
+  // Check verified session user bucket first so one abusive caller cannot exhaust the shared-NAT IP ceiling.
+  const userLimited = await limitRequest(`chat-call:u:${user.id}`, 20);
+  if (userLimited) return userLimited;
+  const ipLimited = await limitRequest(`chat-call:ip:${ip}`, 200);
+  if (ipLimited) return ipLimited;
 
   const parsed = chatCallStartRequest.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return badRequest(parsed.error);

@@ -20,10 +20,17 @@ async function handleGet(request: Request) {
   await connection();
   const mock = callsUnavailableInMock();
   if (mock) return mock;
+  const ip = clientIp(request.headers as Headers);
   const user = await requireUser();
-  if (user instanceof Response) return user;
-  const limited = await limitRequest(`chat-call-read:${clientIp(request.headers as Headers)}`, 60);
-  if (limited) return limited;
+  if (user instanceof Response) {
+    const unauthLimited = await limitRequest(`chat-call-read:unauth:ip:${ip}`, 60);
+    return unauthLimited ?? user;
+  }
+  // Check verified session user bucket first so one abusive account cannot starve shared-NAT peers.
+  const userLimited = await limitRequest(`chat-call-read:u:${user.id}`, 60);
+  if (userLimited) return userLimited;
+  const ipLimited = await limitRequest(`chat-call-read:ip:${ip}`, 600);
+  if (ipLimited) return ipLimited;
 
   const payload = await coalesceInFlight(`chat-call-active:${user.id}`, async () => {
     const database = db();
