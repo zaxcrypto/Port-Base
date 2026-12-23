@@ -276,6 +276,13 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
   const belowMinSwap = Boolean(sellAsset && buyAsset && numericAmount > 0 && sellAsset.price > 0 && sellAmountUsd < MIN_SWAP_AMOUNT_USD);
   const amountValid = numericAmount > 0 && sellAsset !== null && buyAsset !== null && numericAmount <= sellAsset.balance + 1e-9;
 
+  const invalidateQuote = () => {
+    abortRef.current?.abort();
+    setQuoteLoading(false);
+    setQuote(null);
+    setQuoteError(null);
+  };
+
   const chooseAsset = (symbol: string) => {
     if (!selector) return;
     if (selector === "sell") {
@@ -288,8 +295,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
     }
     setSelector(null);
     setAssetQuery("");
-    setQuote(null);
-    setQuoteError(null);
+    invalidateQuote();
   };
 
   const flip = () => {
@@ -298,8 +304,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
     setSellSymbol(buySymbol);
     setBuySymbol(currentSell);
     setSelector(null);
-    setQuote(null);
-    setQuoteError(null);
+    invalidateQuote();
   };
 
   const effectiveSlippageBps = customSlippageBps ?? defaultSwapSlippageBps(sellSymbol, buySymbol);
@@ -319,12 +324,13 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
         headers: { "x-fazer-network-mode": networkMode },
       });
       const body = await res.json().catch(() => null) as { quote?: SwapQuote; error?: { message?: string } } | null;
+      if (controller.signal.aborted) return null;
       if (!res.ok || !body?.quote) throw new Error(body?.error?.message ?? "Couldn't get a swap quote");
       setQuote(body.quote);
       setCountdown(15);
       return body.quote;
     } catch (error) {
-      if ((error as Error).name !== "AbortError") setQuoteError(error instanceof Error ? error.message : "Couldn't get a swap quote");
+      if (!controller.signal.aborted && (error as Error).name !== "AbortError") setQuoteError(error instanceof Error ? error.message : "Couldn't get a swap quote");
       return null;
     } finally {
       if (!controller.signal.aborted) setQuoteLoading(false);
@@ -530,8 +536,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
     setSwapPhase("verifying");
     setStep("entry");
     setAmount("");
-    setQuote(null);
-    setQuoteError(null);
+    invalidateQuote();
     setExecuteError(null);
     setResult(null);
     setSelector(null);
@@ -543,8 +548,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
     setSellSymbol(null);
     setBuySymbol(null);
     setAmount("");
-    setQuote(null);
-    setQuoteError(null);
+    invalidateQuote();
     setSelector(null);
   };
 
@@ -955,7 +959,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       <div className="mt-auto pt-2 md:mt-4 md:pt-0">
         <NumericKeypad
           value={amount}
-          onChange={(next) => { setExecuteError(null); setQuoteError(null); setAmount(next); }}
+          onChange={(next) => { setExecuteError(null); invalidateQuote(); setAmount(next); }}
           balance={sellAsset ? (sellAsset.symbol === "ETH" ? Math.max(0, sellAsset.balance - ETH_SEND_GAS_BUFFER) : sellAsset.balance) : 0}
           decimals={sellAsset ? Math.min(sellAsset.decimals, 8) : 8}
           disabled={!sellAsset || !buyAsset}

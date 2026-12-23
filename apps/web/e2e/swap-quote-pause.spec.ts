@@ -78,7 +78,7 @@ async function pauseHarness(page: import("@playwright/test").Page) {
   };
 }
 
-async function reachReview(page: import("@playwright/test").Page) {
+async function enterAmount(page: import("@playwright/test").Page) {
   await page.goto("/swap");
   // Both pills start empty; pick USDC as the sell asset, then NVDA as the buy asset.
   // The "To" name must be exact - a substring match also hits "Swap History" and "Dev Tools".
@@ -88,6 +88,10 @@ async function reachReview(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: /NVDA NVIDIA/ }).first().click();
   await page.getByRole("button", { name: "1", exact: true }).click();
   await page.getByRole("button", { name: "0", exact: true }).click();
+}
+
+async function reachReview(page: import("@playwright/test").Page) {
+  await enterAmount(page);
   await page.getByRole("button", { name: "Review Swap" }).click();
   await expect(page.getByRole("heading", { name: "Review Swap" })).toBeVisible();
 }
@@ -125,4 +129,36 @@ test("any gesture during the review keeps the refresh loop alive @phone", async 
   }
   await expect(page.getByText(/Looks like you stepped away/)).toBeHidden();
   expect(harness.quoteRequests()).toBeGreaterThan(3);
+});
+
+test("swap entry clears route errors and cancels stale quotes on edit @phone", async ({ page }) => {
+  await pauseHarness(page);
+  const message = "No route available";
+  await page.route("**/api/swap/quote*", route => json(route, 422, { error: { code: "NO_ROUTE", message } }));
+  await enterAmount(page);
+  const review = page.getByRole("button", { name: "Review Swap" });
+  await review.click();
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "1", exact: true }).click();
+  await expect(page.getByText(message, { exact: true })).toHaveCount(0);
+
+  for (const status of [200, 422]) {
+    const pending = page.waitForRequest("**/api/swap/quote*");
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/swap/quote*", async route => {
+      await gate;
+      await json(route, status, status === 200 ? { quote: QUOTE } : { error: { message } });
+    }, { times: 1 });
+    await review.click();
+    await pending;
+    try {
+      await page.getByRole("button", { name: status === 200 ? "Backspace" : "1", exact: true }).click();
+      await expect(review).toBeEnabled();
+    } finally {
+      release();
+    }
+    await expect(page.getByText(message, { exact: true })).toHaveCount(0);
+    await expect(review).toBeVisible();
+  }
 });
