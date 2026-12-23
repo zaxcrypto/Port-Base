@@ -142,7 +142,8 @@ describe("visibility-gated active-flow pollers", () => {
 
   it("call signaling fallback poll is visibility-gated", () => {
     const calls = readFileSync(join(SRC, "features/chat/calls/call-context.tsx"), "utf8");
-    expect(calls).toContain("startVisibilityGatedInterval(requestSignals, intervalMs)");
+    expect(calls).toContain("new SignalFallbackScheduler({");
+    expect(calls).toContain('isVisible: () => typeof document === "undefined" || document.visibilityState === "visible"');
   });
 
   it("active-call ledger polling stops while idle or connected and visibility refreshes only when visible", () => {

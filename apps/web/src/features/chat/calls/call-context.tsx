@@ -9,7 +9,6 @@ import { useOnAnotherSite } from "@/lib/on-another-site";
 import { appLockBlocksLiveReads, subscribeToNotificationEvents } from "@/lib/use-live-wallet";
 import { isAuthLatched } from "@/lib/auth-latch";
 import { extensionFetch } from "@/lib/extension-bridge";
-import { startVisibilityGatedInterval } from "@/lib/visibility-poll";
 import { useChat } from "../chat-context";
 import {
   computeCallPollBackoffMs,
