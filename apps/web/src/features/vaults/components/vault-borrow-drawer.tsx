@@ -275,16 +275,24 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
                   aria-label="Borrow percentage of maximum"
                 />
                 <div className="mt-1.5 flex items-center gap-1.5">
-                  {[{ l: "50% Safe", p: 0.5 }, { l: "80% Safe", p: 0.8 }, { l: "Max", p: 1 }].map((q) => (
-                    <button
-                      key={q.l}
-                      type="button"
-                      onClick={() => setBorrowPct(q.p)}
-                      className="h-7 px-3 rounded-full bg-card border border-border/70 text-[11.5px] font-semibold text-foreground hover:bg-muted/70 active:scale-95 transition-all cursor-pointer"
-                    >
-                      {q.l}
-                    </button>
-                  ))}
+                  {[0.5, 0.8, 1].map((p) => {
+                    const label =
+                      p === 1
+                        ? "Max"
+                        : lltvCapUsd !== null && lltvCapUsd > 0 && quickSelectCapUsd > 0
+                          ? `${Math.round(p * 100)}% ${healthFactorLabel(lltvCapUsd / (quickSelectCapUsd * p))}`
+                          : `${Math.round(p * 100)}%`;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setBorrowPct(p)}
+                        className="h-7 px-3 rounded-full bg-card border border-border/70 text-[11.5px] font-semibold text-foreground hover:bg-muted/70 active:scale-95 transition-all cursor-pointer"
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
