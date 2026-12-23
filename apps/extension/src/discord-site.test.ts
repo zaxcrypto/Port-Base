@@ -38,7 +38,7 @@ class El {
     alignSelf: "",
     flexShrink: "",
   };
-  rect: { height: number } | null = null;
+  rect: { height: number; width?: number } | null = null;
 
   constructor(tag: string, attrs: Record<string, string> = {}, text = "") {
     this.tagName = tag.toUpperCase();
@@ -350,6 +350,17 @@ test("modal: the Pay button appends at the end of the Add Friend / Chat / More a
   assert.equal((host as unknown as El).style.right, "");
   // And never a direct child of the modal root itself.
   assert.notEqual((host as unknown as El).parentElement, root);
+});
+
+test("modal: use the square footprint only for compact siblings within the size limit", () => {
+  for (const [width, height, expected] of [[36, 32, 36], [32, 36, 36], [120, 32, 32], [54, 48, 48]] as const) {
+    const root = modalFixture() as unknown as Element;
+    const row = findModalActionRow(root) as unknown as El;
+    row.childNodes[2]!.rect = { width, height };
+    const host = new El("span");
+    assert.equal(placeDiscordPayButton(root, host as unknown as HTMLElement), true);
+    assert.equal(host.style.values.get("--dots-size"), expected + "px");
+  }
 });
 
 test("modal: without the action row there is no injection and no top-right fallback", () => {

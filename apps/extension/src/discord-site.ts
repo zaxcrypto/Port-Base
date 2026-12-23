@@ -412,7 +412,7 @@ export function placeDiscordPayButton(root: Element, host: HTMLElement): boolean
     const size =
       siblingBox && siblingBox.height >= 20 && siblingBox.height <= 48
         ? Math.round(
-            Math.abs(siblingBox.width - siblingBox.height) <= 6
+            siblingBox.width <= 48 && Math.abs(siblingBox.width - siblingBox.height) <= 6
               ? Math.max(siblingBox.height, siblingBox.width)
               : siblingBox.height,
           )
