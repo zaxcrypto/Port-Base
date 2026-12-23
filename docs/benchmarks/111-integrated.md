@@ -11,7 +11,7 @@
 | --- | --- | --- | --- | --- |
 | #105 | #113 | `fix/105-side-panel-call-ownership` | `5d0e23b` | `BridgeOwnerController` with `pending`/`absent`/`owned`, monotonic `seq`/`reqId`/generation, `acceptCall` & 5-min auto-end gating |
 | #107 | #114 | `fix/107-call-rate-limits` | `08c17db` | Restored unauth `POST /calls` ceiling to `20/min`; rewrote `rate-limit-107.test.ts` to invoke real `GET`/`POST` exports |
-| #108 | #115 | `perf/108-call-signaling-coalescing` | `78f5c5b` | Extracted production `SignalFallbackScheduler` (immediate wake, single trailing read, SSE progress suppression, `Retry-After` backoff, `dispose()`) |
+| #108 | #115 | `perf/108-call-signaling-coalescing` | `0714d0a` | Extracted production `SignalFallbackScheduler` (immediate wake, single trailing read, SSE progress suppression, `Retry-After` backoff, `dispose()`) + visibility-poll test update |
 | #109 | #116 | `perf/109-refresh-coordination` | `687ee9f` | Scoped lower `extension-bridge.ts` coalesced-read registry by `(userScope, mode, probeTag, path)` + real dual-registry tests |
 | #110 | #117 | `perf/110-public-market-cache` | `264ad37` | Bounded retry backoff (`2s`..`60s`, `Retry-After`, max 512 entries) separate from `observed-at` for LI.FI & Coinbase ETH-USD |
 
