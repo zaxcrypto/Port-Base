@@ -3,101 +3,127 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   userId: "user-a" as string | null,
   mode: "mainnet" as "mainnet" | "testnet",
-  fetchMock: vi.fn(),
 }));
 
 vi.mock("@/lib/active-user", () => ({
   getActiveUserId: () => state.userId,
 }));
 
-vi.mock("@/lib/network-mode-client", () => ({
-  readNetworkMode: () => state.mode,
-  networkModeHeaders: (extra?: Record<string, string>, mode?: string) => ({
-    ...(extra ?? {}),
-    "x-fazer-network-mode": mode ?? state.mode,
-  }),
-}));
+vi.mock("@/lib/network-mode-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/network-mode-client")>();
+  return {
+    ...actual,
+    readNetworkMode: () => state.mode,
+    networkModeHeaders: (extra?: HeadersInit, mode?: string) => {
+      const h = new Headers(extra);
+      h.set("x-fazer-network-mode", mode ?? state.mode);
+      return h;
+    },
+  };
+});
 
-vi.mock("@/lib/extension-bridge", () => ({
-  extensionFetch: (...args: unknown[]) => state.fetchMock(...args),
-  detachExtensionReads: () => {},
-  resetExtensionBridgeForTests: () => {},
-}));
+// Uses BOTH the real shared-fetch AND the real extension-bridge modules; only globalThis.fetch is mocked.
+import { AUTH_PROBE_HEADER } from "@/lib/auth-latch";
+import { extensionFetch } from "@/lib/extension-bridge";
+import { dedupedJsonMeta, resetSharedFetchForTest } from "./shared-fetch";
 
-import { dedupedJson, resetSharedFetchForTest } from "./shared-fetch";
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-describe("#109 shared-fetch isolation and coalescing", () => {
+describe("#109 shared-fetch + extension-bridge end-to-end isolation", () => {
+  let fetchSpy: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     state.userId = "user-a";
     state.mode = "mainnet";
-    state.fetchMock.mockReset();
     resetSharedFetchForTest();
+    fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
   });
 
   afterEach(() => {
-    resetSharedFetchForTest();
+    vi.unstubAllGlobals();
   });
 
-  it("coalesces concurrent equivalent reads into one fetch", async () => {
-    let resolveFetch!: (res: Response) => void;
-    state.fetchMock.mockImplementationOnce(
-      () => new Promise<Response>((resolve) => { resolveFetch = resolve; }),
-    );
-    const p1 = dedupedJson("/api/wallet", { ttlMs: 10_000 });
-    const p2 = dedupedJson("/api/wallet", { ttlMs: 10_000 });
-    resolveFetch(new Response(JSON.stringify({ balance: "10" }), { status: 200 }));
-    const [r1, r2] = await Promise.all([p1, p2]);
-    expect(state.fetchMock).toHaveBeenCalledTimes(1);
-    expect(r1).toEqual({ balance: "10" });
-    expect(r2).toEqual({ balance: "10" });
-  });
-
-  it("does not coalesce authProbe and standard reads for the same URL", async () => {
-    state.fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    await Promise.all([
-      dedupedJson("/api/me", { authProbe: true }),
-      dedupedJson("/api/me", { authProbe: false }),
+  it("coalesces same-scope concurrent reads into one transport call", async () => {
+    fetchSpy.mockImplementation(async () => json({ id: "user-a" }));
+    const [a, b] = await Promise.all([
+      dedupedJsonMeta("/api/me", { ttlMs: 5_000 }),
+      dedupedJsonMeta("/api/me", { ttlMs: 5_000 }),
     ]);
-    expect(state.fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(a.data).toEqual({ id: "user-a" });
+    expect(b.data).toEqual({ id: "user-a" });
   });
 
-  it("prevents a late response from user A from populating user B's cache after account switch", async () => {
-    let resolveA!: (res: Response) => void;
-    state.fetchMock
-      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveA = resolve; }))
-      .mockImplementationOnce(async () => new Response(JSON.stringify({ balance: "B-20" }), { status: 200 }));
+  it("never collides standard /api/me and authProbe reads in EITHER registry (in-flight or settled)", async () => {
+    const stdDeferred = Promise.withResolvers<Response>();
+    const probeDeferred = Promise.withResolvers<Response>();
+    fetchSpy.mockImplementation((_url: string, init?: RequestInit) => {
+      const isProbe = new Headers(init?.headers).get(AUTH_PROBE_HEADER) === "1";
+      return isProbe ? probeDeferred.promise : stdDeferred.promise;
+    });
 
-    const reqA = dedupedJson("/api/wallet", { ttlMs: 60_000 });
-    // Switch account A -> B before A resolves.
+    const stdRead = dedupedJsonMeta("/api/me", { ttlMs: 5_000 });
+    const probeRead = dedupedJsonMeta("/api/me", { ttlMs: 5_000, authProbe: true });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    stdDeferred.resolve(json({ kind: "std" }));
+    probeDeferred.resolve(json({ kind: "probe" }));
+    const [stdRes, probeRes] = await Promise.all([stdRead, probeRead]);
+    expect(stdRes.data).toEqual({ kind: "std" });
+    expect(probeRes.data).toEqual({ kind: "probe" });
+
+    // Inside settled reuse window, each scope keeps its own answer.
+    const stdAgain = await dedupedJsonMeta("/api/me", { ttlMs: 5_000 });
+    const probeAgain = await dedupedJsonMeta("/api/me", { ttlMs: 5_000, authProbe: true });
+    expect(stdAgain.data).toEqual({ kind: "std" });
+    expect(probeAgain.data).toEqual({ kind: "probe" });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("isolates A pending -> logout -> B sign-in -> A resolves last across both registries", async () => {
+    const aDeferred = Promise.withResolvers<Response>();
+    const bDeferred = Promise.withResolvers<Response>();
+    fetchSpy.mockReturnValueOnce(aDeferred.promise).mockReturnValueOnce(bDeferred.promise);
+
+    state.userId = "user-a";
+    const readA = dedupedJsonMeta("/api/me", { ttlMs: 5_000 });
+
+    // Logout -> User B signs in while A is still in flight.
+    state.userId = null;
     state.userId = "user-b";
-    const resB = await dedupedJson("/api/wallet", { ttlMs: 60_000 });
-    expect(resB).toEqual({ balance: "B-20" });
+    const readB = dedupedJsonMeta("/api/me", { ttlMs: 5_000 });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-    // Resolve A last.
-    resolveA(new Response(JSON.stringify({ balance: "A-99" }), { status: 200 }));
-    await reqA;
+    // B resolves, then A resolves last.
+    bDeferred.resolve(json({ id: "user-b" }));
+    aDeferred.resolve(json({ id: "user-a" }));
+    const [resB, resA] = await Promise.all([readB, readA]);
+    expect(resB.data).toEqual({ id: "user-b" });
+    expect(resA.data).toEqual({ id: "user-a" });
 
-    // B's cache must still serve B-20, never A-99.
-    const cachedB = await dedupedJson("/api/wallet", { ttlMs: 60_000 });
-    expect(cachedB).toEqual({ balance: "B-20" });
-    expect(state.fetchMock).toHaveBeenCalledTimes(2);
+    // Subsequent read for B must still return B, never A.
+    const bRepeat = await dedupedJsonMeta("/api/me", { ttlMs: 5_000 });
+    expect(bRepeat.data).toEqual({ id: "user-b" });
   });
 
-  it("isolates mainnet and testnet caches when mode switches mid-flight", async () => {
-    let resolveMainnet!: (res: Response) => void;
-    state.fetchMock
-      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveMainnet = resolve; }))
-      .mockImplementationOnce(async () => new Response(JSON.stringify({ balance: "testnet-5" }), { status: 200 }));
+  it("does not cancel a peer when one consumer aborts a shared extensionFetch read", async () => {
+    const deferred = Promise.withResolvers<Response>();
+    fetchSpy.mockImplementation(async () => deferred.promise);
 
-    const reqMainnet = dedupedJson("/api/wallet", { ttlMs: 60_000 });
-    state.mode = "testnet";
-    const resTestnet = await dedupedJson("/api/wallet", { ttlMs: 60_000 });
-    expect(resTestnet).toEqual({ balance: "testnet-5" });
+    const c1 = new AbortController();
+    const c2 = new AbortController();
+    const p1 = extensionFetch("/api/me", { signal: c1.signal, headers: { "x-fazer-network-mode": "mainnet" } });
+    const p2 = extensionFetch("/api/me", { signal: c2.signal, headers: { "x-fazer-network-mode": "mainnet" } });
 
-    resolveMainnet(new Response(JSON.stringify({ balance: "mainnet-500" }), { status: 200 }));
-    await reqMainnet;
+    c1.abort();
+    await expect(p1).rejects.toThrow();
 
-    const cachedTestnet = await dedupedJson("/api/wallet", { ttlMs: 60_000 });
-    expect(cachedTestnet).toEqual({ balance: "testnet-5" });
+    deferred.resolve(json({ id: "user-a" }));
+    const r2 = await p2;
+    expect(r2.status).toBe(200);
+    expect(await r2.json()).toEqual({ id: "user-a" });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });
