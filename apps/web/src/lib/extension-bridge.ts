@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { getActiveUserId } from "./active-user";
 import {
   isAuthLatched,
   isAuthProbe,
@@ -304,25 +305,33 @@ interface CoalescedRead {
 }
 
 const coalescedReads = new Map<string, CoalescedRead>();
+const coalescedReadPaths = new Map<string, string>();
 
 // Detach old reads without cancelling other consumers already awaiting their response.
 export function detachExtensionReads(urlPrefix = ""): void {
   for (const key of coalescedReads.keys()) {
-    if (key.slice(key.indexOf("|") + 1).startsWith(urlPrefix)) coalescedReads.delete(key);
+    const storedPath = coalescedReadPaths.get(key);
+    const matchPath = storedPath ?? key.slice(key.lastIndexOf("\0") + 1);
+    if (matchPath.startsWith(urlPrefix)) {
+      coalescedReads.delete(key);
+      coalescedReadPaths.delete(key);
+    }
   }
 }
 
 /** Learned per frame: a direct call was refused (401/423) but the worker proxy was answered. */
 let frameCookiesBlocked = false;
 
-function coalescedReadKey(path: string, method: string, init: RequestInit): string | null {
+function coalescedReadKey(path: string, method: string, init: RequestInit): { key: string; userScope: string; mode: string } | null {
   if (method !== "GET" || init.body) return null;
   const [pathname = "", query = ""] = path.split("?");
   if (!COALESCED_READ_PATHS.has(pathname)) return null;
   // `?force=1` is an explicit "read the chain again" request and always goes to the network.
   if (pathname === "/api/wallet" && /(^|&)(?:force|fresh)=/.test(query)) return null;
   const mode = new Headers(init.headers).get("x-fazer-network-mode") ?? "";
-  return `${mode}|${path}`;
+  const userScope = getActiveUserId() ?? "anon";
+  const probeTag = isAuthProbe(init) ? "probe" : "std";
+  return { key: `${userScope}\0${mode}\0${probeTag}\0${path}`, userScope, mode };
 }
 
 function abortError(): DOMException {
@@ -384,17 +393,21 @@ export async function extensionFetch(path: string, init: RequestInit = {}): Prom
   }
   if (method !== "GET" && method !== "HEAD" && path.startsWith("/api/")) {
     coalescedReads.clear();
+    coalescedReadPaths.clear();
     try {
       return await extensionFetchDirect(path, init);
     } finally {
       coalescedReads.clear();
+      coalescedReadPaths.clear();
     }
   }
-  const key = coalescedReadKey(path, method, init);
-  if (!key) return extensionFetchDirect(path, init);
+  const keyInfo = coalescedReadKey(path, method, init);
+  if (!keyInfo) return extensionFetchDirect(path, init);
+  const { key, userScope } = keyInfo;
   let entry = coalescedReads.get(key);
   if (entry?.settled && (!entry.reusable || Date.now() - entry.settledAt > COALESCED_READ_REUSE_MS)) {
     coalescedReads.delete(key);
+    coalescedReadPaths.delete(key);
     entry = undefined;
   }
   if (!entry) {
@@ -408,17 +421,23 @@ export async function extensionFetch(path: string, init: RequestInit = {}): Prom
     const fresh: CoalescedRead = { promise: created, controller, joiners: 0, settled: false, settledAt: 0, reusable: false };
     entry = fresh;
     coalescedReads.set(key, fresh);
+    coalescedReadPaths.set(key, path);
     const release = () => {
-      if (coalescedReads.get(key) === fresh) coalescedReads.delete(key);
+      if (coalescedReads.get(key) === fresh) {
+        coalescedReads.delete(key);
+        coalescedReadPaths.delete(key);
+      }
     };
     created.then(
       (res) => {
         fresh.settled = true;
         fresh.settledAt = Date.now();
+        // Never mark a settled response reusable after an account switch.
+        const sameUser = (getActiveUserId() ?? "anon") === userScope;
         // 5xx and status-0 (timeout/abort/network drop) are transient: drop those immediately so
         // the next read retries instead of joining a phantom failure. Real HTTP answers, even 401
         // and 429, are stable across the reuse window.
-        fresh.reusable = res.status !== 0 && res.status < 500;
+        fresh.reusable = sameUser && res.status !== 0 && res.status < 500;
         if (fresh.reusable) setTimeout(release, COALESCED_READ_REUSE_MS);
         else release();
       },
@@ -432,7 +451,10 @@ export async function extensionFetch(path: string, init: RequestInit = {}): Prom
     // Only the last caller giving up (abort/timeout) cancels the network request. A normal settle must
     // never abort: cancelling after the headers arrive would also kill the response body.
     if (viaAbort && entry.joiners === 0) {
-      if (coalescedReads.get(key) === entry) coalescedReads.delete(key);
+      if (coalescedReads.get(key) === entry) {
+        coalescedReads.delete(key);
+        coalescedReadPaths.delete(key);
+      }
       entry.controller.abort();
     }
   });
@@ -511,6 +533,7 @@ export function invalidateExtensionBalance(networkMode?: NetworkMode): void {
 
 export function resetExtensionBridgeForTests(): void {
   coalescedReads.clear();
+  coalescedReadPaths.clear();
   frameCookiesBlocked = false;
   resetAuthLatch();
   for (const pending of pendingProxyCalls.values()) clearTimeout(pending.timer);
