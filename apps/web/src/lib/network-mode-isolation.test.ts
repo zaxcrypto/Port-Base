@@ -95,9 +95,9 @@ describe("notification write paths carry the row's own networkMode", () => {
     expect(src).toMatch(/notifySafe\(db, \{\s*userId: row\.senderUserId,\s*networkMode: row\.networkMode,\s*type: "payment",\s*title: "Payment Refunded"/);
   });
 
-  it("tracking.ts forwards row.networkMode on Sent, Waiting and Received", () => {
+  it("tracking.ts forwards row.networkMode on Sent (escrow & direct), Waiting and Received", () => {
     const src = readFileSync(join(__dirname, "tracking.ts"), "utf8");
-    expect(src.match(/networkMode: row\.networkMode,/g)?.length).toBe(3);
+    expect(src.match(/networkMode: row\.networkMode,/g)?.length).toBe(4);
   });
 
   it("vault action notifications are pinned to mainnet", () => {
