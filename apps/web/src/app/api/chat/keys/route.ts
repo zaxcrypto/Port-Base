@@ -117,11 +117,14 @@ export async function POST(request: Request) {
     const limited = await limitRequest(`chat-keys-post:${user.id}`, 10);
     if (limited) return limited;
 
+    const database = db();
+    const lockBlock = await requireAppLockReadAccess(database, request, user.id);
+    if (lockBlock) return lockBlock;
+
     const raw = await request.json().catch(() => null);
     const parsed = registerSchema.safeParse(raw);
     if (!parsed.success) return badRequest(parsed.error);
 
-    const database = db();
     const result = await database.transaction(async (tx) => {
       const existingKeys = await tx
         .select({

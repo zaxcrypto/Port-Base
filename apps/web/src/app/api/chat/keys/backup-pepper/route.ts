@@ -9,9 +9,9 @@ import { requireUser } from "@/lib/session";
 /**
  * POST /api/chat/keys/backup-pepper
  * Returns the caller's per-user backup pepper - HMAC(server secret, userId), never the raw secret -
- * for wrapping or unwrapping v2 E2EE key backups. Hard rate-limited: this endpoint is the only
- * oracle an attacker with the database could use to test PIN guesses online, so the budget is small
- * enough that even a 4-digit PIN space stays out of reach.
+ * for wrapping or unwrapping v2 E2EE key backups. Gated behind App Lock (`requireAppLockReadAccess`)
+ * and rate-limited to 10 requests/hour so a locked or stolen session cannot silently fetch the
+ * pepper alongside the encrypted backup.
  */
 export async function POST(request?: Request) {
   return guarded("chat/keys/backup-pepper:post", async () => {

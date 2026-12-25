@@ -154,4 +154,26 @@ contract EscrowSecurityHardeningTest is Test {
         vm.expectRevert(FazerMultiEscrow.InvalidDestination.selector);
         multi.setTreasury(address(multi));
     }
+
+    function test_multiEscrow_nativePayWithRejectingTreasuryCreditsPendingInsteadOfReverting() public {
+        RejectingNativeWallet rejectingTreasury = new RejectingNativeWallet();
+        vm.prank(owner);
+        multi.setTreasury(address(rejectingTreasury));
+
+        address payee = makeAddr("nativePayRecipient");
+        uint256 total = 1 ether;
+        uint256 fee = 0.005 ether;
+
+        vm.deal(alice, total);
+        vm.prank(alice);
+        multi.pay{value: total}(address(0), payee, total, fee);
+
+        assertEq(payee.balance, total - fee);
+        assertEq(multi.pendingNativeWithdrawals(address(rejectingTreasury)), fee);
+
+        address safeSweep = makeAddr("treasurySweep");
+        rejectingTreasury.forwardPendingNative(multi, safeSweep);
+        assertEq(safeSweep.balance, fee);
+        assertEq(multi.pendingNativeWithdrawals(address(rejectingTreasury)), 0);
+    }
 }
