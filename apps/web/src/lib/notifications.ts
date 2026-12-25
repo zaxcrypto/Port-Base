@@ -473,6 +473,14 @@ export function formatNotificationSummary(row: {
     return cleanOneLine(who ? `${who} requested ${assetSymbol ?? "a payment"}` : "Payment request");
   }
 
+  if (titleLower === "payment sent" || titleLower.startsWith("payment sent")) {
+    const who = senderHandle ?? row.body.match(/(@[A-Za-z0-9_.-]+)/)?.[1] ?? null;
+    if (assetLabel && who) return cleanOneLine(`${assetLabel} Sent To ${who}`);
+    if (assetLabel) return cleanOneLine(`Sent ${assetLabel}`);
+    if (who) return cleanOneLine(`Sent payment to ${who}`);
+    return "Payment sent";
+  }
+
   if (titleLower.includes("claimed") || bodyLower.includes(" claimed ")) {
     const who = senderHandle ?? (metadata?.sender ? senderLabel(metadata, row.title) : null);
     if (who && assetLabel) return cleanOneLine(`${who} claimed your ${assetLabel}`);
