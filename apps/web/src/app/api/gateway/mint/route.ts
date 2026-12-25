@@ -32,6 +32,7 @@ import {
   maxBurnableFromDomainUnits,
   relayGatewayMintOnDestination,
   relayGatewayMintOnSolana,
+  resolveSolanaGatewayTreasuryAddress,
   submitGatewayTransfer,
   type GatewayTransferSignedItem,
 } from "@/lib/gateway";
@@ -325,9 +326,15 @@ export async function POST(request: Request) {
     }
 
     const policy = await getBridgePolicySnapshot(user.id, networkMode);
-    const treasury = resolveBridgeTreasuryAddress("arc", policy.settings, networkMode);
-    const hasEvmTreasuryFee = !dstCfg.isSolana && totalFeeUnits > 0n && Boolean(treasury && isAddress(treasury));
-    const extraFeeIntentBudget = hasEvmTreasuryFee
+    const evmTreasury = resolveBridgeTreasuryAddress("arc", policy.settings, networkMode);
+    const solanaTreasury = dstCfg.isSolana ? resolveSolanaGatewayTreasuryAddress(networkMode) : null;
+    const feeRecipient: string | null = dstCfg.isSolana
+      ? solanaTreasury
+      : evmTreasury && isAddress(evmTreasury)
+        ? evmTreasury
+        : null;
+    const hasTreasuryFee = totalFeeUnits > 0n && Boolean(feeRecipient);
+    const extraFeeIntentBudget = hasTreasuryFee
       ? totalFeeUnits + estimateCircleGatewayFeeReserveUnits(totalFeeUnits, sourceChain ?? "base")
       : 0n;
     const requiredBurnableUnits = receiveUnits + extraFeeIntentBudget;
@@ -584,7 +591,7 @@ export async function POST(request: Request) {
         storedSig = burnSignature as Hex;
         signedItems.push({ burnIntent, signature: storedSig });
       } else {
-        let feeRemaining = hasEvmTreasuryFee ? totalFeeUnits : 0n;
+        let feeRemaining = hasTreasuryFee ? totalFeeUnits : 0n;
 
         for (let idx = 0; idx < userAllocations.length; idx++) {
           const alloc = userAllocations[idx];
@@ -630,13 +637,13 @@ export async function POST(request: Request) {
           }
           signedItems.push({ burnIntent: userTypedData.message, signature: userSig });
 
-          if (idx === 0 && feeRemaining > 0n && treasury && isAddress(treasury)) {
+          if (idx === 0 && feeRemaining > 0n && feeRecipient) {
             const feeTypedData = buildGatewayBurnIntentTypedData({
               sourceChain: alloc.chainId,
               destChain,
               depositor: sourceWallet.address as Address,
               sourceSigner: sourceWallet.address as Address,
-              recipient: treasury as Address,
+              recipient: feeRecipient,
               amountUnits: feeRemaining,
               networkMode,
             });
@@ -706,6 +713,7 @@ export async function POST(request: Request) {
         const { txHash } = dstCfg.isSolana
           ? await relayGatewayMintOnSolana({
               recipientSolanaOwner: recipient,
+              feeRecipientSolanaOwner: hasTreasuryFee ? feeRecipient : null,
               attestation: transferRes.attestation,
               attestationSig: transferRes.signature,
               networkMode,

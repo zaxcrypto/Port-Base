@@ -5,6 +5,7 @@ import { erc20Abi, formatUnits, parseUnits, zeroAddress, type Address, type Hex 
 import { z } from "zod";
 import { db } from "@/db/client";
 import { payments, profiles } from "@/db/schema";
+import { BaseConfirmationPending } from "@/lib/base-confirmation";
 import { explorerTxUrl } from "@/lib/cctp";
 import { encodeErc20Approve, encodeErc20Transfer, getBaseMainnetClient, getOrCreateCdpSmartAccount, isCdpConfigured, sendCdpSponsoredCalls, sponsorSmartAccountGasFromRelayer } from "@/lib/cdp";
 import { checkRwaGeoCompliance } from "@/lib/geo-compliance";
@@ -163,6 +164,22 @@ function swapExecutionFailureResponse(error: unknown): Response {
     );
   }
   return apiError(502, "UPSTREAM", message);
+}
+
+function swapPendingConfirmationResponse(err: BaseConfirmationPending, message?: string): Response {
+  log.warn("swap/execute confirmation pending", { userOpHash: err.userOpHash });
+  return Response.json(
+    {
+      ok: true,
+      pending: true,
+      status: "pending",
+      userOpHash: err.userOpHash,
+      message:
+        message ??
+        "Your swap was submitted on Base and is still confirming on-chain. Check Activity before retrying.",
+    },
+    { status: 202 },
+  );
 }
 
 type ExecutableSwapVenue = {
@@ -440,6 +457,7 @@ async function executeSingleHopSwap(params: {
       calls,
       gasRoute: params.gasRoute,
       reimbursementUnits: params.feeTransferCall ? swapFeeCallUnits(params.feeTransferCall) : 0n,
+      trackAssetConfirmation: true,
     });
     return { txHash: executed.txHash, buyAmount: venue.buyAmount, provider: venue.provider, routeDisplay: venue.routeDisplay };
   };
@@ -447,8 +465,11 @@ async function executeSingleHopSwap(params: {
   try {
     return await prepareAndExecute(params.slippageBps);
   } catch (firstError) {
+    if (firstError instanceof BaseConfirmationPending) throw firstError;
     const message = firstError instanceof Error ? firstError.message.toLowerCase() : String(firstError).toLowerCase();
-    if (!message.includes("did not complete: status failed")) throw firstError;
+    if (!message.includes("did not complete: status failed") && !message.includes("base operation failed")) {
+      throw firstError;
+    }
     const retrySlippageBps = Math.min(300, params.slippageBps + 100);
     log.warn("swap/execute first user operation reverted; retrying once with a fresh quote", {
       slippageBps: retrySlippageBps,
@@ -861,6 +882,7 @@ export async function POST(request: Request) {
         settledRouteDisplay = direct.routeDisplay;
         directStockToStockSettled = true;
       } catch (directError) {
+        if (directError instanceof BaseConfirmationPending) return swapPendingConfirmationResponse(directError);
         if (!isQuoteRouteError(directError)) return releaseSpend(swapExecutionFailureResponse(directError));
         log.warn("swap/execute direct stock-to-stock route unavailable; falling back to two legs", {
           reason: directError.message.slice(0, 160),
@@ -901,6 +923,7 @@ export async function POST(request: Request) {
           feeTransferCall: preflight.gasFeeTokenSymbol === "USDC" ? null : buildFeeTransferCall(feeTokenAddress, feeUnits),
         });
       } catch (error) {
+        if (error instanceof BaseConfirmationPending) return swapPendingConfirmationResponse(error);
         if (isQuoteRouteError(error)) return releaseSpend(quoteFailureResponse(error));
         return releaseSpend(swapExecutionFailureResponse(error));
       }
@@ -967,6 +990,12 @@ export async function POST(request: Request) {
         settledProvider = leg2.provider;
         settledRouteDisplay = leg2.routeDisplay;
       } catch (error) {
+        if (error instanceof BaseConfirmationPending) {
+          return swapPendingConfirmationResponse(
+            error,
+            `Step 1 completed and step 2 to ${quote.buyToken} was submitted on Base and is still confirming on-chain. Check Activity before retrying.`,
+          );
+        }
         const message = error instanceof Error ? error.message : "The second swap leg failed.";
         log.error("swap/execute second leg failed", { error: message.slice(0, 300) });
         return releaseSpend(apiError(
@@ -997,6 +1026,7 @@ export async function POST(request: Request) {
         settledProvider = executed.provider;
         settledRouteDisplay = executed.routeDisplay;
       } catch (error) {
+        if (error instanceof BaseConfirmationPending) return swapPendingConfirmationResponse(error);
         if (isQuoteRouteError(error)) return releaseSpend(quoteFailureResponse(error));
         return releaseSpend(swapExecutionFailureResponse(error));
       }
