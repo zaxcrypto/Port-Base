@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
 import { z } from "zod";
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, erc20Abi, keccak256, parseUnits, type Address, type Hex } from "viem";
+import { BaseConfirmationPending } from "@/lib/base-confirmation";
 import { encodeErc20Approve, encodeErc20Transfer, getBaseMainnetClient, getOrCreateCdpSmartAccount, isCdpConfigured, sendCdpSponsoredCalls, sponsorSmartAccountGasFromRelayer } from "@/lib/cdp";
+import { log } from "@/lib/log";
 import { decimalString } from "@/lib/decimal-string";
 import { computeLiveGasPreflight, isPaymasterSponsorshipLive, reportGasEstimateDrift } from "@/lib/gas-preflight";
 import { apiError, badRequest, guarded } from "@/lib/http";
@@ -534,6 +536,19 @@ async function assertUsdcVault(vaultAddress: Address): Promise<Response | null> 
 }
 
 function vaultActionError(err: unknown, action: string): Response {
+  if (err instanceof BaseConfirmationPending) {
+    log.warn("vaults/action confirmation pending", { action, userOpHash: err.userOpHash });
+    return Response.json(
+      {
+        ok: true,
+        pending: true,
+        status: "pending",
+        userOpHash: err.userOpHash,
+        message: `Your vault ${action} was submitted on Base and is still confirming on-chain. Refresh Vaults before retrying.`,
+      },
+      { status: 202 },
+    );
+  }
   // Upstream errors (viem/RPC) can carry endpoint URLs and API keys, so every client-facing
   // fragment - the message and the decoded revert reason alike - is sanitized.
   const message = publicErrorMessage(err, `The vault ${action} failed to execute.`);
@@ -811,6 +826,7 @@ async function liveVaultAction(
       },
     ];
   } catch (err) {
+    if (err instanceof BaseConfirmationPending) return vaultActionError(err, "withdrawal");
     return releaseSpend(vaultActionError(err, "withdrawal"));
   }
 
@@ -832,7 +848,13 @@ async function liveVaultAction(
 
   try {
     const vaultReimbursementUnits = preflight.gasFeeTokenUnits ? BigInt(preflight.gasFeeTokenUnits) : 0n;
-    const executed = await sendCdpSponsoredCalls({ userId, calls: [...calls, ...cappedGasFeeCalls], gasRoute: preflight.route, reimbursementUnits: vaultReimbursementUnits });
+    const executed = await sendCdpSponsoredCalls({
+      userId,
+      calls: [...calls, ...cappedGasFeeCalls],
+      gasRoute: preflight.route,
+      reimbursementUnits: vaultReimbursementUnits,
+      trackAssetConfirmation: true,
+    });
     const vaultDriftEstimate = Number(preflight.estimatedGasEth);
     if (Number.isFinite(vaultDriftEstimate) && vaultDriftEstimate > 0) {
       reportGasEstimateDrift({ actionType: "vault", estimatedGasEth: vaultDriftEstimate, txHash: executed.txHash });
@@ -852,6 +874,7 @@ async function liveVaultAction(
     await emitVaultActionNotification(userId, "withdraw", executed.txHash, `${withdrawnLabel} withdrawn on Base`, { vaultId: vaultAddress, amount: withdrawnAmount });
     return Response.json({ ok: true, txHash: executed.txHash, explorerUrl: `https://basescan.org/tx/${executed.txHash}` });
   } catch (err) {
+    if (err instanceof BaseConfirmationPending) return vaultActionError(err, "withdrawal");
     return releaseSpend(vaultActionError(err, "withdrawal"));
   }
 }
@@ -953,6 +976,7 @@ async function executeSequentialVaultDeposit(
         userId,
         calls: [{ to: BASE_USDC_ADDRESS as Address, data: encodeErc20Approve(vaultAddress, amountUnits) }],
         ...(gasCtx ? { gasRoute: gasCtx.gasRoute } : {}),
+        trackAssetConfirmation: true,
       });
     }
 
@@ -1000,6 +1024,7 @@ async function executeSequentialVaultDeposit(
           return sum;
         }
       }, 0n),
+      trackAssetConfirmation: true,
     });
     invalidateVaultStateCache(userId);
     const database = db();
@@ -1100,11 +1125,13 @@ async function executeLiveMorphoBorrow(
         userId,
         calls: [{ to: collateralToken, data: encodeErc20Approve(MORPHO_BLUE_ADDRESS, collateralUnits) }],
         gasRoute: preflight.route,
+        trackAssetConfirmation: true,
       });
     }
     const executed = await sendCdpSponsoredCalls({
       userId,
       gasRoute: preflight.route,
+      trackAssetConfirmation: true,
       calls: [
         {
           to: MORPHO_BLUE_ADDRESS,
@@ -1272,6 +1299,7 @@ async function executeLiveMorphoRepay(
         userId,
         calls: [{ to: BASE_USDC_ADDRESS as Address, data: encodeErc20Approve(MORPHO_BLUE_ADDRESS, repayApprovalUnits) }],
         gasRoute: preflight.route,
+        trackAssetConfirmation: true,
       });
     }
 
@@ -1296,7 +1324,7 @@ async function executeLiveMorphoRepay(
       });
     }
     calls.push(...gasFeeTransferCalls(preflight, collateralToken));
-    const executed = await sendCdpSponsoredCalls({ userId, calls, gasRoute: preflight.route });
+    const executed = await sendCdpSponsoredCalls({ userId, calls, gasRoute: preflight.route, trackAssetConfirmation: true });
     const repaidAmount = data.repayUsdc !== undefined ? data.repayUsdc : Number(exactDebtUnits) / 1e6;
     const repaidLabel = data.repayUsdc !== undefined ? `${decimalString(data.repayUsdc, 6)} USDC repaid on Base` : "Full borrow position repaid on Base";
     invalidateVaultStateCache(userId);

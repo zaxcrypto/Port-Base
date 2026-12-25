@@ -1,12 +1,48 @@
+import { createHash } from "node:crypto";
 import { toNextJsHandler } from "better-auth/next-js";
 import { cookies } from "next/headers";
 import { ensureDbWarm } from "@/db/client";
 import { MOCK, mockMode, resetDynamicMockWallet } from "@/lib/api/mocks";
 import { auth } from "@/lib/auth";
+import { OTP_SEND_LIMIT, OTP_SEND_WINDOW_MS } from "@/lib/email-otp";
 import { apiError, mockResponse } from "@/lib/http";
 import { log } from "@/lib/log";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { isTransient } from "@/lib/upstream";
+
+const EMAIL_OTP_SEND_PATH = "/api/auth/email-otp/send-verification-otp";
+const EMAIL_OTP_VERIFY_PATHS = new Set([
+  "/api/auth/sign-in/email-otp",
+  "/api/auth/email-otp/check-verification-otp",
+  "/api/auth/email-otp/verify-email",
+]);
+/** Hard DB-backed verification attempt cap per email across all resends. */
+const EMAIL_OTP_VERIFY_LIMIT = 10;
+const EMAIL_OTP_VERIFY_WINDOW_MS = 15 * 60 * 1000;
+
+function emailRateKeyHash(email: string): string {
+  return createHash("sha256").update(email.trim().toLowerCase()).digest("hex").slice(0, 32);
+}
+
+/**
+ * Enforces DB-backed per-email send and verify rate limits BEFORE Better Auth handles the request,
+ * so repeated resends cannot rotate the OTP and reset Better Auth's per-code attempt counter.
+ */
+async function limitEmailOtpByMailbox(pathname: string, request: Request): Promise<Response | null> {
+  const isSend = pathname === EMAIL_OTP_SEND_PATH;
+  const isVerify = EMAIL_OTP_VERIFY_PATHS.has(pathname);
+  if (!isSend && !isVerify) return null;
+
+  const body = (await request.clone().json().catch(() => null)) as { email?: unknown } | null;
+  const rawEmail = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (!rawEmail) return null;
+
+  const hash = emailRateKeyHash(rawEmail);
+  if (isSend) {
+    return limitRequest(`auth:otp-send:${hash}`, OTP_SEND_LIMIT, OTP_SEND_WINDOW_MS);
+  }
+  return limitRequest(`auth:otp-verify:${hash}`, EMAIL_OTP_VERIFY_LIMIT, EMAIL_OTP_VERIFY_WINDOW_MS);
+}
 
 /** Better Auth endpoints: Google sign-in, its callback, session and sign-out. */
 const handler = () => toNextJsHandler(auth());
@@ -18,6 +54,10 @@ async function runAuthHandler(method: "GET" | "POST", request: Request): Promise
     method === "POST" ? 60 : 180,
   );
   if (ipLimited) return ipLimited;
+  if (method === "POST") {
+    const mailboxLimited = await limitEmailOtpByMailbox(pathname, request);
+    if (mailboxLimited) return mailboxLimited;
+  }
   await ensureDbWarm();
   try {
     const res = method === "GET" ? await handler().GET(request) : await handler().POST(request);

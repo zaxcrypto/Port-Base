@@ -740,12 +740,34 @@ export async function relayGatewayMintOnDestination(params: {
 }
 
 /**
- * Executes `gateway_mint` on Solana Devnet (`GATEmKK2ECL1brEngQZWCgMWPbvrEYqsV6u29dAaHavr`)
+ * Resolves the Solana owner address that receives Gateway mint fees (platform fee + Solana
+ * gas/ATA rent recovery). Prefers `SOLANA_TREASURY_ADDRESS` when explicitly configured, and
+ * falls back to the active network mode's Solana bridge relayer public key
+ * (`SOLANA_BRIDGE_RELAYER_PRIVATE_KEY` / mode-specific key) so the relayer is reimbursed directly.
+ */
+export function resolveSolanaGatewayTreasuryAddress(inputMode: unknown = "mainnet"): string | null {
+  const mode = parseNetworkMode(inputMode);
+  const configured = process.env.SOLANA_TREASURY_ADDRESS?.trim();
+  if (configured) {
+    try {
+      return new PublicKey(configured).toBase58();
+    } catch {
+      // Fall through to relayer pubkey if env value is malformed.
+    }
+  }
+  const relayer = getSolanaBridgeRelayerKeypair(mode);
+  return relayer ? relayer.publicKey.toBase58() : null;
+}
+
+/**
+ * Executes `gateway_mint` on Solana (`GATEmKK2ECL1brEngQZWCgMWPbvrEYqsV6u29dAaHavr` on devnet)
  * using Fazer's Solana relayer (`SOLANA_BRIDGE_RELAYER_PRIVATE_KEY`) as fee payer.
- * Ensures the recipient's SPL USDC ATA exists first, then submits `gateway_mint`.
+ * Ensures the recipient's (and optional fee treasury's) SPL USDC ATA exists first, then submits
+ * `gateway_mint` with each attestation element's exact destination token account.
  */
 export async function relayGatewayMintOnSolana(params: {
   recipientSolanaOwner: string;
+  feeRecipientSolanaOwner?: string | null;
   attestation: Hex;
   attestationSig: Hex;
   onTxHash?: (txHash: string) => void;
@@ -758,24 +780,92 @@ export async function relayGatewayMintOnSolana(params: {
   }
 
   const conn = solanaConnection(mode);
+  const usdcMint = solanaUsdcMintForMode(mode);
   const recipientOwner = new PublicKey(params.recipientSolanaOwner);
-  const recipientAta = getAssociatedTokenAddressSync(solanaUsdcMintForMode(mode), recipientOwner, true);
+  const recipientAta = getAssociatedTokenAddressSync(usdcMint, recipientOwner, true);
 
-  // Ensure recipient USDC ATA exists before gateway_mint
-  const existingAta = await conn.getAccountInfo(recipientAta, "confirmed");
-  if (!existingAta) {
-    const ataIx = createAssociatedTokenAccountIdempotentInstruction(
-      relayer.publicKey,
-      recipientAta,
-      recipientOwner,
-      solanaUsdcMintForMode(mode),
+  const attestationBytes = Buffer.from(hexToBytes(params.attestation));
+  const signatureBytes = Buffer.from(hexToBytes(params.attestationSig));
+  if (attestationBytes.length < 192) {
+    throw new Error(`Unexpected Solana Gateway attestation length (${attestationBytes.length} bytes)`);
+  }
+
+  const pid = solanaGatewayMinterProgramIdForMode(mode);
+  const [gatewayMinterPda] = PublicKey.findProgramAddressSync([Buffer.from("gateway_minter")], pid);
+  const [eventAuthorityPda] = PublicKey.findProgramAddressSync([Buffer.from("__event_authority")], pid);
+  const [custodyTokenAccount] = PublicKey.findProgramAddressSync(
+    [Buffer.from("gateway_minter_custody"), usdcMint.toBuffer()],
+    pid,
+  );
+
+  // ReducedMintAttestationSets: 88-byte header, numAttestations at 84..88 (u32 BE),
+  // followed by elements: 32 (token) + 32 (recipient) + 8 (value) + 32 (transferSpecHash) + 4 (hookLen) + hookData
+  const numAttestations = attestationBytes.readUInt32BE(84);
+  const remainingAccounts: Array<{ pubkey: PublicKey; isSigner: boolean; isWritable: boolean }> = [];
+  const attestedDestinationAtas = new Set<string>();
+  let offset = 88;
+  for (let i = 0; i < numAttestations; i++) {
+    if (offset + 108 > attestationBytes.length) {
+      throw new Error(`Malformed Solana Gateway attestation at element ${i}`);
+    }
+    const elementRecipientAta = new PublicKey(attestationBytes.subarray(offset + 32, offset + 64));
+    attestedDestinationAtas.add(elementRecipientAta.toBase58());
+    const transferSpecHash = attestationBytes.subarray(offset + 72, offset + 104);
+    const hookLen = attestationBytes.readUInt32BE(offset + 104);
+    const [usedTransferSpecHashPda] = PublicKey.findProgramAddressSync(
+      [Buffer.from("used_transfer_spec_hash"), transferSpecHash],
+      pid,
     );
+    remainingAccounts.push(
+      { pubkey: custodyTokenAccount, isSigner: false, isWritable: true },
+      { pubkey: elementRecipientAta, isSigner: false, isWritable: true },
+      { pubkey: usedTransferSpecHashPda, isSigner: false, isWritable: true },
+    );
+    offset += 108 + hookLen;
+  }
+
+  // Ensure destination USDC ATA(s) exist before gateway_mint (recipient + fee treasury if present)
+  const ownersToEnsure: Array<{ owner: PublicKey; ata: PublicKey }> = [
+    { owner: recipientOwner, ata: recipientAta },
+  ];
+  const candidateFeeOwner =
+    params.feeRecipientSolanaOwner?.trim() || resolveSolanaGatewayTreasuryAddress(mode);
+  if (candidateFeeOwner) {
+    try {
+      const feeOwner = new PublicKey(candidateFeeOwner);
+      const feeAta = getAssociatedTokenAddressSync(usdcMint, feeOwner, true);
+      if (
+        !feeAta.equals(recipientAta) &&
+        (params.feeRecipientSolanaOwner || attestedDestinationAtas.has(feeAta.toBase58()))
+      ) {
+        ownersToEnsure.push({ owner: feeOwner, ata: feeAta });
+      }
+    } catch {
+      // Ignore malformed optional fee owner; recipient ATA still ensured.
+    }
+  }
+
+  const missingAtaIxs = [];
+  for (const target of ownersToEnsure) {
+    const existing = await conn.getAccountInfo(target.ata, "confirmed");
+    if (!existing) {
+      missingAtaIxs.push(
+        createAssociatedTokenAccountIdempotentInstruction(
+          relayer.publicKey,
+          target.ata,
+          target.owner,
+          usdcMint,
+        ),
+      );
+    }
+  }
+  if (missingAtaIxs.length > 0) {
     const ataBh = await conn.getLatestBlockhash("confirmed");
     const ataTx = new Transaction({
       feePayer: relayer.publicKey,
       blockhash: ataBh.blockhash,
       lastValidBlockHeight: ataBh.lastValidBlockHeight,
-    }).add(ataIx);
+    }).add(...missingAtaIxs);
     ataTx.sign(relayer);
     const ataSig = await conn.sendRawTransaction(ataTx.serialize(), {
       skipPreflight: false,
@@ -789,43 +879,6 @@ export async function relayGatewayMintOnSolana(params: {
       },
       "confirmed",
     );
-  }
-
-  const attestationBytes = Buffer.from(hexToBytes(params.attestation));
-  const signatureBytes = Buffer.from(hexToBytes(params.attestationSig));
-  if (attestationBytes.length < 192) {
-    throw new Error(`Unexpected Solana Gateway attestation length (${attestationBytes.length} bytes)`);
-  }
-
-  const pid = solanaGatewayMinterProgramIdForMode(mode);
-  const [gatewayMinterPda] = PublicKey.findProgramAddressSync([Buffer.from("gateway_minter")], pid);
-  const [eventAuthorityPda] = PublicKey.findProgramAddressSync([Buffer.from("__event_authority")], pid);
-  const [custodyTokenAccount] = PublicKey.findProgramAddressSync(
-    [Buffer.from("gateway_minter_custody"), solanaUsdcMintForMode(mode).toBuffer()],
-    pid,
-  );
-
-  // ReducedMintAttestationSets: 88-byte header, numAttestations at 84..88 (u32 BE),
-  // followed by elements: 32 (token) + 32 (recipient) + 8 (value) + 32 (transferSpecHash) + 4 (hookLen) + hookData
-  const numAttestations = attestationBytes.readUInt32BE(84);
-  const remainingAccounts: Array<{ pubkey: PublicKey; isSigner: boolean; isWritable: boolean }> = [];
-  let offset = 88;
-  for (let i = 0; i < numAttestations; i++) {
-    if (offset + 108 > attestationBytes.length) {
-      throw new Error(`Malformed Solana Gateway attestation at element ${i}`);
-    }
-    const transferSpecHash = attestationBytes.subarray(offset + 72, offset + 104);
-    const hookLen = attestationBytes.readUInt32BE(offset + 104);
-    const [usedTransferSpecHashPda] = PublicKey.findProgramAddressSync(
-      [Buffer.from("used_transfer_spec_hash"), transferSpecHash],
-      pid,
-    );
-    remainingAccounts.push(
-      { pubkey: custodyTokenAccount, isSigner: false, isWritable: true },
-      { pubkey: recipientAta, isSigner: false, isWritable: true },
-      { pubkey: usedTransferSpecHashPda, isSigner: false, isWritable: true },
-    );
-    offset += 108 + hookLen;
   }
 
   // Anchor instruction: discriminator [12, 0] + Borsh(attestation: bytes, signature: bytes)
