@@ -613,12 +613,13 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             throw new Error(data.error.message);
           }
 
-          if (data?.status === "finalized") {
+          const isFinalized = data?.status === "finalized" && Boolean(data?.mintTxHash);
+          if (isFinalized) {
             toast.success(`${receiveAmount} ${selectedToken} Minted!`, {
               description: `Minted on ${destChain.name} to ${recipientAddress.slice(0, 6)}...${recipientAddress.slice(-4)}.`,
             });
           } else {
-            toast.info("Gateway transfer attested", {
+            toast.info("Gateway transfer processing", {
               description: "Destination mint is settling via relayer/forwarder.",
             });
           }
@@ -627,9 +628,9 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
             prev && prev.id === id
               ? {
                 ...prev,
-                currentStep: 5,
-                isActive: false,
-                isCompleted: data?.status === "finalized" || data?.status === "attested",
+                currentStep: isFinalized ? 5 : 4,
+                isActive: !isFinalized,
+                isCompleted: isFinalized,
                 transferId: data?.transferId || prev.transferId,
                 txHash: data?.mintTxHash || prev.txHash,
               }

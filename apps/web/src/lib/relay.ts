@@ -34,6 +34,13 @@ const LEASE_MS = 3 * 60 * 1000;
 const CLAIM_SUBMIT_BUFFER_MS = 60 * 1000;
 /** Refund a minute after expiry, so the transaction never reaches the chain before refunds open. */
 const REFUND_MARGIN_MS = 60 * 1000;
+/** Pending relayer txs without an on-chain receipt after this window are cleared for retry. */
+export const RELAY_STALE_TX_MS = 15 * 60 * 1000;
+
+export function isStalePendingRelay(updatedAt: Date | null | undefined, now: Date): boolean {
+  if (!updatedAt) return false;
+  return now.getTime() - updatedAt.getTime() >= RELAY_STALE_TX_MS;
+}
 
 const leaseFree = (now: Date) => or(isNull(payments.processingUntil), lt(payments.processingUntil, now));
 
@@ -93,7 +100,7 @@ export async function submitClaim(db: Database, rail: RelayRail, id: string, esc
       signature: row.claimSignature as Hex,
       idempotencyKey: deterministicUuid(`dots-pay:claim:v1:${row.id}:${deadline}`),
     });
-    await db.update(payments).set({ claimCircleTxId, processingUntil: null }).where(eq(payments.id, row.id));
+    await db.update(payments).set({ claimCircleTxId, processingUntil: null, updatedAt: now }).where(eq(payments.id, row.id));
     return true;
   } catch (error) {
     await db.update(payments).set({ processingUntil: null, failureReason: message(error) }).where(eq(payments.id, row.id));
@@ -128,7 +135,10 @@ export async function submitRefunds(
         depositId: row.escrowDepositId!,
         idempotencyKey: deterministicUuid(`dots-pay:refund:v1:${row.id}:${row.refundAttempts}`),
       });
-      await db.update(payments).set({ refundCircleTxId, processingUntil: null }).where(eq(payments.id, row.id));
+      await db
+        .update(payments)
+        .set({ refundCircleTxId, processingUntil: null, updatedAt: now })
+        .where(eq(payments.id, row.id));
       submitted++;
     } catch (error) {
       await db.update(payments).set({ processingUntil: null, failureReason: message(error) }).where(eq(payments.id, row.id));
@@ -140,7 +150,13 @@ export async function submitRefunds(
 const message = (error: unknown) => (error instanceof Error ? error.message.slice(0, 500) : "Unknown error");
 
 /** Follow relayed claims and refunds to their on-chain result. */
-export async function syncRelays(db: Database, deps: TrackingDeps, mode: NetworkMode, opts?: { paymentId?: string }): Promise<number> {
+export async function syncRelays(
+  db: Database,
+  deps: TrackingDeps,
+  mode: NetworkMode,
+  opts?: { paymentId?: string; now?: Date },
+): Promise<number> {
+  const now = opts?.now ?? new Date();
   const rows = await db
     .select()
     .from(payments)
@@ -155,8 +171,8 @@ export async function syncRelays(db: Database, deps: TrackingDeps, mode: Network
 
   for (const row of rows) {
     try {
-      if (row.claimCircleTxId) await syncClaim(db, row, deps);
-      else if (row.refundCircleTxId) await syncRefund(db, row, deps);
+      if (row.claimCircleTxId) await syncClaim(db, row, deps, now);
+      else if (row.refundCircleTxId) await syncRefund(db, row, deps, now);
     } catch (error) {
       log.error("relay sync failed", { paymentId: row.id, error: message(error) });
     }
@@ -176,9 +192,22 @@ async function relayOutcome(txId: string, deps: TrackingDeps, escrow: Address) {
   return { kind: "mined" as const, txHash, events: escrowEvents(receipt.logs, escrow) };
 }
 
-async function syncClaim(db: Database, row: PaymentRow, deps: TrackingDeps) {
+async function syncClaim(db: Database, row: PaymentRow, deps: TrackingDeps, now: Date) {
   const outcome = await relayOutcome(row.claimCircleTxId!, deps, escrowOf(row, deps));
-  if (outcome.kind === "pending") return;
+  if (outcome.kind === "pending") {
+    const expiredDeadline = Boolean(row.claimDeadline && now.getTime() > row.claimDeadline.getTime());
+    if (expiredDeadline || isStalePendingRelay(row.updatedAt, now)) {
+      await db
+        .update(payments)
+        .set({
+          ...clearClaim,
+          failureReason: "Relayer claim transaction timed out without on-chain receipt",
+          updatedAt: now,
+        })
+        .where(and(eq(payments.id, row.id), eq(payments.status, "held")));
+    }
+    return;
+  }
   if (outcome.kind === "failed") {
     await db.update(payments).set({ ...clearClaim, failureReason: outcome.reason }).where(and(eq(payments.id, row.id), eq(payments.status, "held")));
     return;
@@ -233,9 +262,22 @@ async function syncClaim(db: Database, row: PaymentRow, deps: TrackingDeps) {
   }
 }
 
-async function syncRefund(db: Database, row: PaymentRow, deps: TrackingDeps) {
+async function syncRefund(db: Database, row: PaymentRow, deps: TrackingDeps, now: Date) {
   const outcome = await relayOutcome(row.refundCircleTxId!, deps, escrowOf(row, deps));
-  if (outcome.kind === "pending") return;
+  if (outcome.kind === "pending") {
+    if (isStalePendingRelay(row.updatedAt, now)) {
+      await db
+        .update(payments)
+        .set({
+          refundCircleTxId: null,
+          refundAttempts: row.refundAttempts + 1,
+          failureReason: "Relayer refund transaction timed out without on-chain receipt",
+          updatedAt: now,
+        })
+        .where(and(eq(payments.id, row.id), eq(payments.status, "held")));
+    }
+    return;
+  }
   if (outcome.kind === "failed") {
     await db
       .update(payments)
@@ -281,6 +323,6 @@ export async function runRelayWorker(db: Database, p: { rail: RelayRail; trackin
   const now = p.now ?? new Date();
   const claimsSubmitted = await submitClaims(db, p.rail, p.tracking, now, p.networkMode);
   const refundsSubmitted = await submitRefunds(db, p.rail, p.tracking, now, { networkMode: p.networkMode });
-  const synced = await syncRelays(db, p.tracking, p.networkMode);
+  const synced = await syncRelays(db, p.tracking, p.networkMode, { now });
   return { claimsSubmitted, refundsSubmitted, synced };
 }
