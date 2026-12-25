@@ -341,7 +341,6 @@ const IGNORED_ORB_PATTERNS = [
   "transfer initiated",
   "bridge initiated",
   "payment initiated",
-  "payment sent",
   "profile updated",
   "avatar updated",
 ];
