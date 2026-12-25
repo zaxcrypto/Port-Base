@@ -1,5 +1,7 @@
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { connection, type NextRequest } from "next/server";
-import { db } from "@/db/client";
+import { db, type Database } from "@/db/client";
+import { payments } from "@/db/schema";
 import type { ClaimCheckResponse } from "@/lib/api/contract";
 import { mockClaimCheck, mockMode } from "@/lib/api/mocks";
 import { nudgeClaimSettlement, nudgePendingDeposits } from "@/lib/claim-bridge";
@@ -18,7 +20,31 @@ import {
 } from "@/lib/platforms";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { findDotsRecipient } from "@/lib/recipients";
+import { currentUser } from "@/lib/session";
 import { telegramBotUsername } from "@/lib/telegram";
+
+async function hasPublicWaitingEscrowForXHandle(
+  database: Database,
+  handle: string,
+  networkMode: "mainnet" | "testnet",
+): Promise<boolean> {
+  const rows = await database
+    .select({ id: payments.id })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.recipientPlatform, "x"),
+        sql`lower(${payments.recipientHandle}) = ${handle.toLowerCase()}`,
+        eq(payments.route, "escrow"),
+        inArray(payments.status, ["pending", "held"]),
+        eq(payments.networkMode, networkMode),
+        eq(payments.isPrivate, false),
+        gt(payments.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
 
 function notFound(platform: Platform, handle: string): Response {
   const extra = platform === "telegram" ? { bot: telegramBotUsername() } : undefined;
@@ -44,8 +70,18 @@ async function handleGet(request: NextRequest, platform: Platform, rawHandle: st
 
   const limited = await limitRequest(`claim-check:${clientIp(request.headers)}`, 20);
   if (limited) return limited;
-  const globalLimited = await limitRequest("claim-check-global", 600);
+  const globalLimited = await limitRequest("claim-check-global", 100);
   if (globalLimited) return globalLimited;
+
+  const database = db();
+  const mode = networkModeFromRequest(request);
+  const sessionUser = await currentUser();
+  if (!sessionUser && platform === "x") {
+    const hasCandidate = await hasPublicWaitingEscrowForXHandle(database, handle, mode);
+    if (!hasCandidate) {
+      return notFound(platform, handle);
+    }
+  }
 
   const result = await cachedLookupAccount(platform, handle);
   if (!result.ok) {
@@ -66,15 +102,16 @@ async function handleGet(request: NextRequest, platform: Platform, rawHandle: st
     return apiError(400, "BAD_REQUEST", "Invalid cursor");
   }
 
-  const database = db();
-  const mode = networkModeFromRequest(request);
   const targetAccount = { platform, accountId: result.user.userId, username: result.user.handle };
-  // Only the first page may write: paginating through results must not re-nudge deposits or settlements.
+  // Only authenticated first-page requests may nudge deposits or settlements, so anonymous
+  // claim-check traffic cannot trigger on-chain RPC sweeps.
   if (!cursor) {
-    await Promise.all([
-      nudgePendingDeposits(database, { account: targetAccount, networkMode: mode }),
-      nudgeClaimSettlement(database),
-    ]);
+    if (sessionUser) {
+      await Promise.all([
+        nudgePendingDeposits(database, { account: targetAccount, networkMode: mode }),
+        nudgeClaimSettlement(database),
+      ]);
+    }
   }
 
   const [onDots, page] = await Promise.all([

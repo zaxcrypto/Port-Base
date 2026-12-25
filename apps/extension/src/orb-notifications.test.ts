@@ -1173,6 +1173,44 @@ test("formatOrbEventSummary formats all high-value events with concise ASCII cop
     "@priya requested 20 USDC",
   );
 
+  // 5b. Payment Sent (compact copy + platform badge for X, Discord, GitHub, Farcaster, Telegram, Google)
+  assert.equal(
+    formatOrbEventSummary({
+      type: "payment",
+      category: "payment",
+      title: "Payment Sent",
+      body: "1.0005 USDC is waiting to be claimed by @circle on X to claim.",
+    }),
+    "1.0005 USDC Sent To @circle",
+  );
+  assert.equal(
+    formatOrbEventSummary({
+      type: "payment",
+      category: "payment",
+      title: "Payment Sent",
+      body: "Sent 1.000000 USDC to @elena on Discord.",
+    }),
+    "1 USDC Sent To @elena",
+  );
+  for (const [label, expected] of [
+    ["X", "x"],
+    ["Discord", "discord"],
+    ["GitHub", "github"],
+    ["Farcaster", "farcaster"],
+    ["Telegram", "telegram"],
+    ["Google", "google"],
+  ] as const) {
+    const pres = describeOrbPillPresentation("1.0005 USDC Sent To @circle", {
+      type: "payment",
+      category: "payment",
+      title: "Payment Sent",
+      body: `1.0005 USDC is waiting to be claimed by @circle on ${label} to claim.`,
+    });
+    assert.equal(pres.visualKind, "platform");
+    assert.equal(pres.platformBadge, expected);
+    assert.equal(pres.primaryText, "1.0005 USDC Sent To @circle");
+  }
+
   // 6. New Chat Message (compact + truncated long preview + zero emojis/em-dashes)
   assert.equal(
     formatOrbEventSummary({

@@ -489,7 +489,9 @@ export function resolveOrbAvatarPreset(
   return "fazer-blue";
 }
 
-export type OrbPillVisualKind = "usdc" | "asset" | "fazer" | "avatar" | "refund" | "security" | "claim" | "alert";
+export type OrbPillVisualKind = "usdc" | "asset" | "platform" | "fazer" | "avatar" | "refund" | "security" | "claim" | "alert";
+
+export type OrbPlatform = "x" | "discord" | "github" | "farcaster" | "telegram" | "google";
 
 /**
  * The inline data URI the orb draws for a non-USDC asset (USDC keeps its inline vector logo).
@@ -504,6 +506,7 @@ export interface OrbPillPresentation {
   layout: OrbPillLayout;
   visualKind: OrbPillVisualKind;
   chainBadge: string | null;
+  platformBadge?: OrbPlatform | null;
   assetSymbol?: string | null;
   avatarPreset: OrbAvatarPresetKey;
   primaryText: string;
@@ -533,6 +536,20 @@ function orbAssetSymbol(input: { title?: string | null; body?: string | null; as
 }
 
 const KNOWN_CHAIN_BADGES = new Set(["Arc", "Base", "Arbitrum", "Optimism", "Polygon", "Ethereum", "Avalanche", "Solana"]);
+
+function resolveOrbPlatform(body: string, title = ""): OrbPlatform | null {
+  const combined = `${title} ${body}`;
+  const match = combined.match(/\b(?:on|via)\s+(X|Twitter|Discord|GitHub|Farcaster|Warpcast|Telegram|Google|Email)\b/i);
+  if (!match) return null;
+  const raw = match[1]!.toLowerCase();
+  if (raw === "x" || raw === "twitter") return "x";
+  if (raw === "discord") return "discord";
+  if (raw === "github") return "github";
+  if (raw === "farcaster" || raw === "warpcast") return "farcaster";
+  if (raw === "telegram") return "telegram";
+  if (raw === "google" || raw === "email") return "google";
+  return null;
+}
 
 export function describeOrbPillPresentation(
   summary: string,
@@ -646,6 +663,39 @@ export function describeOrbPillPresentation(
       layout: "single",
       visualKind: "refund",
       chainBadge: null,
+      avatarPreset: "fazer-blue",
+      primaryText: cleanSummary,
+      secondaryText: null,
+      captionAbove: false,
+      callId: null,
+    };
+  }
+
+  if (
+    titleLower === "payment sent" ||
+    titleLower.startsWith("payment sent") ||
+    summaryLower.includes(" sent to ")
+  ) {
+    const platformBadge = resolveOrbPlatform(body, item?.title ?? "");
+    if (platformBadge) {
+      return {
+        layout: "single",
+        visualKind: "platform",
+        chainBadge: null,
+        platformBadge,
+        assetSymbol: assetSymbol || null,
+        avatarPreset: "fazer-blue",
+        primaryText: cleanSummary,
+        secondaryText: null,
+        captionAbove: false,
+        callId: null,
+      };
+    }
+    return {
+      layout: "single",
+      visualKind: assetSymbol === "USDC" ? "usdc" : assetSymbol && orbTokenIconDataUri(assetSymbol) ? "asset" : "fazer",
+      chainBadge,
+      assetSymbol: assetSymbol || null,
       avatarPreset: "fazer-blue",
       primaryText: cleanSummary,
       secondaryText: null,
@@ -793,6 +843,21 @@ export const NOTIFY_PILL_STYLE = `
 }
 .notify-pill[data-visual="asset"] .notify-asset-wrap { display: block; }
 .notify-asset-svg { display: block; width: 100%; height: 100%; border-radius: 9999px; overflow: hidden; }
+.notify-platform-wrap {
+  display: none; position: relative; width: 100%; height: 100%;
+}
+.notify-pill[data-visual="platform"] .notify-platform-wrap { display: block; }
+.notify-platform-svg {
+  display: block; width: 100%; height: 100%; border-radius: 9999px; overflow: hidden;
+  box-shadow: 0 0 0 1px var(--fazer-surface-edge, rgba(13, 16, 23, 0.12));
+}
+.notify-platform-svg [data-platform] { display: none; }
+.notify-platform-svg[data-platform="x"] [data-platform="x"],
+.notify-platform-svg[data-platform="discord"] [data-platform="discord"],
+.notify-platform-svg[data-platform="github"] [data-platform="github"],
+.notify-platform-svg[data-platform="farcaster"] [data-platform="farcaster"],
+.notify-platform-svg[data-platform="telegram"] [data-platform="telegram"],
+.notify-platform-svg[data-platform="google"] [data-platform="google"] { display: block; }
 .notify-chain-badge {
   display: none; position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px;
   border-radius: 9999px; overflow: hidden;
@@ -1220,7 +1285,120 @@ export function createOrbNotificationPillDom(
     svgEl(doc, "path", { d: FAZER_MARK_PATH }),
   );
   iconWrap.append(iconSvg, fazerMarkSvg);
-  visual.append(avatarSvg, usdcWrap, assetWrap, iconWrap, chainBadgeSvg);
+
+  const platformWrap = doc.createElement("span");
+  platformWrap.className = "notify-platform-wrap";
+  const tgGradId = `fazer-tg-${gradSeq}`;
+  const platformSvg = svgEl(
+    doc,
+    "svg",
+    { viewBox: "0 0 100 100", class: "notify-platform-svg", fill: "none" },
+    svgEl(
+      doc,
+      "defs",
+      {},
+      svgEl(
+        doc,
+        "linearGradient",
+        { id: tgGradId, x1: "50%", y1: "0%", x2: "50%", y2: "100%" },
+        svgEl(doc, "stop", { offset: "0%", "stop-color": "#2AABEE" }),
+        svgEl(doc, "stop", { offset: "100%", "stop-color": "#229ED9" }),
+      ),
+    ),
+    svgEl(
+      doc,
+      "g",
+      { "data-platform": "x" },
+      svgEl(doc, "circle", { cx: "50", cy: "50", r: "50", fill: "#000000" }),
+      svgEl(
+        doc,
+        "g",
+        { transform: "translate(24, 24) scale(2.1667)" },
+        svgEl(doc, "path", {
+          fill: "#FFFFFF",
+          d: "M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z",
+        }),
+      ),
+    ),
+    svgEl(
+      doc,
+      "g",
+      { "data-platform": "discord" },
+      svgEl(doc, "circle", { cx: "50", cy: "50", r: "50", fill: "#5865F2" }),
+      svgEl(
+        doc,
+        "g",
+        { transform: "translate(22, 22) scale(2.3333)" },
+        svgEl(doc, "path", {
+          fill: "#FFFFFF",
+          d: "M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.0777.0777 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z",
+        }),
+      ),
+    ),
+    svgEl(
+      doc,
+      "g",
+      { "data-platform": "github" },
+      svgEl(doc, "circle", { cx: "50", cy: "50", r: "50", fill: "#181717" }),
+      svgEl(
+        doc,
+        "g",
+        { transform: "translate(23, 23) scale(2.25)" },
+        svgEl(doc, "path", {
+          fill: "#FFFFFF",
+          d: "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12",
+        }),
+      ),
+    ),
+    svgEl(
+      doc,
+      "g",
+      { "data-platform": "farcaster" },
+      svgEl(doc, "circle", { cx: "50", cy: "50", r: "50", fill: "#855DCD" }),
+      svgEl(
+        doc,
+        "g",
+        { transform: "translate(23.5, 23.5) scale(2.208)" },
+        svgEl(doc, "path", {
+          fill: "#FFFFFF",
+          d: "M5.25 3.5h13.5v2.2h-1.5v14.8h-3v-6.2a2.25 2.25 0 0 0-4.5 0v6.2h-3V5.7h-1.5z",
+        }),
+      ),
+    ),
+    svgEl(
+      doc,
+      "g",
+      { "data-platform": "telegram" },
+      svgEl(doc, "circle", { cx: "50", cy: "50", r: "50", fill: `url(#${tgGradId})` }),
+      svgEl(
+        doc,
+        "g",
+        { transform: "scale(4.16667)" },
+        svgEl(doc, "path", {
+          fill: "#FFFFFF",
+          d: "M16.906 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z",
+        }),
+      ),
+    ),
+    svgEl(
+      doc,
+      "g",
+      { "data-platform": "google" },
+      svgEl(doc, "circle", { cx: "50", cy: "50", r: "49", fill: "#FFFFFF", stroke: "rgba(0,0,0,0.08)", "stroke-width": "2" }),
+      svgEl(
+        doc,
+        "g",
+        { transform: "translate(25, 25) scale(2.0833)" },
+        svgEl(doc, "path", { fill: "#4285F4", d: "M23.52 12.27c0-.85-.08-1.67-.22-2.45H12v4.64h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.81z" }),
+        svgEl(doc, "path", { fill: "#34A853", d: "M12 24c3.24 0 5.96-1.07 7.94-2.91l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.28v3.11A12 12 0 0 0 12 24z" }),
+        svgEl(doc, "path", { fill: "#FBBC05", d: "M5.29 14.29A7.2 7.2 0 0 1 4.91 12c0-.8.14-1.57.38-2.29V6.6H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.4l4.01-3.11z" }),
+        svgEl(doc, "path", { fill: "#EA4335", d: "M12 4.77c1.76 0 3.34.61 4.59 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.6l4.01 3.11C6.23 6.88 8.88 4.77 12 4.77z" }),
+      ),
+    ),
+  );
+  platformWrap.append(platformSvg);
+
+  visual.append(avatarSvg, usdcWrap, assetWrap, platformWrap, iconWrap, chainBadgeSvg);
 
   // 4. Text stack: caption (optional above), bold label, optional muted subline below.
   const copy = doc.createElement("span");
@@ -1454,6 +1632,12 @@ export function createOrbNotificationPillDom(
     } else {
       delete chainBadgeSvg.dataset.active;
       delete chainBadgeSvg.dataset.chain;
+    }
+
+    if (presentation.visualKind === "platform" && presentation.platformBadge) {
+      platformSvg.dataset.platform = presentation.platformBadge;
+    } else {
+      delete platformSvg.dataset.platform;
     }
 
     if (presentation.visualKind === "asset" && presentation.assetSymbol) {
@@ -1704,6 +1888,13 @@ export function formatOrbEventSummary(item: {
     if (who && assetLabel) return `${who} requested ${assetLabel}`;
     if (assetLabel) return `Payment request: ${assetLabel}`;
     return who ? `${who} requested ${assetSymbol || "a payment"}` : "Payment request";
+  }
+
+  if (titleLower === "payment sent" || titleLower.startsWith("payment sent")) {
+    if (assetLabel && who) return `${assetLabel} Sent To ${who}`;
+    if (assetLabel) return `Sent ${assetLabel}`;
+    if (who) return `Sent payment to ${who}`;
+    return "Payment sent";
   }
 
   if (titleLower.includes("claimed") || bodyLower.includes(" claimed ")) {

@@ -97,7 +97,7 @@ describe("notification write paths carry the row's own networkMode", () => {
 
   it("tracking.ts forwards row.networkMode on Sent (escrow & direct), Waiting and Received", () => {
     const src = readFileSync(join(__dirname, "tracking.ts"), "utf8");
-    expect(src.match(/networkMode: row\.networkMode,/g)?.length).toBe(4);
+    expect(src.match(/networkMode: row\.networkMode,/g)?.length).toBe(5);
   });
 
   it("vault action notifications are pinned to mainnet", () => {

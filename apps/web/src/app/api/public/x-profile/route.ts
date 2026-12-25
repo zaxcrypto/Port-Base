@@ -103,9 +103,19 @@ export async function GET(request: Request) {
       }
       return loaded;
     });
+    const bypassEdgeCache = request.headers.get("cache-control")?.toLowerCase().includes("no-cache") === true;
+    if (bypassEdgeCache) {
+      return Response.json(payload, {
+        headers: {
+          "cache-control": "private, no-store",
+          vary: "Cache-Control",
+        },
+      });
+    }
     return Response.json(payload, {
       headers: {
         "cache-control": "public, max-age=15, s-maxage=60, stale-while-revalidate=300",
+        vary: "Cache-Control",
       },
     });
   });

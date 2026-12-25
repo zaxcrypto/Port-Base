@@ -1003,6 +1003,20 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
         mika.notify(toastItems);
       }
       toastStack.enqueue(toastItems);
+      // When a payment/claim/refund settles on-chain and triggers a toast while viewing an X
+      // profile, force-refresh Zone B so the pending-funds card updates immediately.
+      if (onX && xProfileWidget) {
+        const settledX = toastItems.some((item) => {
+          const t = `${item.title} ${item.body}`.toLowerCase();
+          return t.includes("payment sent") || t.includes("claimed") || t.includes("refund");
+        });
+        if (settledX) {
+          const currentHandle = xProfileHandleFromPath(location.pathname);
+          if (currentHandle) {
+            void sendRuntimeMessage({ type: X_PROFILE_INVALIDATE_MESSAGE, handle: currentHandle, networkMode: sync.networkMode });
+          }
+        }
+      }
     }
     return true;
   }

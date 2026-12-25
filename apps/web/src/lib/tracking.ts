@@ -17,6 +17,7 @@ import { telegramBotToken } from "./telegram";
 import { notifyTelegramRecipientOfEscrow } from "./telegram-claim";
 import { log } from "./log";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
+import { invalidateXProfilePublicCacheSafe } from "./x-profile-cache";
 
 /**
  * Following submitted payments to their final state. Circle's word alone never settles a payment: on
@@ -107,6 +108,14 @@ export async function syncPayment(db: Database, paymentId: string, deps: Trackin
     .where(and(eq(payments.id, row.id), eq(payments.status, "pending")))
     .returning({ id: payments.id });
   if (!updated) return;
+
+  if (row.route === "escrow" && row.recipientPlatform === "x") {
+    invalidateXProfilePublicCacheSafe({
+      networkMode: row.networkMode,
+      handle: row.recipientHandle,
+      xUserId: row.recipientAccountId,
+    });
+  }
 
   // The balance changed on-chain the moment the deposit landed: nudge live wallet streams the same
   // way direct asset sends do, so the sender's (and linked recipient's) balance refreshes at once.

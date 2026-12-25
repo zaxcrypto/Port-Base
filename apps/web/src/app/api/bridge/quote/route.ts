@@ -98,6 +98,10 @@ async function handleGet(request: Request) {
   const ip = clientIp(request.headers);
   const rateLimitedReq = await limitRequest(`quote-bridge:${user ? user.id : `ip:${ip}`}`, 30);
   if (rateLimitedReq) return rateLimitedReq;
+  if (!user) {
+    const anonGlobalLimited = await limitRequest("quote-bridge-anon-global", 60);
+    if (anonGlobalLimited) return anonGlobalLimited;
+  }
 
   if (user && !isNetworkModeConfigured(mode)) {
     return Response.json({
@@ -237,7 +241,7 @@ async function handleGet(request: Request) {
           return q;
         })
       : Promise.resolve(null),
-    targetAddress
+    user && targetAddress
       ? Promise.all(
           chainsToBalance.map(async (c) => {
             const chainAddr = c.isSolana

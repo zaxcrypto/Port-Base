@@ -140,7 +140,7 @@ describe("route hardening source pins (M-1/M-6/M-9)", () => {
   it("claim/check enforces the tighter limits and cached lookup", async () => {
     const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("../app/api/claim/check/route.ts", import.meta.url), "utf8"));
     expect(src).toContain('`claim-check:${clientIp(request.headers)}`, 20');
-    expect(src).toContain('"claim-check-global", 600');
+    expect(src).toContain('"claim-check-global", 100');
     expect(src).toContain("cachedLookupAccount(platform, handle)");
     expect(src).toContain("networkMode: mode }");
   });
