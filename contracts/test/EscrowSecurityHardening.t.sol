@@ -5,6 +5,8 @@ import {Test} from "forge-std/Test.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {DotsPayEscrow} from "../src/DotsPayEscrow.sol";
 import {FazerMultiEscrow} from "../src/FazerMultiEscrow.sol";
+import {FazerBridgeRouter} from "../src/FazerBridgeRouter.sol";
+import {FazerGaslessRouter} from "../src/FazerGaslessRouter.sol";
 
 contract FeeOnTransferMockToken is ERC20 {
     uint256 public immutable feeBps;
@@ -113,5 +115,43 @@ contract EscrowSecurityHardeningTest is Test {
         vm.prank(alice);
         vm.expectRevert(FazerMultiEscrow.ZeroAmount.selector);
         multi.withdrawPendingNative();
+    }
+
+    function test_renounceOwnershipRevertsOnBothRouters() public {
+        address messenger = makeAddr("messenger");
+        FazerBridgeRouter bridgeRouter =
+            new FazerBridgeRouter(owner, address(feeToken), messenger, treasury, 5, 100_000);
+        FazerGaslessRouter gaslessRouter = new FazerGaslessRouter(
+            owner, address(feeToken), messenger, address(0), treasury, 5, 100_000, owner
+        );
+
+        vm.prank(owner);
+        vm.expectRevert(FazerBridgeRouter.RenounceOwnershipDisabled.selector);
+        bridgeRouter.renounceOwnership();
+        assertEq(bridgeRouter.owner(), owner);
+
+        vm.prank(owner);
+        vm.expectRevert(FazerGaslessRouter.RenounceOwnershipDisabled.selector);
+        gaslessRouter.renounceOwnership();
+        assertEq(gaslessRouter.owner(), owner);
+    }
+
+    function test_escrowsRejectSelfAsDestinationOrTreasury() public {
+        vm.prank(alice);
+        vm.expectRevert(DotsPayEscrow.InvalidDestination.selector);
+        dots.pay(address(feeToken), address(dots), 10e6, 0);
+
+        vm.prank(owner);
+        vm.expectRevert(DotsPayEscrow.InvalidDestination.selector);
+        dots.setTreasury(address(dots));
+
+        vm.deal(alice, 1 ether);
+        vm.prank(alice);
+        vm.expectRevert(FazerMultiEscrow.InvalidDestination.selector);
+        multi.pay{value: 1 ether}(address(0), address(multi), 1 ether, 0);
+
+        vm.prank(owner);
+        vm.expectRevert(FazerMultiEscrow.InvalidDestination.selector);
+        multi.setTreasury(address(multi));
     }
 }

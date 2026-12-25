@@ -154,6 +154,7 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
     error NativeNotSupported();
     error NativeTransferFailed(address to);
     error RenounceOwnershipDisabled();
+    error InvalidDestination();
 
     modifier onlyRelayer() {
         if (!isRelayer[msg.sender]) revert UnauthorizedRelayer(msg.sender);
@@ -186,6 +187,7 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         if (!isTokenAllowed[token]) revert TokenNotAllowed(token);
         if (total == 0) revert ZeroAmount();
         if (to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidDestination();
         uint256 received = _pullIn(token, total);
         _checkFee(received, fee);
 
@@ -229,6 +231,7 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         bytes calldata authSignature
     ) external nonReentrant onlyRelayer whenNotPaused {
         if (from == address(0) || to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidDestination();
         _checkAuthPayment(token, total, fee);
 
         emit Paid(from, to, token, total - fee, fee);
@@ -297,6 +300,7 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         // forge-lint: disable-next-line(block-timestamp)
         if (block.timestamp >= d.refundAt) revert ClaimWindowClosed(depositId);
         if (to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidDestination();
         if (recipient != d.recipient) revert RecipientMismatch();
         if (ECDSA.recover(_claimDigest(depositId, recipient, to, deadline), signature) != claimSigner) {
             revert InvalidSigner();
@@ -342,6 +346,7 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
     /// Useful for contract wallets that can call out but cannot receive native ETH directly.
     function withdrawPendingNativeTo(address to) external nonReentrant {
         if (to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidDestination();
         _withdrawPendingNativeTo(to);
     }
 
@@ -519,6 +524,7 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
 
     function _setTreasury(address newTreasury) private {
         if (newTreasury == address(0)) revert ZeroAddress();
+        if (newTreasury == address(this)) revert InvalidDestination();
         emit TreasuryUpdated(treasury, newTreasury);
         treasury = newTreasury;
     }
