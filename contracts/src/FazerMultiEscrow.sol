@@ -193,7 +193,7 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
 
         emit Paid(msg.sender, to, token, received - fee, fee);
         _sendOut(token, to, received - fee);
-        if (fee > 0) _sendOut(token, treasury, fee);
+        if (fee > 0) _sendOutFee(token, treasury, fee);
     }
 
     /// @notice Lock `total` of `token` for the account behind `recipient`; `fee` of what is received is
@@ -313,7 +313,7 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         heldTotal[token] -= amount + fee;
         emit Claimed(depositId, to);
         _sendOut(token, to, amount);
-        if (fee > 0) _sendOut(token, treasury, fee);
+        if (fee > 0) _sendOutFee(token, treasury, fee);
     }
 
     /// @notice Return an unclaimed deposit to its sender once its refund time has come.
@@ -441,6 +441,15 @@ contract FazerMultiEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         if (token == NATIVE) {
             (bool ok,) = to.call{value: amount}("");
             if (!ok) revert NativeTransferFailed(to);
+        } else {
+            IERC20(token).safeTransfer(to, amount);
+        }
+    }
+
+    function _sendOutFee(address token, address to, uint256 amount) private {
+        if (amount == 0) return;
+        if (token == NATIVE) {
+            _sendNativeRefundOrPending(to, amount);
         } else {
             IERC20(token).safeTransfer(to, amount);
         }
