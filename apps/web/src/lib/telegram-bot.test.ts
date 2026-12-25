@@ -40,11 +40,15 @@ const getSettingsMock = vi.fn();
 vi.mock("@/lib/payments", () => ({
   createPayment: (...args: unknown[]) => createPaymentMock(...args),
 }));
-vi.mock("@/lib/claims", () => ({
-  listClaimableEnriched: (...args: unknown[]) => listClaimableMock(...args),
-  requestClaim: (...args: unknown[]) => requestClaimMock(...args),
-  verifyClaimPassword: (...args: unknown[]) => verifyClaimPasswordMock(...args),
-}));
+vi.mock("@/lib/claims", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/claims")>();
+  return {
+    ...actual,
+    listClaimableEnriched: (...args: unknown[]) => listClaimableMock(...args),
+    requestClaim: (...args: unknown[]) => requestClaimMock(...args),
+    verifyClaimPassword: (...args: unknown[]) => verifyClaimPasswordMock(...args),
+  };
+});
 vi.mock("@/lib/claim-bridge", () => ({
   processAndSyncPayment: vi.fn(async () => {}),
   submitAndSettleClaim: vi.fn(async () => {}),
