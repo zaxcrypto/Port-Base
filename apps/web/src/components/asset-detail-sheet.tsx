@@ -25,7 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SafeLogo } from "@/features/vaults/components/safe-logo";
 import { ASSET_ACTIVITY_CHANGED_EVENT } from "@/lib/asset-activity-refresh";
 import { extensionFetch, isExtensionFrameContext } from "@/lib/extension-bridge";
-import { readNetworkMode } from "@/lib/network-mode-client";
+import { networkModeHeaders, readNetworkMode } from "@/lib/network-mode-client";
 import type { ScopedActivityFilter, ScopedActivityItem } from "@/lib/asset-activity";
 import { STACKED_CARD_CLASS, STACKED_CARD_OVERLAP } from "@/lib/stacked-card";
 import { getActiveUserId } from "@/lib/active-user";
@@ -508,7 +508,7 @@ function ActivityRowLogo({ item }: { item: ScopedActivityItem }) {
   const logo = tokenLogoFor(item.symbol);
   const incoming = item.kind === "received" || item.kind === "refund";
   return (
-    <span className="relative size-8 shrink-0" aria-hidden="true">
+    <span className="relative inline-flex size-8 shrink-0" aria-hidden="true">
       <span className="block size-8 rounded-full overflow-hidden ring-1 ring-border/50 bg-card">
         <SafeLogo src={logo.src} symbol={logo.symbol} size={32} />
       </span>
@@ -597,9 +597,11 @@ export function TransactionDetailNestedView({ item, unitPrice }: { item: ScopedA
             : "DeFi";
   return (
     <div className="space-y-5">
-      <div className="flex flex-col items-center text-center">
-        <span className="scale-150 origin-center mb-1">
-          <ActivityRowLogo item={item} />
+      <div className="flex flex-col items-center text-center pt-1">
+        <span className="inline-flex items-center justify-center size-12 my-1">
+          <span className="inline-flex scale-150 origin-center">
+            <ActivityRowLogo item={item} />
+          </span>
         </span>
         <span className="mt-2.5 text-[15px] font-bold tracking-tight text-foreground">{item.label}</span>
         <span
@@ -782,7 +784,11 @@ export function TransactionHistoryDetailView({
       try {
         const res = await extensionFetch(
           `/api/asset-activity?symbol=${encodeURIComponent(symbol)}&page=${page}&pageSize=20&filter=${filter}`,
-          { signal: controller.signal, credentials: "same-origin" },
+          {
+            signal: controller.signal,
+            credentials: "same-origin",
+            headers: networkModeHeaders(undefined, readNetworkMode()),
+          },
         );
         if (!res.ok) throw new Error(String(res.status));
         const json = (await res.json()) as { items: ScopedActivityItem[]; hasMore: boolean };
@@ -1020,11 +1026,17 @@ function AssetDetailSheetFrame({
 
   useEffect(() => {
     const controller = new AbortController();
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 12_000);
     (async () => {
       try {
         const res = await extensionFetch(`/api/asset-detail?symbol=${encodeURIComponent(shown.symbol)}`, {
           signal: controller.signal,
           credentials: "same-origin",
+          headers: networkModeHeaders(undefined, readNetworkMode()),
         });
         if (!res.ok) throw new Error(String(res.status));
         const payload = (await res.json()) as AssetDetailPayload;
@@ -1041,12 +1053,18 @@ function AssetDetailSheetFrame({
         }
         const result = { payload, staleNote };
         setCachedAssetDetail(readNetworkMode(), shown.symbol, result);
+        setDetailFailed(false);
         setDetailResult(result);
       } catch {
-        if (!controller.signal.aborted) setDetailFailed(true);
+        if (timedOut || !controller.signal.aborted) setDetailFailed(true);
+      } finally {
+        window.clearTimeout(timeoutId);
       }
     })();
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch per mount and per activity-changing event
   }, [refreshTick]);
 

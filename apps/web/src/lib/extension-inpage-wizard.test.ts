@@ -149,17 +149,14 @@ describe("in-page Fazer Send Wizard extension integration", () => {
     expect(hook).toContain("document.requestStorageAccess");
   });
 
-  it("signs in with Fazer's own neutral Google button, never the G on a bright theme button", () => {
+  it("redirects signed-out extension panels to the canonical web sign-in page", () => {
     const signIn = read("src/app/panel/panel-sign-in.tsx");
-    expect(signIn).toContain("border border-slate-200 bg-white text-slate-900 shadow-sm hover:bg-slate-50");
-    expect(signIn).toContain("dark:border-white/[0.14] dark:bg-white/[0.08] dark:text-white dark:hover:bg-white/[0.12]");
-    expect(signIn).toContain("Continue with Google");
+    expect(signIn).not.toContain("Google opens in a new tab; email signs in right here.");
+    expect(signIn).toContain("/sign-in?next=/panel/auth-complete");
+    expect(signIn).toContain("window.open(signInHref");
+    expect(signIn).toContain("Sign in on Fazer");
     expect(signIn).toContain("Sign in to Fazer");
     expect(signIn).not.toContain('size="xl"');
-    // The Google G only ever sits on the neutral pill: no element carries it on the theme button.
-    for (const line of signIn.split("\n")) {
-      expect(!(line.includes("bg-theme-btn") && line.includes("GoogleLogo"))).toBe(true);
-    }
   });
 
   it("frames the modal sign-in like the Send wizard: Paying pill, close button, compact body", () => {

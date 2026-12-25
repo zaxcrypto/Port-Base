@@ -747,6 +747,14 @@ export const NOTIFY_PILL_STYLE = `
   display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
   pointer-events: none;
 }
+.notify-stack[data-expanded] {
+  max-height: min(320px, calc(100vh - 140px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  padding-inline-end: 2px;
+}
 :host([data-vdir="up"]) .notify-stack { flex-direction: column-reverse; }
 :host([data-side="right"]) .notify-stack { align-items: flex-end; }
 :host([data-side="left"]) .notify-stack { align-items: flex-start; }
@@ -3192,6 +3200,8 @@ export function createOrbToastStackDom(doc: Document, deps: OrbToastStackDomDeps
         previous = row.el;
       }
       container.append(overflowButton);
+      if (view.expanded) container.dataset.expanded = "";
+      else delete container.dataset.expanded;
       overflowButton.hidden = !(
         (!view.expanded && view.hiddenCount > 0) ||
         (view.expanded && ordered.length > maxVisible)

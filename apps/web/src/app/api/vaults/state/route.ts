@@ -119,9 +119,12 @@ async function loadLiveVaultState(userId: string) {
   type MulticallEntry = { status: string; result?: unknown };
   const shareEntries = shareReads as MulticallEntry[];
 
-  const shareBalances = shareEntries.map((read) =>
-    read && read.status === "success" && typeof read.result === "bigint" ? read.result : 0n,
-  );
+  const shareBalances = shareEntries.map((read, index) => {
+    if (!read || read.status !== "success" || typeof read.result !== "bigint") {
+      throw new Error(`Vault balance read failed for ${vaults[index]?.id ?? index}`);
+    }
+    return read.result;
+  });
   const positiveIndexes = shareBalances
     .map((shares, index) => (shares > 0n ? index : -1))
     .filter((index) => index >= 0);
@@ -153,7 +156,10 @@ async function loadLiveVaultState(userId: string) {
     const vault: Vault = vaults[vaultIndex];
     const read = assetReads[i];
     const decRead = decimalReads[i];
-    const assets = read && read.status === "success" && typeof read.result === "bigint" ? read.result : 0n;
+    if (!read || read.status !== "success" || typeof read.result !== "bigint") {
+      throw new Error(`Vault convertToAssets read failed for ${vault.id}`);
+    }
+    const assets = read.result;
     if (assets <= 0n) continue;
     const shareDecimals =
       decRead && decRead.status === "success" && (typeof decRead.result === "number" || typeof decRead.result === "bigint")

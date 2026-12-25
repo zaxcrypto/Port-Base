@@ -155,12 +155,34 @@ export async function syncPayment(db: Database, paymentId: string, deps: Trackin
   } else if (row.recipientUserId) {
     emitWalletBalanceEvent(row.recipientUserId).catch(() => {});
     await notifySafe(db, {
+      userId: row.senderUserId,
+      networkMode: row.networkMode,
+      type: "payment",
+      title: "Payment Sent",
+      body: `Sent ${netAsset} ${assetSymbol} to @${row.recipientHandle} on ${platformName}.`,
+      dedupeKey: `payment:direct-sent:${row.id}`,
+      metadata: {
+        category: "payment",
+        actionUrl: "/activity",
+        actionLabel: "View Activity",
+        assetSymbol,
+        status: "Completed",
+      },
+    });
+    await notifySafe(db, {
       userId: row.recipientUserId,
       networkMode: row.networkMode,
       type: "payment",
       title: `${assetSymbol} Received`,
       body: `Received ${netAsset} ${assetSymbol} via ${platformName} (@${row.recipientHandle}).`,
       dedupeKey: `payment:direct-received:${row.id}`,
+      metadata: {
+        category: "payment",
+        actionUrl: "/activity",
+        actionLabel: "View Activity",
+        assetSymbol,
+        status: "Completed",
+      },
     });
   }
 }

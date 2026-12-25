@@ -802,7 +802,9 @@ export async function readMorphoBlueBorrowPositions(
     const market = markets[index];
     const positionRead = results[index * 2];
     const marketRead = results[index * 2 + 1];
-    if (!positionRead || positionRead.status !== "success" || !Array.isArray(positionRead.result)) continue;
+    if (!positionRead || positionRead.status !== "success" || !Array.isArray(positionRead.result)) {
+      throw new Error(`Morpho Blue position read failed for market ${market.id}`);
+    }
     const borrowShares = typeof positionRead.result[1] === "bigint" ? positionRead.result[1] : 0n;
     const collateralUnits = typeof positionRead.result[2] === "bigint" ? positionRead.result[2] : 0n;
     if (borrowShares <= 0n && collateralUnits <= 0n) continue;
