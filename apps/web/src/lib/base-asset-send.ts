@@ -433,6 +433,23 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
     emitWalletBalanceEvent(recipient.userId);
     const senderProfile = await getOwnProfile(db(), params.userId).catch(() => null);
     await notifySafe(db(), {
+      userId: params.userId,
+      networkMode: params.networkMode,
+      type: "payment",
+      title: "Payment Sent",
+      body: `Sent ${params.amountInput} ${symbol} to @${recipient.username} on Base.`,
+      dedupeKey: `${symbol.toLowerCase()}-send:sent:${paymentId}`,
+      metadata: {
+        category: "payment",
+        actionUrl: "/activity",
+        actionLabel: "View Activity",
+        chain: "Base",
+        assetSymbol: symbol,
+        ...(symbol === "USDC" ? { amountUsdc: params.amountInput } : {}),
+        status: "Completed",
+      },
+    });
+    await notifySafe(db(), {
       userId: recipient.userId,
       networkMode: params.networkMode,
       type: "payment",
@@ -444,7 +461,8 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
         actionUrl: "/activity",
         actionLabel: "View Activity",
         chain: "Base",
-        amountUsdc: params.amountInput,
+        assetSymbol: symbol,
+        ...(symbol === "USDC" ? { amountUsdc: params.amountInput } : {}),
         status: "Completed",
       },
     });

@@ -138,14 +138,22 @@ export function BorrowTab({ onBorrow, onRepay }: BorrowTabProps) {
                   type="button"
                   disabled={!hasBalance}
                   onClick={() => onBorrow(market)}
-                  className="h-10 rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap px-3"
+                  className={
+                    hasBalance
+                      ? "h-10 rounded-full bg-theme-btn text-white text-[13px] font-semibold tracking-tight hover:brightness-110 active:scale-95 transition-all cursor-pointer whitespace-nowrap px-3"
+                      : "h-10 rounded-full bg-muted/60 text-muted-foreground text-[13px] font-semibold tracking-tight cursor-not-allowed whitespace-nowrap px-3"
+                  }
                 >
-                  Borrow
+                  {hasBalance ? "Borrow More" : `No ${market.symbol}`}
                 </button>
                 <button
                   type="button"
                   onClick={() => onRepay(activeBorrow)}
-                  className="h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold transition-all cursor-pointer active:scale-95 whitespace-nowrap px-3"
+                  className={
+                    hasBalance
+                      ? "h-10 rounded-full bg-muted/70 hover:bg-muted text-foreground text-[13px] font-semibold transition-all cursor-pointer active:scale-95 whitespace-nowrap px-3"
+                      : "h-10 rounded-full bg-theme-btn text-white text-[13px] font-semibold transition-all cursor-pointer hover:brightness-110 active:scale-95 whitespace-nowrap px-3"
+                  }
                 >
                   Repay
                 </button>

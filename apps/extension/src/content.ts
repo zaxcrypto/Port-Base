@@ -247,6 +247,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
   // requestAnimationFrame can be paused long after prefs load, and without this the tamper watch
   // would read "should be visible but not connected" and tear the whole orb down as a false positive.
   let walletMounted = false;
+  let remountAttempts = 0;
   const walletRoot = walletHost.attachShadow({ mode: "closed" });
   const walletButton = document.createElement("button");
   walletButton.type = "button";
@@ -1234,6 +1235,18 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
    * shadow tree now - so any deviation is manipulation, and the only safe answer is removing
    * every interactive orb surface from the page for the rest of its lifetime.
    */
+  function tryRemountOnXDetach(reason: string): boolean {
+    if (reason !== "detached" || !onX || tornDown || !walletMounted || remountAttempts >= 5) return false;
+    remountAttempts += 1;
+    walletMounted = false;
+    setTimeout(() => {
+      if (tornDown) return;
+      placeWallet();
+      if (walletMounted) tamperWatch.resume();
+    }, 50);
+    return true;
+  }
+
   const tamperWatch = createOrbTamperWatch({
     hosts: () => [
       {
@@ -1251,6 +1264,7 @@ button[data-call] .ring { animation: dots-ring 1.4s cubic-bezier(0.16, 1, 0.3, 1
       },
     ],
     onTamper: (reason) => {
+      if (tryRemountOnXDetach(reason)) return;
       console.warn("[fazer] orb host tampered with, tearing down:", reason);
       teardown();
     },

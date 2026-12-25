@@ -169,18 +169,28 @@ export function WalletOverview({
       toast.error("Couldn't refresh balance. Try again.", { id, duration: 3000 });
     }
   }, []);
+  const [networkMode] = useNetworkMode();
+  const { netWorthUsd: defiNetWorthUsd, stateReady: vaultStateReady, requestVaultData } = useVaults();
   const handleManualRefresh = useCallback(async () => {
     reportRefreshToast("start");
+    if (networkMode === "mainnet") {
+      requestVaultData({ force: true });
+    }
     const result = await refreshBalances({ silent: true });
     reportRefreshToast(result);
     return result;
-  }, [refreshBalances, reportRefreshToast]);
+  }, [networkMode, requestVaultData, refreshBalances, reportRefreshToast]);
   usePullToRefresh({
     scrollRef: scrollRef ?? internalScrollRef,
     indicatorRef: pullIndicatorRef,
     iconRef: pullIconRef,
     disabled: anySheetOpen,
-    refresh: () => refreshBalances({ silent: true }),
+    refresh: () => {
+      if (networkMode === "mainnet") {
+        requestVaultData({ force: true });
+      }
+      return refreshBalances({ silent: true });
+    },
     onStatus: reportRefreshToast,
   });
 
@@ -210,14 +220,12 @@ export function WalletOverview({
   const walletBalance = wallet ? Number(wallet.balance) : null;
   // A ready `/api/wallet` response is definitive even when the wallet is null (unconfigured):
   // the hero settles at zero plus any resolved chain values instead of skeletoning forever.
-  const [networkMode] = useNetworkMode();
   const primaryChain = primaryChainIdForMode(networkMode);
   const {
     data: tokenizedStocksData,
     loading: tokenizedStocksLoading,
     totalUsdValue: tokenizedStockTotalRaw,
   } = useTokenizedStocks(networkMode === "mainnet", true);
-  const { netWorthUsd: defiNetWorthUsd, stateReady: vaultStateReady, requestVaultData } = useVaults();
   const { isHidden: isAssetHidden } = useAssetVisibility();
   useEffect(() => {
     if (networkMode === "mainnet" && (session.status === "signed-in" || session.status === "loading")) {

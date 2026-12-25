@@ -81,6 +81,12 @@ function injectInto(root: Element): boolean {
   if (!placeDiscordPayButton(root, host)) return false;
   root.setAttribute(FAZER_INJECTED_ATTR, profile.userId);
   injected.set(root, { host, userId: profile.userId });
+  // One-shot re-measure after Discord's open animation/font layout settles so size and theme always match.
+  setTimeout(() => {
+    if (!extensionContextValid()) return;
+    if (!document.documentElement?.contains(root) || !root.contains(host)) return;
+    placeDiscordPayButton(root, host);
+  }, 300);
   return true;
 }
 

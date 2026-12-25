@@ -98,16 +98,13 @@ describe("unauthenticated entry points", () => {
     expect(signInForm).toContain("/api/auth/sign-in/email-otp");
   });
 
-  it("the panel sign-in matches the new experience and never the legacy wallet screen", () => {
+  it("the panel sign-in redirects to the main web sign-in page instead of a duplicate form", () => {
     expect(panelSignIn).not.toContain("Create your Fazer wallet");
+    expect(panelSignIn).not.toContain("Google opens in a new tab; email signs in right here.");
     expect(panelSignIn).toContain("Sign in to Fazer");
-    expect(panelSignIn).toContain("Continue with Google");
-  });
-
-  it("the panel sign-in carries the email code flow in-frame", () => {
-    expect(panelSignIn).toContain("/api/auth/email-otp/send-verification-otp");
-    expect(panelSignIn).toContain("/api/auth/sign-in/email-otp");
-    expect(panelSignIn).toContain("you@example.com");
+    expect(panelSignIn).toContain("/sign-in?next=/panel/auth-complete");
+    expect(panelSignIn).toContain("window.open(signInHref");
+    expect(panelSignIn).toContain("Sign in on Fazer");
   });
 
   it("no surface anywhere in the app still renders the legacy wallet headline", () => {

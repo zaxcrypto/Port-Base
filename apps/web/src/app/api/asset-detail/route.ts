@@ -93,7 +93,8 @@ async function loadAssetActivity(
   if (lockBlock) return { activity: [], activityTotal: 0, activityHasMore: false };
 
   const mode = networkModeFromRequest(request);
-  const withVault = morpho || asset.symbol === "USDC";
+  // Morpho vaults are Base Mainnet only: testnet requests never query mainnet vault history.
+  const withVault = mode === "mainnet" && (morpho || asset.symbol === "USDC");
   const [history, vaultHistory] = await Promise.all([
     pagedHistory(database, user.id, 1, 5, mode, assetFilter),
     withVault ? listScopedVaultHistory(database, user.id, { page: 1, limit: 5, filter: "all", assetFilter }) : Promise.resolve({ items: [], total: 0 }),

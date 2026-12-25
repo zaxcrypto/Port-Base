@@ -76,7 +76,7 @@ interface VaultContextType {
    * mainnet, signed-in, app-lock, demo paths and the refusal cooldown; the reads
    * dedupe via the shared in-flight cache.
    */
-  requestVaultData: () => void;
+  requestVaultData: (opts?: { force?: boolean }) => void;
   totalDeposited: number;
   totalPositionValue: number;
   totalEarnings: number;
@@ -296,12 +296,19 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   const pathname = usePathname();
   const onVaultsRoute = pathname?.startsWith("/vaults") === true;
-  const requestVaultData = useCallback(() => {
+  const requestVaultData = useCallback((opts?: { force?: boolean }) => {
     if (!isMainnet || !activeUserId || appLockBlocked) {
       lastVaultHomeRequestKeyRef.current = null;
       return;
     }
     if (pathname && isLandingDemoPath(pathname)) return;
+    if (opts?.force) {
+      vaultReadGate.reset();
+      lastVaultHomeRequestKeyRef.current = null;
+      void refreshMarkets({ manual: true });
+      void refreshLiveState({ manual: true });
+      return;
+    }
     if (vaultReadGate.blocked()) return;
     const requestKey = `${activeUserId}:${readEpoch}:mainnet`;
     if (lastVaultHomeRequestKeyRef.current === requestKey) return;
@@ -569,8 +576,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     activePositionsCount,
   } = vaultNetTotals(effectivePositions, effectiveBorrows, effectiveBorrowMarkets);
   // stateReady: on mainnet wait for the first live read or a hydrated snapshot before
-  // rendering real cards; the testnet demo state is always ready.
-  const stateReady = !isMainnet || liveStateLoaded;
+  // rendering real cards; when borrow positions exist, also wait for collateral market prices
+  // so debt is never subtracted while collateral value is still missing.
+  const needsBorrowPrices = isMainnet && liveState.borrowPositions.length > 0 && liveBorrowMarkets.length === 0 && !marketsUnavailable;
+  const stateReady = !isMainnet || (liveStateLoaded && !needsBorrowPrices);
 
   const averageApy =
     effectivePositions.length > 0 && totalPositionValue > 0

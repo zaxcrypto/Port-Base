@@ -218,6 +218,38 @@ export function extractDiscordProfile(root: Element): DiscordProfileHint | null 
 
 const DEFAULT_BUTTON_PX = 32;
 
+/**
+ * Measures a button's true CSS layout size, immune to CSS `transform: scale(...)` open animations
+ * that cause `getBoundingClientRect()` to return shrunk dimensions (e.g. 27px instead of 36px).
+ */
+function measureUntransformedButtonSize(el: Element): number | null {
+  const htmlEl = el as HTMLElement;
+  const offH = typeof htmlEl.offsetHeight === "number" ? htmlEl.offsetHeight : 0;
+  const offW = typeof htmlEl.offsetWidth === "number" ? htmlEl.offsetWidth : 0;
+  if (offH >= 20 && offH <= 48) {
+    return Math.round(offW >= 20 && offW <= 48 && Math.abs(offW - offH) <= 6 ? Math.max(offH, offW) : offH);
+  }
+  if (typeof getComputedStyle === "function") {
+    const cs = getComputedStyle(htmlEl);
+    const ch = parseFloat(cs.height ?? "");
+    const cw = parseFloat(cs.width ?? "");
+    if (Number.isFinite(ch) && ch >= 20 && ch <= 48) {
+      return Math.round(
+        Number.isFinite(cw) && cw >= 20 && cw <= 48 && Math.abs(cw - ch) <= 6 ? Math.max(ch, cw) : ch,
+      );
+    }
+  }
+  const box = typeof htmlEl.getBoundingClientRect === "function" ? htmlEl.getBoundingClientRect() : null;
+  if (box && box.height >= 20 && box.height <= 48) {
+    return Math.round(
+      box.width >= 20 && box.width <= 48 && Math.abs(box.width - box.height) <= 6
+        ? Math.max(box.height, box.width)
+        : box.height,
+    );
+  }
+  return null;
+}
+
 /** Every innermost element carrying the circular banner button class (the buttons themselves, never their wrappers). */
 function innermostBannerButtons(root: Element): Element[] {
   const buttons: Element[] = [];
@@ -286,8 +318,8 @@ export function findBannerActionRow(root: Element): HTMLElement | null {
 /** The size Discord's own circular banner buttons render at, for `--dots-size`; 32px when unknown. */
 export function bannerButtonSize(root: Element): number {
   for (const element of innermostBannerButtons(root)) {
-    const box = typeof (element as HTMLElement).getBoundingClientRect === "function" ? (element as HTMLElement).getBoundingClientRect() : null;
-    if (box && box.height >= 20 && box.height <= 48) return Math.round(box.height);
+    const size = measureUntransformedButtonSize(element);
+    if (size !== null) return size;
   }
   return DEFAULT_BUTTON_PX;
 }
@@ -334,14 +366,15 @@ function containsButtonish(element: Element): boolean {
   return false;
 }
 
-/** The height the modal's action row buttons render at, measured off its last non-host child; 32px when unknown. */
+/** The height the modal's action row buttons render at, measured off its non-host children; 32px when unknown. */
 function actionRowButtonSize(row: Element, skip?: Element): number {
+  let best = 0;
   for (let child = lastElementChild(row); child; child = previousElementSibling(child)) {
     if (child === skip) continue;
-    const box = typeof (child as HTMLElement).getBoundingClientRect === "function" ? (child as HTMLElement).getBoundingClientRect() : null;
-    if (box && box.height >= 20 && box.height <= 48) return Math.round(box.height);
+    const size = measureUntransformedButtonSize(child);
+    if (size !== null && size > best) best = size;
   }
-  return DEFAULT_BUTTON_PX;
+  return best > 0 ? best : DEFAULT_BUTTON_PX;
 }
 
 function lastElementChild(element: Element): Element | null {
@@ -405,18 +438,15 @@ export function placeDiscordPayButton(root: Element, host: HTMLElement): boolean
     };
     collect(row);
     const nativeSibling = buttons[buttons.length - 1] ?? row.querySelector?.("button, [role='button']") ?? null;
-    const siblingBox =
-      nativeSibling && typeof (nativeSibling as HTMLElement).getBoundingClientRect === "function"
-        ? (nativeSibling as HTMLElement).getBoundingClientRect()
-        : null;
-    const size =
-      siblingBox && siblingBox.height >= 20 && siblingBox.height <= 48
-        ? Math.round(
-            siblingBox.width <= 48 && Math.abs(siblingBox.width - siblingBox.height) <= 6
-              ? Math.max(siblingBox.height, siblingBox.width)
-              : siblingBox.height,
-          )
-        : actionRowButtonSize(row, host);
+    // Measure all sibling action buttons using untransformed layout size and match the tallest
+    // valid action button (prevents shrinking when Discord animates the modal open or has a smaller
+    // nested icon button at the end of the row).
+    let bestSize = 0;
+    for (const btn of buttons) {
+      const measured = measureUntransformedButtonSize(btn);
+      if (measured !== null && measured > bestSize) bestSize = measured;
+    }
+    const size = bestSize > 0 ? bestSize : actionRowButtonSize(row, host);
     host.style.setProperty("--dots-size", `${size}px`);
     host.style.margin = rowHasGap(row) ? "0" : "0 0 0 8px";
     host.style.position = "";
