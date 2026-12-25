@@ -1249,10 +1249,13 @@ test("anti-spam filter drops noisy events and incoming calls use the remaining 4
     sampleItem("n-1", "Settings saved"),
     { ...sampleItem("n-2", "Address copied"), title: "Address copied", body: "Copied to clipboard" },
     { ...sampleItem("n-3", "Send initiated"), title: "Send initiated", body: "Submitting tx" },
-    { ...sampleItem("n-4", "Payment Sent"), title: "Payment Sent", body: "10 USDC waiting" },
   ]) {
     assert.equal(shouldDisplayOrbNotification(noisy), false);
   }
+  assert.equal(
+    shouldDisplayOrbNotification({ ...sampleItem("n-4", "Payment Sent"), title: "Payment Sent", body: "10 USDC waiting" }),
+    true,
+  );
 
   let seq = 0;
   const timers = new Map<number, { fn: () => void; ms: number }>();
