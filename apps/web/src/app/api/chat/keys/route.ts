@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { chatKeyBackups, chatParticipants, chatUserKeys } from "@/db/schema";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { publishChatEvent } from "@/lib/chat-events";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { limitRequest } from "@/lib/rate-limit";
@@ -52,6 +53,8 @@ export async function GET(request: Request) {
 
     const targetUserId = new URL(request.url).searchParams.get("userId")?.trim() || user.id;
     const database = db();
+    const lockBlock = await requireAppLockReadAccess(database, request, user.id);
+    if (lockBlock) return lockBlock;
 
     const keys = await database
       .select({

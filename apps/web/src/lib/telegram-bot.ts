@@ -560,11 +560,11 @@ async function syncTelegramUsername(database: Database, telegramUserId: string, 
 /** A Fazer handle's linked Telegram user ID, the other verified handle → numeric ID mapping we hold. */
 async function findTelegramIdByFazerHandle(database: Database, handle: string) {
   const [profile] = await database
-    .select({ userId: profiles.userId })
+    .select({ userId: profiles.userId, isPrivate: profiles.isPrivate })
     .from(profiles)
     .where(eq(sql`lower(${profiles.username})`, handle))
     .limit(1);
-  if (!profile) return null;
+  if (!profile || profile.isPrivate) return null;
   const [ident] = await database
     .select({ accountId: identities.accountId, username: identities.username })
     .from(identities)

@@ -172,7 +172,14 @@ export async function hydrateChatPeers(
   const [userRows, profileRows, settingRows, keyRows] = await Promise.all([
     db.select({ id: users.id }).from(users).where(inArray(users.id, unique)),
     db
-      .select({ userId: profiles.userId, username: profiles.username, displayName: profiles.displayName, avatarUrl: profiles.avatarUrl, bio: profiles.bio })
+      .select({
+        userId: profiles.userId,
+        username: profiles.username,
+        displayName: profiles.displayName,
+        avatarUrl: profiles.avatarUrl,
+        bio: profiles.bio,
+        isPrivate: profiles.isPrivate,
+      })
       .from(profiles)
       .where(inArray(profiles.userId, unique)),
     db
@@ -212,10 +219,14 @@ export async function hydrateChatPeers(
     for (const k of keys) publicKeys[k.keyVersion] = k.publicKeyJwk;
 
     const handle = prof?.username ? `@${prof.username}` : `@user_${u.id.slice(0, 6)}`;
+    const isPrivateProfile = prof?.isPrivate === true;
     // Authentication-provider names are private and can differ from the Fazer identity.
-    const name = prof?.displayName?.trim() || (prof?.username ? handle : "Fazer user");
+    // Private profiles also mask displayName, custom avatar, and bio from peer chat hydration.
+    const name = isPrivateProfile ? handle : (prof?.displayName?.trim() || (prof?.username ? handle : "Fazer user"));
     // Fazer-assigned avatars only: `users.image` is the Google account picture, which is never shown.
-    const avatar = prof?.avatarUrl || defaultPetAvatarFor(prof?.username || u.id);
+    const avatar = isPrivateProfile
+      ? defaultPetAvatarFor(prof?.username || u.id)
+      : (prof?.avatarUrl || defaultPetAvatarFor(prof?.username || u.id));
 
     map.set(u.id, {
       id: u.id,
@@ -229,7 +240,7 @@ export async function hydrateChatPeers(
       activeKeyVersion: active?.keyVersion ?? null,
       fingerprint: active?.fingerprint ?? null,
       publicKeys,
-      bio: prof?.bio ?? null,
+      bio: isPrivateProfile ? null : (prof?.bio ?? null),
     });
   }
 
