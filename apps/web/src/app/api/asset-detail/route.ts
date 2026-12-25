@@ -7,7 +7,7 @@ import { MOCK, mockMode } from "@/lib/api/mocks";
 import { getEscrowEnvironmentConfig } from "@/lib/env";
 import { escrowTokenAllowed } from "@/lib/escrow-allowlist";
 import { apiError, badRequest, guarded } from "@/lib/http";
-import { limitRequest } from "@/lib/rate-limit";
+import { clientIp, limitRequest } from "@/lib/rate-limit";
 import {
   listScopedVaultHistory,
   matchesPaymentAsset,
@@ -127,7 +127,7 @@ async function loadAssetActivity(
 export async function GET(request: Request) {
   return guarded("asset-detail", async () => {
     await connection();
-    const limited = await limitRequest("asset-detail", 60);
+    const limited = await limitRequest(`asset-detail:${clientIp(request.headers)}`, 60);
     if (limited) return limited;
     if (mockMode()) {
       const sessionCookie = (await cookies()).get("fazer_mock_session")?.value;

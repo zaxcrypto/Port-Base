@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { MOCK, mockMode } from "@/lib/api/mocks";
 import { apiError, badRequest, guarded } from "@/lib/http";
-import { limitRequest } from "@/lib/rate-limit";
+import { clientIp, limitRequest } from "@/lib/rate-limit";
 import {
   listScopedVaultHistory,
   matchesActivityFilter,
@@ -46,7 +46,7 @@ const sortNewest = (a: ScopedActivityItem, b: ScopedActivityItem) =>
 export async function GET(request: Request) {
   return guarded("asset-activity", async () => {
     await connection();
-    const limited = await limitRequest("asset-activity", 90);
+    const limited = await limitRequest(`asset-activity:${clientIp(request.headers)}`, 90);
     if (limited) return limited;
     if (mockMode()) {
       const sessionCookie = (await cookies()).get("fazer_mock_session")?.value;

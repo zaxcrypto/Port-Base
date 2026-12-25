@@ -5,7 +5,7 @@ import { describeDb, freshDatabase } from "@/db/testing";
 import type { ScopedActivityItem } from "./asset-activity";
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
-vi.mock("@/lib/rate-limit", () => ({ limitRequest: vi.fn(async () => null) }));
+vi.mock("@/lib/rate-limit", () => ({ clientIp: () => "127.0.0.1", limitRequest: vi.fn(async () => null) }));
 vi.mock("@/lib/app-lock", () => ({ requireAppLockReadAccess: vi.fn(async () => null) }));
 
 const state = vi.hoisted(() => ({ userId: "", database: null as unknown }));

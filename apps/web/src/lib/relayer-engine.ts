@@ -219,7 +219,7 @@ export async function checkRelayerHealth(
     (availableCents >= minReserveCents || hasRunway);
 
   if (!healthy) {
-    alertLowRelayerGas(chainId, balanceUsd, reservedWei);
+    alertLowRelayerGas(chainId, balanceUsd, reservedWei, mode);
   }
   return {
     chainId,

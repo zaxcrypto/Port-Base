@@ -75,31 +75,32 @@ async function handleGet(request: Request) {
     }
     const tracking = trackingDeps(mode);
     const relayRail = circleRelayRailForMode(mode);
-    const claimSigner = await claimSignerAccount(mode);
-    const claimConfig = {
-      signer: claimSigner,
+    // Load claim signer lazily inside claim phases only so a missing/bad signer key never blocks
+    // the refund worker, payment worker, indexer, or alerts.
+    const loadClaimConfig = async () => ({
+      signer: await claimSignerAccount(mode),
       escrow: tracking.escrow,
       previousEscrow: tracking.previousEscrow,
       policy: claimPolicy(),
-    };
+    });
 
     const payments = await runPhase(() =>
       runPaymentWorker(database, { rail: circlePaymentRail, tracking, networkMode: mode }),
     );
-    const claimMentions = await runPhase(() =>
+    const claimMentions = await runPhase(async () =>
       runClaimMentions(database, {
         networkMode: mode,
-        claim: claimConfig,
+        claim: await loadClaimConfig(),
         fetchUser: xClaimBot?.fetchUser,
       }),
     );
     const replyClaims: CronPhase<{ checked: number; claimed: string[]; errors: number; skipped?: string }> =
       process.env.ENABLE_LEGACY_X_SEARCH_CLAIMS === "true"
-        ? await runPhase(() =>
+        ? await runPhase(async () =>
             runReplyClaims(database, {
               networkMode: mode,
               search: (query) => searchXPosts(query, xBearerToken()),
-              claim: claimConfig,
+              claim: await loadClaimConfig(),
               site: authEnv().BETTER_AUTH_URL,
               claimSecret: claimLinkSecret(),
             }),

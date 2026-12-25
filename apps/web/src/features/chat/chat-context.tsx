@@ -588,7 +588,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             ...base,
             text: cachedPayload.text,
             replyTo: cachedPayload.replyTo,
-            payment: env.payment ?? cachedPayload.payment,
+            // Payment cards must only render from server-verified envelopes, never attacker-controlled E2EE payloads.
+            payment: env.payment ?? undefined,
           };
         }
         const key = await getConversationCryptoKey(
@@ -612,7 +613,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           ...base,
           text: payload.text,
           replyTo: payload.replyTo,
-          payment: env.payment ?? payload.payment,
+          // Payment cards must only render from server-verified envelopes, never attacker-controlled E2EE payloads.
+          payment: env.payment ?? undefined,
         };
       } catch {
         if (env.payment) {
