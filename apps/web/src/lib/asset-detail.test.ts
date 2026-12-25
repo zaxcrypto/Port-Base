@@ -9,7 +9,7 @@ import { paymentToScopedItems, type AssetFilter } from "./asset-activity";
  */
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
-vi.mock("@/lib/rate-limit", () => ({ limitRequest: vi.fn(async () => null) }));
+vi.mock("@/lib/rate-limit", () => ({ clientIp: () => "127.0.0.1", limitRequest: vi.fn(async () => null) }));
 
 const escrowAllowlistMock = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("@/lib/escrow-allowlist", () => ({ escrowTokenAllowed: escrowAllowlistMock }));

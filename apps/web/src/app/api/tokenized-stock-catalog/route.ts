@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { cookies } from "next/headers";
 import { mockMode } from "@/lib/api/mocks";
 import { guarded } from "@/lib/http";
-import { limitRequest } from "@/lib/rate-limit";
+import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { getTokenizedStockCatalog, catalogSyncedAt } from "@/lib/tokenized-stock-catalog-server";
 import { toCatalogListEntry } from "@/lib/tokenized-stock-catalog";
 
@@ -14,12 +14,12 @@ export const maxDuration = 15;
  * Public reference data (no user state), but still behind the session so the endpoint shape
  * matches the rest of the API. Fail-closed: a sync failure keeps the last known good catalog.
  */
-export async function GET() {
+export async function GET(request: Request) {
   return guarded("tokenized-stock-catalog", async () => {
     await connection();
     // Public reference data, but the upstream sync fan-out makes abuse expensive: cap per-IP
     // like every other read endpoint (the shared catalog cache absorbs the real traffic).
-    const limited = await limitRequest("tokenized-stock-catalog", 60);
+    const limited = await limitRequest(`tokenized-stock-catalog:${clientIp(request.headers)}`, 60);
     if (limited) return limited;
     if (mockMode()) {
       const sessionCookie = (await cookies()).get("fazer_mock_session")?.value;
