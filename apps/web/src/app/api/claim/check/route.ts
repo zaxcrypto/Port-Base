@@ -105,11 +105,13 @@ async function handleGet(request: NextRequest, platform: Platform, rawHandle: st
   const targetAccount = { platform, accountId: result.user.userId, username: result.user.handle };
   // Only authenticated first-page requests may nudge deposits or settlements, so anonymous
   // claim-check traffic cannot trigger on-chain RPC sweeps.
-  if (!cursor && sessionUser) {
-    await Promise.all([
-      nudgePendingDeposits(database, { account: targetAccount, networkMode: mode }),
-      nudgeClaimSettlement(database),
-    ]);
+  if (!cursor) {
+    if (sessionUser) {
+      await Promise.all([
+        nudgePendingDeposits(database, { account: targetAccount, networkMode: mode }),
+        nudgeClaimSettlement(database),
+      ]);
+    }
   }
 
   const [onDots, page] = await Promise.all([
