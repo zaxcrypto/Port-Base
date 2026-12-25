@@ -118,7 +118,7 @@ export async function getXProfilePublic(
   // One joined read answers everything a connected profile needs: the identity row itself plus the
   // owner's settings, profile privacy, and both wallets (mainnet + testnet - each wallet row fans
   // out into its own result row, so the limit headroom covers the two modes, never `.limit(1)`).
-  const joined = await db
+  const rawJoined = await db
     .select({
       userId: identities.userId,
       accountId: identities.accountId,
@@ -137,7 +137,13 @@ export async function getXProfilePublic(
         ? and(eq(identities.platform, "x"), isNull(identities.unlinkedAt), eq(identities.accountId, xUserId))
         : and(eq(identities.platform, "x"), isNull(identities.unlinkedAt), sql`lower(${identities.username}) = ${handle}`),
     )
+    .orderBy(desc(identities.linkedAt))
     .limit(4);
+
+  // Without a verified numeric xUserId, a recycled handle that matches multiple distinct X
+  // accounts is ambiguous and must never expose an old owner's wallet as "connected" (#127).
+  const distinctAccountIds = new Set(rawJoined.map((row) => row.accountId));
+  const joined = !xUserId && distinctAccountIds.size > 1 ? [] : rawJoined;
 
   const connected = joined.length > 0;
   const targetAccountId = joined[0]?.accountId ?? xUserId;

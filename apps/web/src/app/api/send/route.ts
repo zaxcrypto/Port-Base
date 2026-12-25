@@ -190,6 +190,7 @@ async function handlePost(request: Request) {
     networkMode: mode,
     platform: parsed.data.platform,
     handle: parsed.data.handle,
+    ...(parsed.data.expectedAccountId ? { expectedAccountId: parsed.data.expectedAccountId } : {}),
     totalUnits: effectiveTotalUnits,
     extraGasFeeUnits,
     ...(platformFeeUnits !== undefined ? { platformFeeUnits } : {}),

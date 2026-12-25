@@ -20,7 +20,11 @@ import { githubEnv, githubOAuthProvider } from "./github";
 import type { OAuthProvider } from "./oauth";
 import { oauthCallbackPath } from "./oauth-paths";
 import type { Platform } from "./platforms";
-import { linkedAccountProfile, telegramIdentitiesByUsername } from "./recipients";
+import {
+  linkedAccountProfile,
+  TELEGRAM_USERNAME_DIRECT_FRESHNESS_MS,
+  telegramIdentitiesByUsername,
+} from "./recipients";
 import { discordLookup, farcasterLookup, githubLookup, telegramLookup, xLookup } from "./services";
 import { xBearerToken, xEnv, xOAuthProvider } from "./x";
 
@@ -58,11 +62,14 @@ export async function lookupAccount(platform: Platform, handle: string, opts?: {
         }
         return result;
       }
-      // The Bot API can't look anyone up by username; the only verified mapping is a Telegram sign-in
-      // on Fazer. Zero or ambiguous matches pay the username itself, escrowed to its pseudo account ID.
+      // The Bot API can't look anyone up by username; the only verified mapping is a recent Telegram
+      // sign-in on Fazer (within 24h). Stale, missing, or ambiguous matches route to username-bound
+      // escrow, which enforces claim password + private payment + 24h refund timer (#126).
       const u = normalizeTelegramUsername(handle);
       if (!u || u === telegramBotUsername()?.toLowerCase()) return { ok: false, reason: "not_found" };
-      const rows = await telegramIdentitiesByUsername(db(), u);
+      const rows = await telegramIdentitiesByUsername(db(), u, {
+        maxAgeMs: TELEGRAM_USERNAME_DIRECT_FRESHNESS_MS,
+      });
       const accountIds = new Set(rows.map((r) => r.accountId));
       if (accountIds.size === 1) {
         const row = rows[0];

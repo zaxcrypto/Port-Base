@@ -1,6 +1,8 @@
 /** The public X profile behind a handle, as `GET /api/x/resolve` returns it (`xResolveResponse`). */
 export type XProfile = {
   handle: string;
+  /** Immutable numeric/canonical platform account ID returned by resolve, pinned on send (#135). */
+  userId?: string;
   name: string;
   /** Only https URLs are kept; anything else falls back to a generated avatar. */
   avatarUrl: string | null;
@@ -24,6 +26,7 @@ export function toXProfile(status: number, body: unknown): XProfile | null {
   if (typeof b.handle !== "string" || typeof b.name !== "string" || typeof b.onDots !== "boolean") return null;
   const avatar = typeof b.avatarUrl === "string" && b.avatarUrl.startsWith("https://") ? sharper(b.avatarUrl) : null;
   const profile: XProfile = { handle: b.handle, name: b.name, avatarUrl: avatar, onDots: b.onDots };
+  if (typeof b.userId === "string" && b.userId.length > 0) profile.userId = b.userId;
   if (b.unverifiedProfile === true) profile.unverified = true;
   if (b.usernameBound === true) profile.usernameBound = true;
   return profile;
