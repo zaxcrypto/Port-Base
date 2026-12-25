@@ -1522,6 +1522,9 @@ export function SendWizard({
                 body: JSON.stringify({
                   platform,
                   handle: cleanTypedHandle,
+                  ...(socialLookup.status === "found" && socialLookup.profile.userId
+                    ? { expectedAccountId: socialLookup.profile.userId }
+                    : {}),
                   amount: normalizedAmt,
                   ...(isMainnetSend && selectedToken !== "USDC" ? { token: selectedToken } : {}),
                   idempotencyKey,

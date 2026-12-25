@@ -343,6 +343,8 @@ export const sendRequest = z
   .object({
   platform: platform.default("x"),
   handle: z.string(),
+  /** Numeric/canonical account ID previewed by the sender; if the handle changed owner before submit, the server rejects with recipient_changed (#135). */
+  expectedAccountId: z.string().min(1).max(128).optional(),
   amount: z.string().regex(/^(0|[1-9]\d*)(\.\d{1,18})?$/, "expected a USDC amount like 12.5"),
   /** Asset symbol for a Base mainnet send: ETH or a live B20 tokenized stock. Absent means USDC. */
   token: z.string().optional(),

@@ -15,6 +15,7 @@ describe("toXProfile", () => {
   it("reads a resolved handle", () => {
     expect(toXProfile(200, sam)).toEqual({
       handle: "sam",
+      userId: "12",
       name: "Sam",
       avatarUrl: "https://pbs.twimg.com/profile_images/1/sam.jpg",
       onDots: false,

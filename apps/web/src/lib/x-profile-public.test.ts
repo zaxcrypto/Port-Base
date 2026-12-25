@@ -277,6 +277,19 @@ describe("getXProfilePublic behavior", () => {
     expect(res.pendingCount).toBe(0);
     expect(res.pendingItems).toEqual([]);
   });
+
+  it("recycled ambiguous handle without xUserId returns not connected and zero addresses (#127)", async () => {
+    const { db } = fakeDb([
+      [
+        { userId: "u1", accountId: "111", showPublicPendingOnX: true, profileIsPrivate: false, walletMode: "mainnet", walletChain: "BASE", walletAddress: "0x2dF9C51d9909Faa8b3e33fc1508ea316a1417FF4" },
+        { userId: "u2", accountId: "222", showPublicPendingOnX: true, profileIsPrivate: false, walletMode: "mainnet", walletChain: "BASE", walletAddress: "0x1111111111111111111111111111111111111111" },
+      ],
+    ]);
+    const res = await getXProfilePublic(db, "recycled_handle");
+    expect(res.connected).toBe(false);
+    expect(res.addresses).toEqual({ baseMainnet: null, arcTestnet: null });
+    expect(res.pendingCount).toBe(0);
+  });
 });
 
 describe("public x-profile route hardening", () => {
