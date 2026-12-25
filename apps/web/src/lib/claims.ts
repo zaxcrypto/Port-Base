@@ -7,8 +7,10 @@ import { identities, payments, profiles, wallets } from "@/db/schema";
 import type { ClaimableResponse, ClaimChain } from "./api/contract";
 import { lockMinutes, MAX_TRIES } from "./approval-password";
 import { isUuid } from "./uuid";
-import { BASE_MAINNET_USDC_ADDRESS, chainForMode, primaryChainIdForMode, USDC_ADDRESS } from "./chain";
+import { BASE_MAINNET_USDC_ADDRESS, chainForMode, primaryChainIdForMode, USDC_ADDRESS, usdcAddressForMode } from "./chain";
+import { cctpChainsForMode, cctpTokenMessengerForMode } from "./cctp";
 import { getEscrowEnvironmentConfig } from "./env";
+import { gatewayWalletAddressForMode } from "./gateway";
 import { storedClaimFee } from "./fees";
 import { CLAIM_TTL_SECONDS, recipientKey, signClaim } from "./escrow";
 import { escrowOf } from "./escrows";
@@ -354,16 +356,25 @@ export async function isUsernameBoundPayment(db: Database, paymentId: string): P
 
 /**
  * A claim may never pay "to" a contract that holds or is the money itself: either escrow contract
- * (current or legacy, any mode), the USDC tokens, or a live B20 tokenized-stock contract.
+ * (current or legacy, any mode), the USDC tokens, CCTP messengers, Gateway wallets, gasless routers,
+ * or any live B20 tokenized-stock contract.
  */
-function blockedDestinations(escrow: Address): Set<string> {
+export function blockedClaimDestinations(escrow?: Address): Set<string> {
   const blocked = new Set<string>([
     ZERO,
-    escrow.toLowerCase(),
     USDC_ADDRESS.toLowerCase(),
     BASE_MAINNET_USDC_ADDRESS.toLowerCase(),
   ]);
+  if (escrow) blocked.add(escrow.toLowerCase());
   for (const mode of ["mainnet", "testnet"] as const) {
+    blocked.add(usdcAddressForMode(mode).toLowerCase());
+    blocked.add(cctpTokenMessengerForMode(mode).toLowerCase());
+    blocked.add(gatewayWalletAddressForMode(mode).toLowerCase());
+    const chains = cctpChainsForMode(mode);
+    for (const cfg of Object.values(chains)) {
+      blocked.add(cfg.usdcAddress.toLowerCase());
+      if (cfg.gaslessRouter) blocked.add(cfg.gaslessRouter.toLowerCase());
+    }
     try {
       const env = getEscrowEnvironmentConfig(mode);
       blocked.add(env.address.toLowerCase());
@@ -382,11 +393,14 @@ function blockedDestinations(escrow: Address): Set<string> {
   return blocked;
 }
 
+export function isBlockedClaimDestination(address: string, escrow?: Address): boolean {
+  if (!isAddress(address, { strict: false })) return true;
+  return blockedClaimDestinations(escrow).has(address.toLowerCase());
+}
+
 function validDestination(to: string, escrow: Address): Address | null {
-  if (!isAddress(to, { strict: false })) return null;
-  const lower = to.toLowerCase();
-  if (blockedDestinations(escrow).has(lower)) return null;
-  return lower as Address;
+  if (isBlockedClaimDestination(to, escrow)) return null;
+  return to.toLowerCase() as Address;
 }
 
 export type VerifyClaimPasswordResult =
@@ -490,6 +504,9 @@ export async function requestClaim(
   // The mode's home chain claims directly from escrow; anything else bridges out.
   const primaryChain: ClaimChain = p.networkMode ? primaryChainIdForMode(p.networkMode) : "arc";
   const targetChain: ClaimChain = p.chain ?? primaryChain;
+  if (p.networkMode === "mainnet" && targetChain !== primaryChain) {
+    return { ok: false, reason: "invalid_destination" };
+  }
   const storedChain = targetChain === primaryChain ? null : targetChain;
   const storedExt = targetChain === primaryChain ? null : (p.externalAddress ?? null);
   if (targetChain !== primaryChain && !storedExt) return { ok: false, reason: "invalid_destination" };

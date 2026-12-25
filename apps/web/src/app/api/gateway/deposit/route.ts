@@ -55,7 +55,7 @@ const chainIds = GATEWAY_SUPPORTED_CHAIN_IDS as unknown as [CctpChainId, ...Cctp
 const bodySchema = z.object({
   sourceChain: z.enum(chainIds),
   amount: z.string().regex(/^\d+(\.\d{1,6})?$/),
-  token: z.enum(["USDC", "EURC"]).optional().default("USDC"),
+  token: z.enum(["USDC"]).optional().default("USDC"),
   idempotencyKey: z.string().uuid().optional(),
   passkeyAssertion: z.string().min(1).optional(),
   password: z.string().min(1).optional(),

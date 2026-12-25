@@ -26,6 +26,8 @@ export async function GET(request: Request) {
     if (ipLimited) return ipLimited;
     const user = await requireUser();
     if (user instanceof Response) return user;
+    const userLimited = await limitRequest(`gw-quote:${user.id}`, 60);
+    if (userLimited) return userLimited;
     const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
     if (lockBlock) return lockBlock;
 

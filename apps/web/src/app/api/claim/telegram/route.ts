@@ -5,7 +5,7 @@ import { db } from "@/db/client";
 import { primaryChainIdForMode, USDC_ADDRESS, usdcAddressForMode } from "@/lib/chain";
 import { submitAndSettleClaim } from "@/lib/claim-bridge";
 import { claimErrorResponse } from "@/lib/claim-errors";
-import { requestClaim } from "@/lib/claims";
+import { isBlockedClaimDestination, requestClaim } from "@/lib/claims";
 import { circleWalletProvider, getRelayerArcAddress } from "@/lib/circle";
 import { claimSignerAccount } from "@/lib/hot-keys";
 import { claimPolicy, getEscrowEnvironmentConfig } from "@/lib/env";
@@ -73,7 +73,7 @@ async function handlePost(request: NextRequest) {
         (a): a is string => Boolean(a),
       ),
     );
-    if (forbidden.has(candidate.toLowerCase())) {
+    if (forbidden.has(candidate.toLowerCase()) || isBlockedClaimDestination(candidate, escrows.escrow)) {
       return apiError(400, "BAD_REQUEST", "Destination address cannot be a Fazer protocol or token contract address");
     }
     to = candidate.toLowerCase() as Address;

@@ -25,7 +25,7 @@ import { commaDecimal, formatUsdcCommas, parseUsdc, primaryChainIdForMode, USDC_
 import { assetCommas, rowSymbol } from "./payment-asset";
 import { circleWalletProvider, getRelayerArcAddress } from "./circle";
 import { nudgeClaimSettlement, nudgePendingDeposits, submitAndSettleClaim } from "./claim-bridge";
-import { listClaimableEnriched, requestClaim } from "./claims";
+import { isBlockedClaimDestination, listClaimableEnriched, requestClaim } from "./claims";
 import { claimToken } from "./escrow";
 import { gatewayWalletAddressForMode } from "./gateway";
 import { claimSignerAccount } from "./hot-keys";
@@ -465,7 +465,7 @@ export function validateClaimDestinationAddress(
   for (const candidate of escrowCandidates) {
     if (typeof candidate === "string" && isAddress(candidate)) forbidden.add(candidate.toLowerCase());
   }
-  if (forbidden.has(lower)) {
+  if (forbidden.has(lower) || isBlockedClaimDestination(lower)) {
     return { ok: false, error: "That is a protocol contract address, not a wallet. Please paste your own wallet address." };
   }
   return { ok: true, normalized: checksummed };
