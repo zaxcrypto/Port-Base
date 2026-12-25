@@ -129,6 +129,7 @@ contract DotsPayEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
     error UnexpectedPullAmount(uint256 received, uint256 expected);
     error UnauthorizedRelayer(address caller);
     error RenounceOwnershipDisabled();
+    error InvalidDestination();
 
     modifier onlyRelayer() {
         if (!isRelayer[msg.sender]) revert UnauthorizedRelayer(msg.sender);
@@ -150,6 +151,7 @@ contract DotsPayEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
     function pay(address token, address to, uint256 total, uint256 fee) external nonReentrant whenNotPaused {
         _checkPayment(token, total, fee);
         if (to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidDestination();
 
         emit Paid(msg.sender, to, token, total - fee, fee);
         IERC20(token).safeTransferFrom(msg.sender, to, total - fee);
@@ -207,6 +209,7 @@ contract DotsPayEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         bytes calldata authSignature
     ) external nonReentrant onlyRelayer whenNotPaused {
         if (from == address(0) || to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidDestination();
         _checkAuthPayment(token, total, fee);
 
         emit Paid(from, to, token, total - fee, fee);
@@ -295,6 +298,7 @@ contract DotsPayEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         // forge-lint: disable-next-line(block-timestamp)
         if (block.timestamp >= d.refundAt) revert ClaimWindowClosed(depositId);
         if (to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidDestination();
         if (recipient != d.recipient) revert RecipientMismatch();
         if (ECDSA.recover(_claimDigest(depositId, recipient, to, deadline), signature) != claimSigner) {
             revert InvalidSigner();
@@ -463,6 +467,7 @@ contract DotsPayEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
 
     function _setTreasury(address newTreasury) private {
         if (newTreasury == address(0)) revert ZeroAddress();
+        if (newTreasury == address(this)) revert InvalidDestination();
         emit TreasuryUpdated(treasury, newTreasury);
         treasury = newTreasury;
     }

@@ -96,6 +96,7 @@ contract FazerGaslessRouter is Ownable2Step, Pausable, ReentrancyGuard {
     error UnexpectedPullAmount(uint256 received, uint256 expected);
     error ResidualBalance(uint256 balance);
     error UnauthorizedRelayer(address caller);
+    error RenounceOwnershipDisabled();
 
     modifier onlyRelayer() {
         if (!isRelayer[msg.sender]) revert UnauthorizedRelayer(msg.sender);
@@ -377,6 +378,11 @@ contract FazerGaslessRouter is Ownable2Step, Pausable, ReentrancyGuard {
 
     function unpause() external onlyOwner {
         _unpause();
+    }
+
+    /// @notice Disabled so a paused router can never become permanently unrecoverable.
+    function renounceOwnership() public pure override {
+        revert RenounceOwnershipDisabled();
     }
 
     /// @notice Recovers tokens sent here by mistake; the router holds no funds by design.

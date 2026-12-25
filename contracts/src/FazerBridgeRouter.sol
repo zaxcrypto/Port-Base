@@ -58,6 +58,7 @@ contract FazerBridgeRouter is Ownable2Step, Pausable {
     error FeeAboveCap(uint256 fee, uint256 cap);
     error ConfigAboveHardMax();
     error ResidualBalance(uint256 balance);
+    error RenounceOwnershipDisabled();
 
     constructor(
         address owner_,
@@ -172,6 +173,11 @@ contract FazerBridgeRouter is Ownable2Step, Pausable {
 
     function unpause() external onlyOwner {
         _unpause();
+    }
+
+    /// @notice Disabled so a paused router can never become permanently unrecoverable.
+    function renounceOwnership() public pure override {
+        revert RenounceOwnershipDisabled();
     }
 
     /// @notice Recovers tokens sent here by mistake; the router holds no funds by design.
