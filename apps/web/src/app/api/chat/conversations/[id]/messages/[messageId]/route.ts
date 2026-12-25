@@ -3,8 +3,9 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { chatBookmarks, chatMessageDeletions, chatMessages } from "@/db/schema";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { publishChatEvent } from "@/lib/chat-events";
-import { getConversationParticipants } from "@/lib/chat-server";
+import { getConversationParticipants, isBlockedBetween } from "@/lib/chat-server";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
@@ -50,6 +51,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     if (!parsed.success) return badRequest(parsed.error);
 
     const database = db();
+    const lockBlock = await requireAppLockReadAccess(database, request, user.id);
+    if (lockBlock) return lockBlock;
     const partRows = await getConversationParticipants(database, conversationId);
     if (!partRows.some((r) => r.userId === user.id)) {
       return apiError(403, "UNAUTHORIZED", "Not a participant");
@@ -66,6 +69,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const targets = peerId ? [user.id, peerId] : [user.id];
 
     if (parsed.data.action === "edit") {
+      if (peerId && (await isBlockedBetween(database, user.id, peerId))) {
+        return apiError(403, "UNAUTHORIZED", "You cannot edit messages in a blocked conversation");
+      }
       if (msg.senderId !== user.id) return apiError(403, "UNAUTHORIZED", "Only the sender can edit a message");
       if (msg.deletedAt) return apiError(400, "BAD_REQUEST", "Cannot edit a deleted message");
       const now = new Date();
@@ -89,6 +95,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
 
     if (parsed.data.action === "pin") {
+      if (peerId && (await isBlockedBetween(database, user.id, peerId))) {
+        return apiError(403, "UNAUTHORIZED", "You cannot pin messages in a blocked conversation");
+      }
       await database.update(chatMessages).set({ isPinned: parsed.data.isPinned }).where(eq(chatMessages.id, messageId));
       await publishChatEvent(database, targets, {
         type: "message:pin",
@@ -132,6 +141,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
 
     const scope = new URL(request.url).searchParams.get("scope") === "everyone" ? "everyone" : "me";
     const database = db();
+    const lockBlock = await requireAppLockReadAccess(database, request, user.id);
+    if (lockBlock) return lockBlock;
     const partRows = await getConversationParticipants(database, conversationId);
     if (!partRows.some((r) => r.userId === user.id)) {
       return apiError(403, "UNAUTHORIZED", "Not a participant");

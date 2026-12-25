@@ -11,8 +11,10 @@ import {
   chatSettings,
   chatUserKeys,
 } from "@/db/schema";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
+import { verifyLockPin } from "@/lib/chat-server";
 import { publishChatEvent } from "@/lib/chat-events";
-import { badRequest, guarded } from "@/lib/http";
+import { apiError, badRequest, guarded } from "@/lib/http";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
 
@@ -56,6 +58,25 @@ export async function POST(request: Request) {
     if (!parsed.success) return badRequest(parsed.error);
 
     const database = db();
+    const lockBlock = await requireAppLockReadAccess(database, request, user.id);
+    if (lockBlock) return lockBlock;
+
+    // Require current Chat Lock PIN before resetting keys when Chat Lock is enabled,
+    // and never wipe chatLockPinHash here (removing Chat Lock stays in /api/chat/settings/lock-pin).
+    const [existingSettings] = await database
+      .select({ chatLockPinHash: chatSettings.chatLockPinHash })
+      .from(chatSettings)
+      .where(eq(chatSettings.userId, user.id))
+      .limit(1);
+    if (existingSettings?.chatLockPinHash) {
+      const currentPin =
+        raw && typeof raw === "object" && "currentPin" in raw && typeof (raw as { currentPin?: unknown }).currentPin === "string"
+          ? (raw as { currentPin: string }).currentPin
+          : null;
+      if (!currentPin || !verifyLockPin(currentPin, existingSettings.chatLockPinHash)) {
+        return apiError(423, "CHAT_LOCK_PIN_REQUIRED", "Verify your current Chat Lock PIN before resetting chat keys");
+      }
+    }
     const now = new Date();
     const fingerprint = parsed.data.fingerprint.toLowerCase();
 
@@ -153,17 +174,12 @@ export async function POST(request: Request) {
           hiddenAt: clearAt,
           isPinned: false,
           isArchived: false,
-          isLocked: false,
           lastReadAt: clearAt,
           updatedAt: clearAt,
         })
         .where(eq(chatParticipants.userId, user.id));
 
       await tx.delete(chatBookmarks).where(eq(chatBookmarks.userId, user.id));
-      await tx
-        .update(chatSettings)
-        .set({ chatLockPinHash: null, updatedAt: now })
-        .where(eq(chatSettings.userId, user.id));
 
       return { nextVersion: nextVer, peerNotifications: notifications };
     });
