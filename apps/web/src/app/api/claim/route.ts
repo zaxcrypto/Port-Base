@@ -12,7 +12,7 @@ import { nudgeClaimSettlement, nudgePendingDeposits, submitAndSettleClaim } from
 import { claimErrorResponse } from "@/lib/claim-errors";
 import { claimAccountsFor, claimSession, closeClaimSession } from "@/lib/claim-sessions";
 import { circleWalletProvider, ensureCircleChainWallet, getRelayerArcAddress } from "@/lib/circle";
-import { listClaimableEnriched, requestClaim } from "@/lib/claims";
+import { isBlockedClaimDestination, listClaimableEnriched, requestClaim } from "@/lib/claims";
 import { claimCookieName, clearClaimCookie } from "@/lib/cookies";
 import { claimSignerAccount } from "@/lib/hot-keys";
 import { claimPolicy, getEscrowEnvironmentConfig } from "@/lib/env";
@@ -124,7 +124,7 @@ async function handlePost(request: NextRequest) {
         zeroAddress,
       ].filter((a): a is string => Boolean(a)),
     );
-    if (forbidden.has(candidate)) {
+    if (forbidden.has(candidate) || isBlockedClaimDestination(candidate, escrows.escrow)) {
       return apiError(400, "BAD_REQUEST", "Destination address cannot be a Fazer protocol or token contract address");
     }
     to = candidate as Address;

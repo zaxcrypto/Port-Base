@@ -112,3 +112,27 @@ export function signClaim(signer: LocalAccount, escrow: Address, message: ClaimM
     message,
   });
 }
+
+const verifiedDomains = new Set<string>();
+
+/**
+ * Verifies once per process that the expected EIP-712 domain name matches the on-chain contract's
+ * `eip712Domain().name` so a misconfigured `ESCROW_V2_LIVE_ADDRESS` surfaces immediately.
+ */
+export async function verifyEscrowEip712Domain(
+  readDomainName: () => Promise<string>,
+  escrow: Address,
+  chainId: number = chain.id,
+): Promise<boolean> {
+  const key = `${chainId}:${escrow.toLowerCase()}`;
+  if (verifiedDomains.has(key)) return true;
+  try {
+    const onChainName = await readDomainName();
+    const expected = claimDomain(escrow, chainId).name;
+    if (onChainName !== expected) return false;
+    verifiedDomains.add(key);
+    return true;
+  } catch {
+    return false;
+  }
+}

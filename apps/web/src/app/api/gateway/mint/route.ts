@@ -451,6 +451,8 @@ export async function POST(request: Request) {
         spec.sourceDomain === srcCfg.domainId &&
         spec.destinationDomain === dstCfg.domainId &&
         spec.value === receiveUnits.toString() &&
+        BigInt(validIntent.data.maxFee) <= BigInt(expectedIntent.maxFee) &&
+        BigInt(validIntent.data.maxBlockHeight) > 0n &&
         bytes32Keys.every(
           (key) => spec[key].toLowerCase() === String(expectedSpec[key]).toLowerCase(),
         );

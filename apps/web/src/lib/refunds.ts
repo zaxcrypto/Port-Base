@@ -1,5 +1,5 @@
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
-import { formatUnits, type Address } from "viem";
+import { formatUnits, parseAbiItem, type Address, type Hex } from "viem";
 import type { Database } from "@/db/client";
 import { identities, payments, profiles } from "@/db/schema";
 import { chainForMode, commaDecimal, formatUsdcCommas, publicClientForMode } from "./chain";
@@ -14,7 +14,30 @@ import { PLATFORM_INFO, type Platform } from "./platforms";
 import { notifySenderRefunded } from "./telegram-claim";
 import { invalidateXProfilePublicCacheSafe } from "./x-profile-cache";
 
-/** Deposit `Status` in contracts/src/DotsPayEscrow.sol. */
+const CLAIMED_EVENT = parseAbiItem("event Claimed(uint256 indexed depositId, address indexed to, uint256 netAmount)");
+const REFUNDED_EVENT = parseAbiItem("event Refunded(uint256 indexed depositId, address indexed sender, uint256 amount)");
+
+async function lookupSettlementTxHash(
+  client: ReturnType<typeof publicClientForMode>,
+  escrowAddress: Address,
+  depositId: bigint,
+  kind: "claimed" | "refunded",
+): Promise<Hex | null> {
+  if (typeof client.getLogs !== "function") return null;
+  try {
+    const logs = await client.getLogs({
+      address: escrowAddress,
+      event: kind === "refunded" ? REFUNDED_EVENT : CLAIMED_EVENT,
+      args: { depositId },
+      fromBlock: "earliest",
+      toBlock: "latest",
+    });
+    const hash = logs.at(-1)?.transactionHash;
+    return typeof hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(hash) ? (hash.toLowerCase() as Hex) : null;
+  } catch {
+    return null;
+  }
+}
 const ONCHAIN_HELD = 1;
 const ONCHAIN_CLAIMED = 2;
 const ONCHAIN_REFUNDED = 3;
@@ -171,39 +194,50 @@ async function verifyHeldDeposits(
       }
       const d = outcome.result as { sender: Address; status: number; refundAt: bigint };
       result.set(row.id, { status: Number(d.status), refundAt: d.refundAt, sender: d.sender });
-      const next =
+      const next: "refunded" | "claimed" | null =
         d.status === ONCHAIN_REFUNDED ? "refunded" : d.status === ONCHAIN_CLAIMED ? "claimed" : null;
       if (next) {
         row.status = next as SenderRefundRow["status"];
+        const targetStatus = next;
         heal.push(
-          db
-            .update(payments)
-            .set({ status: next })
-            .where(and(eq(payments.id, row.id), eq(payments.status, "held")))
-            .then(async () => {
-              if (row.recipientPlatform === "x") {
-                invalidateXProfilePublicCacheSafe({
-                  networkMode: row.networkMode,
-                  handle: row.recipientHandle,
-                  xUserId: row.recipientAccountId,
-                });
-              }
-              if (next === "refunded") {
-                await notifySenderRefunded(db, row).catch(() => {});
-              } else {
-                const net = formatAssetCommas(row.amountUnits - row.feeUnits, row.tokenDecimals ?? 6);
-                const symbol = (row.tokenSymbol ?? "USDC").toUpperCase();
-                const handle = row.recipientHandle.replace(/^@/, "");
-                await notifySafe(db, {
-                  userId: row.senderUserId,
-                  networkMode: row.networkMode,
-                  type: "payment",
-                  title: "Payment Claimed",
-                  body: `@${handle} claimed ${net} ${symbol} on ${PLATFORM_INFO[row.recipientPlatform].name}.`,
-                  dedupeKey: `payment:claimed:${row.id}`,
-                });
-              }
-            }),
+          (async () => {
+            const txHash =
+              row.escrowDepositId != null
+                ? await lookupSettlementTxHash(client, escrowOf(row, escrows), row.escrowDepositId, targetStatus)
+                : null;
+            const updatePatch =
+              txHash !== null
+                ? targetStatus === "refunded"
+                  ? { status: "refunded" as const, refundTxHash: txHash }
+                  : { status: "claimed" as const, claimTxHash: txHash }
+                : { status: targetStatus };
+            await db
+              .update(payments)
+              .set(updatePatch)
+              .where(and(eq(payments.id, row.id), eq(payments.status, "held")));
+            if (row.recipientPlatform === "x") {
+              invalidateXProfilePublicCacheSafe({
+                networkMode: row.networkMode,
+                handle: row.recipientHandle,
+                xUserId: row.recipientAccountId,
+              });
+            }
+            if (next === "refunded") {
+              await notifySenderRefunded(db, row).catch(() => {});
+            } else {
+              const net = formatAssetCommas(row.amountUnits - row.feeUnits, row.tokenDecimals ?? 6);
+              const symbol = (row.tokenSymbol ?? "USDC").toUpperCase();
+              const handle = row.recipientHandle.replace(/^@/, "");
+              await notifySafe(db, {
+                userId: row.senderUserId,
+                networkMode: row.networkMode,
+                type: "payment",
+                title: "Payment Claimed",
+                body: `@${handle} claimed ${net} ${symbol} on ${PLATFORM_INFO[row.recipientPlatform].name}.`,
+                dedupeKey: `payment:claimed:${row.id}`,
+              });
+            }
+          })(),
         );
       }
     });
