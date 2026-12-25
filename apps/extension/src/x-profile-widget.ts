@@ -610,14 +610,14 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .list { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: ${theme.dark ? "rgba(255,255,255,0.2)" : "rgba(15,20,25,0.2)"} transparent; padding: 2px 0 6px; }
 .sender { cursor: pointer; user-select: none; transition: background-color 150ms; }
 .sender:hover { background: ${theme.dark ? "rgba(255,255,255,0.03)" : "rgba(15,20,25,0.025)"}; }
-.sender-row { display: flex; align-items: center; gap: 10px; padding: 8px 16px; }
+.sender-row { display: flex; align-items: center; gap: 10px; padding: 8px 16px; min-width: 0; }
 .pfp { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.08)"}; }
 .pfp svg { width: 100%; height: 100%; display: block; }
-.sender-text { min-width: 0; flex: 1; }
+.sender-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 0%; overflow: hidden; }
 .sender-line1 { display: flex; align-items: baseline; gap: 5px; min-width: 0; line-height: 18px; }
 .sender-name { font-size: 14px; font-weight: 500; color: ${theme.ink}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sender-handle { font-size: 14px; font-weight: 400; color: ${theme.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.sender-meta { font-size: 14px; font-weight: 600; color: ${theme.ink}; line-height: 19px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+.sender-handle { font-size: 14px; font-weight: 400; color: ${theme.muted}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.sender-meta { display: block; min-width: 0; font-size: 14px; font-weight: 600; color: ${theme.ink}; line-height: 19px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
 .chips { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 .chip { width: 24px; height: 24px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; flex: 0 0 auto; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.1)" : "rgba(15,20,25,0.08)"}; }
 .chip svg, .chip img { width: 100%; height: 100%; display: block; object-fit: cover; }
@@ -632,11 +632,11 @@ function zoneBStyle(theme: WidgetTheme, look: ModuleLook): string {
 .token { width: 28px; height: 28px; border-radius: 50%; overflow: hidden; flex: 0 0 auto; display: grid; place-items: center; box-shadow: 0 0 0 1px ${theme.dark ? "rgba(255,255,255,0.08)" : "rgba(15,20,25,0.06)"}; }
 .token svg, .token img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .ibadge { width: 100%; height: 100%; display: grid; place-items: center; font-weight: 700; color: #fff; background: ${theme.muted}; }
-.pay-text { min-width: 0; flex: 1; }
-.pay-line1 { display: flex; align-items: baseline; gap: 5px; }
+.pay-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 0%; overflow: hidden; }
+.pay-line1 { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
 .amt { font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: ${theme.ink}; }
 .sym { font-size: 11.5px; font-weight: 600; color: ${theme.muted}; }
-.pay-line2 { font-size: 12.5px; line-height: 16px; margin-top: 1.5px; color: ${theme.muted}; }
+.pay-line2 { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; line-height: 16px; margin-top: 1.5px; color: ${theme.muted}; }
 @keyframes fazer-testnet-type {
   0% { max-width: 0; opacity: 0; border-right-color: transparent; }
   0.5% { max-width: 0; opacity: 1; border-right-color: currentColor; }
