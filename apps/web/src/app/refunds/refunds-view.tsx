@@ -181,7 +181,7 @@ function DetailLinkHashRow({
 
 /* ---------------- Claim wizard (Fazer_Wizard bottom sheet) ---------------- */
 
-type ItemState = "queued" | "run" | "ok" | "fail" | "settled";
+type ItemState = "queued" | "run" | "pending" | "fail" | "settled";
 
 interface ClaimFlow {
   items: RefundItem[];
@@ -212,7 +212,9 @@ function ClaimFlowSteps({
   const [failedRetry, setFailedRetry] = useState(false);
 
   const totals = tokenTotals(flow.items);
-  const okCount = flow.items.filter((i) => state[i.id] === "ok" || state[i.id] === "settled").length;
+  const settledItems = flow.items.filter((i) => state[i.id] === "settled");
+  const pendingItems = flow.items.filter((i) => state[i.id] === "pending");
+  const okCount = settledItems.length;
 
   const runItem = async (item: RefundItem): Promise<void> => {
     setState((s) => ({ ...s, [item.id]: "run" }));
@@ -223,7 +225,13 @@ function ClaimFlowSteps({
       });
       const p = res.payment;
       const settled = p.status === "refunded";
-      setState((s) => ({ ...s, [item.id]: settled ? "settled" : "ok" }));
+      if (settled && "refundTxHash" in p && typeof p.refundTxHash === "string") {
+        setTx((t) => ({ ...t, [item.id]: p.refundTxHash as string }));
+      }
+      setState((s) => ({ ...s, [item.id]: settled ? "settled" : "pending" }));
+      if (!settled) {
+        setErrors((e) => ({ ...e, [item.id]: "Refund submitted - awaiting on-chain confirmation" }));
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Refund failed";
       if (/refunded/i.test(msg)) setState((s) => ({ ...s, [item.id]: "settled" }));
@@ -236,7 +244,7 @@ function ClaimFlowSteps({
 
   const runAll = async () => {
     setStep("run");
-    const queue = flow.items.filter((i) => state[i.id] !== "ok" && state[i.id] !== "settled");
+    const queue = flow.items.filter((i) => state[i.id] !== "settled");
     for (const item of queue) {
       if (state[item.id] == null) setState((s) => ({ ...s, [item.id]: "queued" }));
       await runItem(item);
@@ -253,7 +261,7 @@ function ClaimFlowSteps({
     setTx((t) => ({ ...t, ...nextTx }));
     setState((s) => {
       const next = { ...s };
-      for (const id of healed) if (next[id] === "ok") next[id] = "settled";
+      for (const id of healed) if (next[id] === "pending") next[id] = "settled";
       return next;
     });
     setStep("done");
@@ -350,14 +358,20 @@ function ClaimFlowSteps({
                       ? running
                         ? `Refunding ${Math.min(okCount + 1, flow.items.length)} of ${flow.items.length}…`
                         : "Finishing up…"
-                      : `${totalsText(flow.items)} returned to your wallet`}
+                      : settledItems.length === flow.items.length
+                        ? `${totalsText(settledItems)} returned to your wallet`
+                        : settledItems.length > 0
+                          ? `${totalsText(settledItems)} returned - ${flow.items.length - settledItems.length} still pending`
+                          : pendingItems.length > 0
+                            ? "Refund submitted - awaiting confirmation"
+                            : "Refund could not be completed"}
                   </div>
                   <div className="text-[12.5px] font-medium text-muted-foreground mt-1">
                     {step === "run"
                       ? "Each payment refunds to your Fazer wallet - gas covered by the Fazer relayer."
-                      : okCount === flow.items.length
+                      : settledItems.length === flow.items.length
                         ? "Every payment was refunded and verified."
-                        : "Finished - any skipped or failed payments can be retried below."}
+                        : "Pending or failed refunds can be retried below."}
                   </div>
                 </div>
 
@@ -384,10 +398,11 @@ function ClaimFlowSteps({
                           </div>
                           <div className="shrink-0 flex items-center">
                             {st === "queued" && <Clock3 className="size-4 text-muted-foreground/50" />}
+                            {st === "pending" && <Clock3 className="size-4 text-amber-600 dark:text-amber-400" />}
                             {st === "run" && (
                               <span className="size-4 rounded-full border-2 border-muted-foreground/30 border-t-foreground animate-spin" />
                             )}
-                            {(st === "ok" || st === "settled") && (
+                            {st === "settled" && (
                               <span className="size-[18px] rounded-full bg-success text-white flex items-center justify-center">
                                 <Check className="size-3 stroke-[3.2]" />
                               </span>
@@ -395,9 +410,11 @@ function ClaimFlowSteps({
                             {st === "fail" && <AlertCircle className="size-4 text-destructive" />}
                           </div>
                         </div>
-                        {st === "fail" && errors[item.id] ? (
+                        {(st === "fail" || st === "pending") && errors[item.id] ? (
                           <div className="mt-1.5 flex items-center justify-between gap-2">
-                            <p className="text-[12.5px] font-medium text-destructive min-w-0">{errors[item.id]}</p>
+                            <p className={cn("text-[12.5px] font-medium min-w-0", st === "fail" ? "text-destructive" : "text-muted-foreground")}>
+                              {errors[item.id]}
+                            </p>
                             <button
                               type="button"
                               disabled={failedRetry}
@@ -412,7 +429,7 @@ function ClaimFlowSteps({
                             </button>
                           </div>
                         ) : null}
-                        {(st === "ok" || st === "settled") && txHash ? (
+                        {st === "settled" && txHash ? (
                           <a
                             href={txUrl(txHash, homeChain, refundMode)}
                             target="_blank"

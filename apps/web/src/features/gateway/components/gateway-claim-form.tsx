@@ -1040,7 +1040,7 @@ export function GatewayClaimForm({
             }}
             className="overflow-hidden space-y-3"
           >
-            {activeClaim.isCompleted ? (
+            {activeClaim.isCompleted && Boolean(activeClaim.txHash) ? (
               <div className="rounded-[28px] bg-card border border-border/80 shadow-sm p-5 sm:p-6">
                 <FazerReceiptCard
                   showHeader={false}
@@ -1204,7 +1204,7 @@ export function GatewayClaimForm({
                   {/* Left side: Status */}
                   <div className="flex items-center gap-1.5 font-medium text-foreground">
                     <span className="text-muted-foreground text-[13px] font-medium">Status :</span>
-                    {activeClaim.isCompleted ? (
+                    {activeClaim.isCompleted && Boolean(activeClaim.txHash) ? (
                       <span className="font-bold text-success inline-flex items-center gap-1 text-[13.5px]">
                         <Check className="size-3.5 stroke-[2.5]" /> Completed
                       </span>
