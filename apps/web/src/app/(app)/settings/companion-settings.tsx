@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronRight, SlidersHorizontal, X } from "lucide-react";
+import { Check, ChevronRight, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { DrawerPortal } from "@/components/drawer-shell";
@@ -36,7 +36,6 @@ export function CompanionSettings() {
     <>
       <button type="button" onClick={() => edit({ id: companion, size: size.value ?? 80 })}
         className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/40">
-        <SlidersHorizontal className="mx-1.5 size-5 text-muted-foreground" aria-hidden="true" />
         <span className="flex-1 text-[15px] font-medium">Customize</span>
         <span className="text-sm text-muted-foreground">{current?.name}</span>
         <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />

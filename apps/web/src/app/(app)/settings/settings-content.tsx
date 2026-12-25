@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Copy,
   EyeOff,
-  Globe,
   KeyRound,
   Link2,
   Lock,
@@ -173,8 +172,7 @@ function ExtensionSettingsRows() {
         onClick={() => setOrbOpen(true)}
         className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-muted/40 active:bg-muted/60 transition-colors cursor-pointer select-none"
       >
-        <span className="flex items-center gap-3 min-w-0">
-          <RowIcon icon={Globe} />
+        <span className="flex min-w-0">
           <span className="text-[15px] font-medium text-foreground truncate">Orb Websites</span>
         </span>
         <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" aria-hidden="true" />
