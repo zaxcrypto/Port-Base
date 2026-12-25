@@ -62,6 +62,19 @@ export async function sweepPendingGatewayRows(
     }
   }
 
+const MAX_GATEWAY_MINT_RETRIES = 12;
+
+function isAttestationAlreadyUsedError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes("already used") ||
+    lower.includes("already minted") ||
+    lower.includes("used_transfer_spec_hash") ||
+    lower.includes("transfer spec hash already") ||
+    lower.includes("account already in use")
+  );
+}
+
   // 2. Retry any attested mints that did not finalize yet (non-forwarder)
   const pendingMints = await database
     .select()
@@ -71,7 +84,7 @@ export async function sweepPendingGatewayRows(
         eq(gatewayMints.networkMode, mode),
         eq(gatewayMints.status, "attested"),
         eq(gatewayMints.useForwarder, false),
-        lt(gatewayMints.retryCount, 5),
+        lt(gatewayMints.retryCount, MAX_GATEWAY_MINT_RETRIES),
       ),
     )
     .orderBy(asc(gatewayMints.createdAt))
@@ -85,11 +98,32 @@ export async function sweepPendingGatewayRows(
       await database
         .update(gatewayMints)
         .set({ status: "finalized", finalizedAt: new Date(), errorMessage: null })
-        .where(eq(gatewayMints.id, mint.id));
+        .where(and(eq(gatewayMints.id, mint.id), eq(gatewayMints.status, "attested")));
       finalizedMints++;
       continue;
     }
+    // Atomically claim this retry slot so concurrent history/cron sweeps cannot double-relay.
+    const [claimed] = await database
+      .update(gatewayMints)
+      .set({ retryCount: mint.retryCount + 1 })
+      .where(
+        and(
+          eq(gatewayMints.id, mint.id),
+          eq(gatewayMints.status, "attested"),
+          eq(gatewayMints.retryCount, mint.retryCount),
+        ),
+      )
+      .returning({ id: gatewayMints.id });
+    if (!claimed) continue;
+
     retriedMints++;
+    const persistBroadcastHash = (mintTxHash: string) => {
+      void database
+        .update(gatewayMints)
+        .set({ mintTxHash })
+        .where(eq(gatewayMints.id, mint.id))
+        .catch(() => {});
+    };
     try {
       const destChain = mint.destChain as CctpChainId;
       const { txHash } = chains[destChain]?.isSolana
@@ -97,12 +131,14 @@ export async function sweepPendingGatewayRows(
             recipientSolanaOwner: mint.recipient,
             attestation: mint.attestation as Hex,
             attestationSig: mint.attestationSig as Hex,
+            onTxHash: persistBroadcastHash,
             networkMode: mode,
           })
         : await relayGatewayMintOnDestination({
             destChain,
             attestation: mint.attestation as Hex,
             attestationSig: mint.attestationSig as Hex,
+            onTxHash: persistBroadcastHash,
             networkMode: mode,
           });
       await database
@@ -127,12 +163,23 @@ export async function sweepPendingGatewayRows(
       finalizedMints++;
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Sweeper mint retry failed";
+      if (isAttestationAlreadyUsedError(msg)) {
+        // The prior broadcast landed on-chain before a crash; finalize so the row is never stranded.
+        await database
+          .update(gatewayMints)
+          .set({
+            status: "finalized",
+            finalizedAt: new Date(),
+            errorMessage: null,
+          })
+          .where(eq(gatewayMints.id, mint.id));
+        emitWalletBalanceEvent(mint.userId);
+        finalizedMints++;
+        continue;
+      }
       await database
         .update(gatewayMints)
-        .set({
-          retryCount: mint.retryCount + 1,
-          errorMessage: msg,
-        })
+        .set({ errorMessage: msg })
         .where(eq(gatewayMints.id, mint.id));
     }
   }

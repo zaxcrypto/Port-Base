@@ -1,9 +1,9 @@
 export const maxDuration = 60;
 
-import { and, isNotNull, lt } from "drizzle-orm";
+import { and, eq, isNotNull, lt } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db/client";
-import { chatMessages } from "@/db/schema";
+import { chatMessages, payments as paymentsTable } from "@/db/schema";
 import { authEnv } from "@/lib/auth";
 import { usdcAddressForMode } from "@/lib/chain";
 import { circlePaymentRail, circleRelayRailForMode } from "@/lib/circle";
@@ -182,6 +182,38 @@ async function handleGet(request: Request) {
             : `${mode} escrow holds ${a.onChain} units of ${a.token}${a.heldTotal !== null ? ` (contract heldTotal ${a.heldTotal})` : ""}; the database expects ${a.held} to ${a.held + a.pending}`,
         });
       }
+    }
+  }
+  // Overdue escrow refund alert (#121): warn operators if any held deposit is >15m past expiry.
+  const overdueCutoff = new Date(Date.now() - 15 * 60 * 1000);
+  for (const mode of NETWORK_MODES) {
+    try {
+      const overdueRows = await database
+        .select({ id: paymentsTable.id, escrowDepositId: paymentsTable.escrowDepositId })
+        .from(paymentsTable)
+        .where(
+          and(
+            eq(paymentsTable.networkMode, mode),
+            eq(paymentsTable.status, "held"),
+            isNotNull(paymentsTable.expiresAt),
+            lt(paymentsTable.expiresAt, overdueCutoff),
+          ),
+        )
+        .limit(20);
+      if (overdueRows.length > 0) {
+        const summary = overdueRows
+          .map((row) => (row.escrowDepositId ? `${row.id}(deposit #${row.escrowDepositId})` : row.id))
+          .join(", ");
+        alertList.push({
+          key: `overdue-refunds:${mode}`,
+          text: `${overdueRows.length} ${mode} escrow deposit(s) overdue for refund by >15m: ${summary}`,
+        });
+      }
+    } catch (error) {
+      log.warn("overdue refund alert query failed", {
+        mode,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
   // Hot key drift alerts (opt-in env thresholds; mainnet only). Never fails the cron.

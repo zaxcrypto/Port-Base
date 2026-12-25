@@ -1,4 +1,4 @@
-import { and, eq, gt, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
 import { formatUnits, type Address, type Hex } from "viem";
 import type { Database } from "@/db/client";
 import { payments, wallets } from "@/db/schema";
@@ -154,9 +154,10 @@ export async function syncRelays(
   db: Database,
   deps: TrackingDeps,
   mode: NetworkMode,
-  opts?: { paymentId?: string; now?: Date },
+  opts?: { paymentId?: string; limit?: number; now?: Date },
 ): Promise<number> {
   const now = opts?.now ?? new Date();
+  const limit = Math.max(1, Math.min(opts?.limit ?? 25, 100));
   const rows = await db
     .select()
     .from(payments)
@@ -167,7 +168,9 @@ export async function syncRelays(
         eq(payments.networkMode, parseNetworkMode(mode)),
         ...(opts?.paymentId ? [eq(payments.id, opts.paymentId)] : []),
       ),
-    );
+    )
+    .orderBy(asc(payments.updatedAt))
+    .limit(limit);
 
   for (const row of rows) {
     try {

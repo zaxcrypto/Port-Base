@@ -70,14 +70,16 @@ const RELAYER_GAS_TOP_UP_WEI = 60_000_000_000_000n; // 0.00006 ETH, enough for a
  */
 const RELAYER_TOP_UP_DAILY_USER_CAP = 3;
 const RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP = 10;
+const RELAYER_TOP_UP_MIN_RESERVE_WEI = 5_000_000_000_000_000n; // 0.005 ETH floor reserved for refunds/claims
+const RELAYER_TOP_UP_INFLIGHT_LOCK_MS = 30_000;
 
 /**
  * Tops up a smart account from the relayer EOA, but only when the economics close:
  * - `reimbursementUnits` is the batch's treasury reimbursement leg in base units and must be
  *   positive - a top-up the batch does not pay back is a plain gift of ETH and never happens.
  * - At most 3 top-ups per user per rolling 24h and 10 lifetime per smart account, accounted in
- *   the smart_account_gas_topups ledger. The caps and the ledger write both fail closed: when
- *   the database cannot answer, no sponsorship happens.
+ *   the smart_account_gas_topups ledger. An atomic per-user in-flight lock prevents parallel
+ *   requests from racing past the caps, and both lock + ledger checks fail closed.
  */
 export async function sponsorSmartAccountGasFromRelayer(params: {
   userId: string;
@@ -97,6 +99,15 @@ export async function sponsorSmartAccountGasFromRelayer(params: {
     const { db } = await import("@/db/client");
     const { smartAccountGasTopups } = await import("@/db/schema");
     const { and, eq, gte, sql } = await import("drizzle-orm");
+    const { rateLimit } = await import("./rate-limit");
+    const inflight = await rateLimit(db(), `relayer-topup-inflight:${userId}`, {
+      limit: 1,
+      windowMs: RELAYER_TOP_UP_INFLIGHT_LOCK_MS,
+    });
+    if (!inflight.ok) {
+      log.warn("cdp relayer gas sponsorship refused: concurrent top-up already in flight", { userId, smartAccountAddress });
+      return false;
+    }
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const [dailyRow] = await db()
       .select({ count: sql<number>`count(*)::int` })
@@ -129,8 +140,8 @@ export async function sponsorSmartAccountGasFromRelayer(params: {
     if (balance >= minBalanceWei) return true;
     const topUpWei = RELAYER_GAS_TOP_UP_WEI;
     const relayerBalance = await publicClient.getBalance({ address: account.address });
-    if (relayerBalance < topUpWei * 2n) {
-      log.warn("cdp relayer gas sponsorship skipped: relayer underfunded", { smartAccountAddress });
+    if (relayerBalance < RELAYER_TOP_UP_MIN_RESERVE_WEI + topUpWei) {
+      log.warn("cdp relayer gas sponsorship skipped: relayer below reserve floor", { smartAccountAddress });
       return false;
     }
     const rpcUrl = envValue("BASE_RPC_URL") ?? "https://mainnet.base.org";

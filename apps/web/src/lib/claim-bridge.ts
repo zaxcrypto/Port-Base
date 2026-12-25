@@ -218,14 +218,31 @@ async function emailMainnetClaimConfirmation(database: Database, paymentId: stri
   }
 }
 
+const GLOBAL_CLAIM_SWEEP_WINDOW_MS = 15_000;
+
 /**
- * Syncs any in-flight claim relays and executes any pending cross-chain CCTP V2 burns.
+ * Syncs in-flight claim relays and executes any pending cross-chain CCTP V2 burns.
+ * When `paymentId` is provided, only that single row is synced; when omitted (public nudge),
+ * the global sweep is throttled across instances and bounded to prevent DoS amplification.
  */
 export async function nudgeClaimSettlement(database: Database, paymentId?: string): Promise<void> {
   try {
+    if (!paymentId) {
+      const { rateLimit } = await import("./rate-limit");
+      const lease = await rateLimit(database, "global:nudge-claim-settlement", {
+        limit: 1,
+        windowMs: GLOBAL_CLAIM_SWEEP_WINDOW_MS,
+      });
+      if (!lease.ok) return;
+    }
     for (const mode of NETWORK_MODES) {
       if (!isEscrowEnvironmentConfigured(mode)) continue;
-      await syncRelays(database, trackingDeps(mode), mode);
+      await syncRelays(
+        database,
+        trackingDeps(mode),
+        mode,
+        paymentId ? { paymentId, limit: 1 } : { limit: 20 },
+      );
     }
     if (paymentId) {
       await bridgeClaimedEscrowUsdcIfNeeded(database, paymentId);
