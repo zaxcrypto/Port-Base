@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import type { ZodError } from "zod";
 import type { ApiErrorCode } from "./api/contract";
 import type { MockResult } from "./api/mocks";
@@ -53,6 +54,9 @@ export async function guarded(label: string, handler: () => Promise<Response>, o
     if (!options?.deferDbWarm) await ensureDbWarm();
     return withPrivateNoStore(await handler());
   } catch (error) {
+    // Let Next.js handle its own control-flow errors (e.g. connection(), cookies(), headers()
+    // dynamic bailouts during static generation) instead of logging them as 503 request failures.
+    unstable_rethrow(error);
     // drizzle wraps driver errors as "Failed query: ..." and hides the real Postgres error on
     // .cause, log both so pooler/statement failures are diagnosable.
     const cause = error instanceof Error ? (error as { cause?: unknown }).cause : undefined;

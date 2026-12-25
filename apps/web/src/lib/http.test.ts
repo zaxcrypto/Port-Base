@@ -46,4 +46,20 @@ describe("guarded", () => {
 
     log.mockRestore();
   });
+
+  it("rethrows Next.js dynamic prerender bailout errors without logging 503 request failures", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bailout = Object.assign(new Error("Dynamic server usage"), {
+      digest: "DYNAMIC_SERVER_USAGE",
+    });
+
+    await expect(
+      guarded("account/sessions:get", async () => {
+        throw bailout;
+      }),
+    ).rejects.toBe(bailout);
+    expect(log).not.toHaveBeenCalled();
+
+    log.mockRestore();
+  });
 });
