@@ -378,6 +378,7 @@ async function syncUnifiedFromServer(
         credentials: "include",
         redirect: "error",
         cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
         headers: reqHeaders,
       });
       const fetchedAt = Date.now();
@@ -502,6 +503,7 @@ async function handleProxyRequest(message: {
         credentials: "include",
         redirect: "error",
         cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
         headers: safeHeaders,
         ...(body !== undefined ? { body } : {}),
       });

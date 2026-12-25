@@ -15,7 +15,7 @@ import { lazyCircleWalletProvider } from "@/lib/circle-lazy";
 import { respondWithEtag } from "@/lib/etag";
 import { NETWORK_MODE_HEADER, networkModeFromRequest, parseNetworkMode } from "@/lib/network-mode";
 import { resolveRuntimeDefaultNetworkMode } from "@/lib/runtime-config";
-import { limitRequest } from "@/lib/rate-limit";
+import { clientIp, limitRequest } from "@/lib/rate-limit";
 import { requireAuthSessionAllowUnverifiedMfa } from "@/lib/session";
 import { usdcReader } from "@/lib/services";
 import { walletResponseFor } from "@/lib/wallets";
@@ -55,6 +55,8 @@ export async function GET(request: Request) {
 
   const authSession = await requireAuthSessionAllowUnverifiedMfa();
   if (authSession instanceof Response) {
+    const anonLimited = await limitRequest(`ext-sync-anon:${clientIp(request.headers)}`, 60);
+    if (anonLimited) return anonLimited;
     const signedOut: ExtensionSyncResponse = {
       auth: { authenticated: false, userId: null, handle: null, email: null },
       appLock: { locked: false },

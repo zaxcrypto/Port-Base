@@ -31,9 +31,16 @@ export async function GET(request: Request) {
     // List payload only: detail-heavy fields (description, ISINs, prospectus, first mint) stay
     // server-side for the future per-asset detail endpoint, so this response never carries
     // ~1MB of text the list UIs never render.
-    return Response.json({
-      entries: entries.map(toCatalogListEntry),
-      asOf: new Date(catalogSyncedAt() || Date.now()).toISOString(),
-    });
+    return Response.json(
+      {
+        entries: entries.map(toCatalogListEntry),
+        asOf: new Date(catalogSyncedAt() || Date.now()).toISOString(),
+      },
+      {
+        headers: {
+          "cache-control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+        },
+      },
+    );
   });
 }
