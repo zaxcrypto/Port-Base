@@ -1,6 +1,8 @@
 import type { CdpClient } from "@coinbase/cdp-sdk";
+import { boundedRpc, dispatchRelayer, recoverDispatch } from "./relayer-dispatch";
+export { broadcastTopUpOnce } from "./relayer-dispatch";
 import { createHash } from "node:crypto";
-import { createWalletClient, encodeFunctionData, erc20Abi, http, keccak256, type Address, type Hex, type PublicClient } from "viem";
+import { createWalletClient, encodeFunctionData, erc20Abi, http, type Address, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 import { baseBuilderCodeSuffix } from "./builder-code";
@@ -81,7 +83,7 @@ export const RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP = 10;
 const RELAYER_TOP_UP_MIN_RESERVE_WEI = 5_000_000_000_000_000n; // 0.005 ETH floor reserved for refunds/claims
 export const RELAYER_TOP_UP_MIN_BALANCE_ETH =
   Number(RELAYER_TOP_UP_MIN_RESERVE_WEI + RELAYER_GAS_TOP_UP_WEI) / 1e18; // 0.00506 ETH
-const RELAYER_TOP_UP_INFLIGHT_LOCK_MS = 30_000;
+
 
 /**
  * Checks whether a user / smart account is still under the relayer top-up caps (3/day, 10 lifetime).
@@ -115,136 +117,26 @@ export async function isRelayerGasTopUpEligible(params: {
   }
 }
 
-export type RelayerNonceErrorKind = "already_known" | "nonce_too_low" | "replacement_underpriced";
-
-export function classifyRelayerNonceError(err: unknown): RelayerNonceErrorKind | null {
-  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  if (msg.includes("already known")) return "already_known";
-  if (msg.includes("nonce too low")) return "nonce_too_low";
-  if (msg.includes("replacement transaction underpriced")) return "replacement_underpriced";
-  return null;
-}
-
-/**
- * Pure, testable execution helper for Base relayer transactions that distinguishes the 3 nonce
- * error classes so a plain ETH value transfer can NEVER be duplicated on ambiguous RPC retries:
- * - `already_known`: the exact signed tx is already in the mempool -> return its precomputed hash,
- *   never allocate a new nonce.
- * - `replacement_underpriced`: another tx occupies `attemptedNonce` -> reconcile first; never
- *   blindly allocate `nonce + 1` for a value transfer (which would double-send ETH).
- * - `nonce_too_low`: `attemptedNonce` was already mined -> reconcile first (check if our tx or
- *   value transfer already landed); only retry with a fresh pending nonce if reconciliation proves
- *   our transfer did NOT land.
- */
-export async function executeSerializedBaseRelayerOperation(p: {
-  getPendingNonce: () => Promise<number>;
-  submitWithNonce: (nonce: number) => Promise<{ txHash: Hex; expectedHash?: Hex }>;
-  /**
-   * Called on `nonce_too_low` / `replacement_underpriced` / lost-response errors BEFORE any retry.
-   * Return `{ resolvedHash }` if the operation already landed or is safely in-flight; return
-   * `{ canRetryWithFreshNonce: true }` ONLY when proven safe to allocate a new nonce.
-   */
-  reconcileAmbiguous?: (ctx: {
-    attemptedNonce: number;
-    expectedHash?: Hex;
-    errorKind: RelayerNonceErrorKind;
-  }) => Promise<{ resolvedHash: Hex } | { canRetryWithFreshNonce: boolean }>;
-  /** Contract calls (idempotent claim/refund) may retry on nonce collision; value transfers must reconcile first. */
-  allowBlindNonceRetry?: boolean;
-}): Promise<Hex> {
-  const attemptedNonce = await p.getPendingNonce();
-  let expectedHash: Hex | undefined;
-  try {
-    const first = await p.submitWithNonce(attemptedNonce);
-    expectedHash = first.expectedHash ?? first.txHash;
-    return first.txHash;
-  } catch (err) {
-    const kind = classifyRelayerNonceError(err);
-    if (!kind) throw err;
-
-    if (kind === "already_known") {
-      if (expectedHash) return expectedHash;
-      if (p.reconcileAmbiguous) {
-        const rec = await p.reconcileAmbiguous({ attemptedNonce, expectedHash, errorKind: kind });
-        if ("resolvedHash" in rec) return rec.resolvedHash;
-      }
-      throw err;
-    }
-
-    if (p.reconcileAmbiguous) {
-      const rec = await p.reconcileAmbiguous({ attemptedNonce, expectedHash, errorKind: kind });
-      if ("resolvedHash" in rec) return rec.resolvedHash;
-      if (!rec.canRetryWithFreshNonce) throw err;
-    } else if (!p.allowBlindNonceRetry) {
-      throw err;
-    }
-
-    const freshNonce = await p.getPendingNonce();
-    const retry = await p.submitWithNonce(freshNonce);
-    return retry.txHash;
-  }
-}
-
-/**
- * Serializes all Base Mainnet EOA transactions signed by `RELAYER_PRIVATE_KEY` (escrow claims,
- * escrow refunds, and smart-account gas top-ups) under a Postgres transaction advisory lock with
- * an explicit `pending` nonce read. Contract calls (`claim`/`refund`) are idempotent on-chain;
- * value transfers (`sponsorSmartAccountGasFromRelayer`) pass `reconcileAmbiguous` and never blind-retry.
- */
-export async function broadcastTopUpOnce(raw: Hex, send: (raw: Hex) => Promise<Hex>): Promise<Hex> {
-  const expected = keccak256(raw);
-  try {
-    const reported = await send(raw);
-    if (reported.toLowerCase() !== expected) log.warn("Unexpected relayer transaction hash");
-  } catch {
-    // Lost response and nonce errors are indistinguishable from an accepted transaction.
-    // Only the precommitted hash can settle this reservation.
-  }
-  return expected;
+function baseSender() {
+  const account = privateKeyToAccount(parseHexPrivateKey(envValue("RELAYER_PRIVATE_KEY"), "RELAYER_PRIVATE_KEY"));
+  const client = createWalletClient({ account, chain: base, transport: http(envValue("BASE_RPC_URL") || "https://mainnet.base.org", {timeout: 6000, retryCount:0}) });
+  return { account, client, send: (serializedTransaction: Hex) => client.sendRawTransaction({ serializedTransaction }) };
 }
 
 export async function sendSerializedBaseRelayerTx(
-  run: (ctx: {
-    account: ReturnType<typeof privateKeyToAccount>;
-    publicClient: PublicClient;
-    tx: import("@/db/client").Database;
-    walletClient: ReturnType<typeof createWalletClient>;
-    nonce: number;
-  }) => Promise<Hex>,
-  opts?: {
-    allowBlindNonceRetry?: boolean;
-    reconcileAmbiguous?: (ctx: {
-      account: ReturnType<typeof privateKeyToAccount>;
-      publicClient: PublicClient;
-      attemptedNonce: number;
-      expectedHash?: Hex;
-      errorKind: RelayerNonceErrorKind;
-    }) => Promise<{ resolvedHash: Hex } | { canRetryWithFreshNonce: boolean }>;
-  },
+  input: { to: Address; data?: Hex; value?: bigint },
+  reserve?: Parameters<typeof dispatchRelayer>[0]["reserve"],
 ): Promise<Hex> {
-  const raw = envValue("RELAYER_PRIVATE_KEY")?.trim();
-  if (!raw) throw new Error("RELAYER_PRIVATE_KEY is not configured");
-  const account = privateKeyToAccount(parseHexPrivateKey(raw, "RELAYER_PRIVATE_KEY"));
-  const publicClient = getBaseMainnetClient();
-  const rpcUrl = envValue("BASE_RPC_URL") ?? "https://mainnet.base.org";
-  const walletClient = createWalletClient({ account, chain: base, transport: http(rpcUrl, { timeout: 10_000 }) });
-  const lockKey = `fazer-relayer:base:${account.address.toLowerCase()}`;
-
   const { db } = await import("@/db/client");
-  const { sql } = await import("drizzle-orm");
-  return db().transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
-    return executeSerializedBaseRelayerOperation({
-      getPendingNonce: () => publicClient.getTransactionCount({ address: account.address, blockTag: "pending" }),
-      submitWithNonce: async (nonce) => {
-        const txHash = await run({ account, publicClient, walletClient, nonce, tx });
-        return { txHash };
-      },
-      allowBlindNonceRetry: opts?.allowBlindNonceRetry ?? true,
-      reconcileAmbiguous: opts?.reconcileAmbiguous
-        ? (ctx) => opts.reconcileAmbiguous!({ ...ctx, account, publicClient })
-        : undefined,
-    });
+  const { account, client, send } = baseSender();
+  return dispatchRelayer({
+    database:db(), address:account.address, chainId:base.id, reserve, send,
+    pendingNonce: () => getBaseMainnetClient().getTransactionCount({address:account.address,blockTag:"pending"}),
+    minedNonce: () => getBaseMainnetClient().getTransactionCount({address:account.address,blockTag:"latest"}),
+    sign: async nonce => {
+      const request = await client.prepareTransactionRequest({ ...input, account, chain:base, nonce });
+      return account.signTransaction(request as Parameters<typeof account.signTransaction>[0]);
+    },
   });
 }
 
@@ -253,7 +145,7 @@ export async function sendSerializedBaseRelayerTx(
  * - `reimbursementUnits` is the batch's treasury reimbursement leg in base units and must be
  *   positive - a top-up the batch does not pay back is a plain gift of ETH and never happens.
  * - At most 3 top-ups per user per rolling 24h and 10 lifetime per smart account, accounted in
- *   the smart_account_gas_topups ledger. An atomic per-user in-flight lock prevents parallel
+ *   the smart_account_gas_topups ledger. Atomic per-user and account reservations prevent parallel
  *   requests from racing past the caps, and both lock + ledger checks fail closed.
  */
 export async function sponsorSmartAccountGasFromRelayer(params: {
@@ -268,112 +160,55 @@ export async function sponsorSmartAccountGasFromRelayer(params: {
     log.warn("cdp relayer gas sponsorship refused: batch carries no treasury reimbursement leg", { smartAccountAddress });
     return false;
   }
-  const raw = envValue("RELAYER_PRIVATE_KEY")?.trim();
-  if (!raw) return false;
   try {
-    const { db } = await import("@/db/client");
-    const { smartAccountGasTopups } = await import("@/db/schema");
-    const { and, eq, gte, sql } = await import("drizzle-orm");
-    const { rateLimit } = await import("./rate-limit");
-    const inflight = await rateLimit(db(), `relayer-topup-inflight:${userId}`, {
-      limit: 1,
-      windowMs: RELAYER_TOP_UP_INFLIGHT_LOCK_MS,
-    });
-    if (!inflight.ok) {
-      log.warn("cdp relayer gas sponsorship refused: concurrent top-up already in flight", { userId, smartAccountAddress });
-      return false;
-    }
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const [dailyRow] = await db()
-      .select({ count: sql<number>`count(*)::int` })
-      .from(smartAccountGasTopups)
-      .where(and(eq(smartAccountGasTopups.userId, userId), gte(smartAccountGasTopups.createdAt, since)));
-    if ((dailyRow?.count ?? 0) >= RELAYER_TOP_UP_DAILY_USER_CAP) {
-      log.warn("cdp relayer gas sponsorship refused: daily per-user cap reached", { userId, smartAccountAddress });
-      return false;
-    }
-    const [lifetimeRow] = await db()
-      .select({ count: sql<number>`count(*)::int` })
-      .from(smartAccountGasTopups)
-      .where(eq(smartAccountGasTopups.smartAccountAddress, smartAccountAddress.toLowerCase()));
-    if ((lifetimeRow?.count ?? 0) >= RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP) {
-      log.warn("cdp relayer gas sponsorship refused: lifetime per-account cap reached", { smartAccountAddress });
-      return false;
-    }
-  } catch (error) {
-    // Fail closed: an unaccountable top-up is exactly what the caps exist to prevent.
-    log.warn("cdp relayer gas sponsorship refused: accounting unavailable", {
-      smartAccountAddress,
-      error: error instanceof Error ? error.message.slice(0, 160) : String(error),
-    });
-    return false;
-  }
-  try {
-    const account = privateKeyToAccount(parseHexPrivateKey(raw, "RELAYER_PRIVATE_KEY"));
-    const publicClient = getBaseMainnetClient();
-    const balance = await publicClient.getBalance({ address: smartAccountAddress });
-    if (balance >= minBalanceWei) return true;
-    const topUpWei = RELAYER_GAS_TOP_UP_WEI;
-    const relayerBalance = await publicClient.getBalance({ address: account.address });
-    if (relayerBalance < RELAYER_TOP_UP_MIN_RESERVE_WEI + topUpWei) {
-      log.warn("cdp relayer gas sponsorship skipped: relayer below reserve floor", { smartAccountAddress });
-      return false;
-    }
     const { db } = await import("@/db/client");
     const { smartAccountGasTopups: ledger } = await import("@/db/schema");
-    const { and, eq, like } = await import("drizzle-orm");
+    const { and, eq, gte, like, sql } = await import("drizzle-orm");
+    const database = db();
+    const publicClient = getBaseMainnetClient();
     const address = smartAccountAddress.toLowerCase();
-    const plan: { raw?: Hex; marker?: string; nonce?: number } = {};
-    // Commit the nonce and hash before the first network write. An ambiguous operation
-    // remains counted against the caps and future calls can only check that exact hash.
-    const hash = await sendSerializedBaseRelayerTx(async ({ account: signer, walletClient, nonce, tx }) => {
-      const [pending] = await tx.select().from(ledger)
-        .where(and(eq(ledger.smartAccountAddress, address), like(ledger.txHash, "pending:%"))).limit(1);
-      if (pending?.txHash) {
-        plan.marker = pending.txHash;
-        return pending.txHash.split(":")[2] as Hex;
+    const { account, send } = baseSender();
+    const outstanding = and(eq(ledger.smartAccountAddress,address),like(ledger.txHash,"pending:%"));
+    const prior = await database.select({id:ledger.id,txHash:ledger.txHash}).from(ledger)
+      .where(eq(ledger.smartAccountAddress,address)).limit(RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP);
+    const old = prior.find(row => row.txHash?.startsWith("pending:"));
+    const balance = () => boundedRpc(publicClient.getBalance({address:smartAccountAddress}));
+    let hash: Hex;
+    if (old?.txHash) {
+      const [,nonce,expected] = old.txHash.split(":");
+      if (!/^0x[0-9a-f]{64}$/i.test(expected)) return false;
+      hash = expected as Hex;
+      if (await boundedRpc(publicClient.getTransactionCount({address:account.address,blockTag:"pending"})) === Number(nonce)) {
+        await recoverDispatch({database,address:account.address,chainId:base.id,send},hash);
       }
-      if (await publicClient.getBalance({ address: smartAccountAddress }) >= minBalanceWei) throw new Error("Already funded");
-      const req = await walletClient.prepareTransactionRequest({
-        account: signer, chain: base, to: smartAccountAddress, value: topUpWei, nonce,
-      });
-      plan.raw = await signer.signTransaction(req as Parameters<typeof signer.signTransaction>[0]);
-      const expected = keccak256(plan.raw);
-      plan.nonce = nonce;
-      plan.marker = "pending:" + nonce + ":" + expected;
-      await tx.insert(ledger).values({ userId, smartAccountAddress: address, amountWei: topUpWei.toString(), txHash: plan.marker });
-      return expected;
-    }, { allowBlindNonceRetry: false });
-    const marker = plan.marker;
-    if (!marker) return false;
-    const match = and(eq(ledger.smartAccountAddress, address), eq(ledger.txHash, marker));
-    const rawTx = plan.raw;
-    if (rawTx) {
-      await sendSerializedBaseRelayerTx(async ({ walletClient, nonce, tx }) => {
-        if (nonce !== plan.nonce) {
-          // Another operation won the nonce between the two locks. Nothing was sent.
-          await tx.delete(ledger).where(match);
-          plan.marker = undefined;
-          return hash;
+    } else {
+      if (await balance() >= minBalanceWei) return true;
+      const value = RELAYER_GAS_TOP_UP_WEI;
+      if (await boundedRpc(publicClient.getBalance({address:account.address})) < RELAYER_TOP_UP_MIN_RESERVE_WEI + value) return false;
+      hash = await sendSerializedBaseRelayerTx({to:smartAccountAddress,value}, async (tx,id,nonce,expected) => {
+        // Locks cover DB work only. Concurrent users and signer rotations share these caps.
+        for (const key of ["gas-user:"+userId,"gas-account:"+address]) {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
         }
-        return broadcastTopUpOnce(rawTx, serializedTransaction => walletClient.sendRawTransaction({ serializedTransaction }));
-      }, { allowBlindNonceRetry: false });
+        const recent = await tx.select({hash:ledger.txHash,id:ledger.id}).from(ledger)
+          .where(eq(ledger.smartAccountAddress,address)).limit(RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP);
+        if (recent.length >= RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP) throw Error("lifetime per-account cap reached");
+        if (recent.some(row => row.hash?.startsWith("pending:") || !prior.some(before => before.id === row.id))) throw Error("Top-up already reserved");
+        const daily = await tx.select({id:ledger.id}).from(ledger).where(and(eq(ledger.userId,userId),
+          gte(ledger.createdAt,sql`now() - interval '24 hours'`))).limit(RELAYER_TOP_UP_DAILY_USER_CAP);
+        if (daily.length >= RELAYER_TOP_UP_DAILY_USER_CAP) throw Error("daily per-user cap reached");
+        await tx.insert(ledger).values({id,userId,smartAccountAddress:address,amountWei:value.toString(),txHash:"pending:"+nonce+":"+expected});
+      });
     }
-    if (!plan.marker) return false;
-    const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 25_000 });
+    const receipt = await boundedRpc(publicClient.waitForTransactionReceipt({hash,confirmations:1,timeout:25000}),26000);
     if (receipt.transactionHash.toLowerCase() !== hash) return false;
-    if (receipt.status === "reverted") {
-      await db().delete(ledger).where(match);
-      return false;
-    }
+    const match = and(outstanding,like(ledger.txHash,"pending:%:"+hash));
+    if (receipt.status === "reverted") await database.delete(ledger).where(match);
     if (receipt.status !== "success") return false;
-    await db().update(ledger).set({ txHash: hash }).where(match);
-    return await publicClient.getBalance({ address: smartAccountAddress }) >= minBalanceWei;
-  } catch (error) {
-    log.warn("cdp relayer gas sponsorship failed", {
-      smartAccountAddress,
-      error: error instanceof Error ? error.message.slice(0, 160) : String(error),
-    });
+    await database.update(ledger).set({txHash:hash}).where(match);
+    return await balance() >= minBalanceWei;
+  } catch {
+    log.warn("cdp relayer gas sponsorship refused: accounting unavailable or confirmation pending", {smartAccountAddress});
     return false;
   }
 }

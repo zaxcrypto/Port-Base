@@ -1,3 +1,4 @@
+import { requestBridgeRefresh } from "@/lib/bridge-refresh";
 import { PublicKey } from "@solana/web3.js";
 import { and, asc, eq, gte, isNull, like, lt, lte, notLike, or, sql } from "drizzle-orm";
 import { hexToBytes, type Address, type Hex } from "viem";
@@ -20,7 +21,6 @@ import {
   getBridgeGasQuote,
   isAttestationExpiredError,
   nativeGasToUsdCents,
-  reattestCctpV2Attestation,
 
   type CctpChainId,
 } from "@/lib/cctp";
@@ -117,11 +117,9 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
       // attestation ready to mint - an unconditional early return on immutable `createdAt` would
       // trap >23h transfers in an infinite re-attest loop. Actual on-chain expiry errors during
       // relay still trigger re-attestation in the catch block below.
-      if ((!msg || msg.status !== "complete" || !msg.attestation) && attestationLikelyExpired(transfer.createdAt)) {
-        if (msg?.eventNonce) {
-          await reattestCctpV2Attestation(msg.eventNonce, mode);
-        }
-        await deferMintAttempt(transfer.burnTxHash, 10 * 60_000, mode);
+      if (!(transfer.forwarded && irisMintTxHash(msg)) && (!msg || msg.status !== "complete" || !msg.attestation) && attestationLikelyExpired(transfer.createdAt)) {
+        const refresh = await requestBridgeRefresh(msg?.eventNonce, mode, transfer.errorMessage);
+        await deferMintAttempt(transfer.burnTxHash, refresh.delayMs, mode, refresh.accepted ? null : refresh.message);
         pending += 1;
         continue;
       }
@@ -275,10 +273,8 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
           transfer.burnTxHash,
           mode,
         ).catch(() => null);
-        if (old?.eventNonce) {
-          await reattestCctpV2Attestation(old.eventNonce, mode).catch(() => {});
-        }
-        await deferMintAttempt(transfer.burnTxHash, 10 * 60_000, mode);
+        const refresh = await requestBridgeRefresh(old?.eventNonce, mode, transfer.errorMessage);
+        await deferMintAttempt(transfer.burnTxHash, refresh.delayMs, mode, refresh.accepted ? null : refresh.message);
         continue;
       }
       log.error("bridge auto-mint attempt failed", { burn: transfer.burnTxHash, error: msg });

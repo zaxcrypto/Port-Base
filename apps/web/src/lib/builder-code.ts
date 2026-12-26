@@ -49,3 +49,10 @@ export function withBuilderCode(data: Hex): Hex {
   if (builderCodeDisabled()) return data;
   return `${data}${BASE_BUILDER_CODE_SUFFIX.slice(2)}` as Hex;
 }
+
+export function relayerCalldata(params: {chainId:string; data:Hex; gas?:bigint}, mode:"mainnet"|"testnet") {
+  const attribute = params.chainId === "base" && mode === "mainnet";
+  const data = attribute ? withBuilderCode(params.data) : params.data;
+  const gas = params.gas && attribute && data !== params.data ? params.gas + 3_000n : params.gas;
+  return {data,gas};
+}

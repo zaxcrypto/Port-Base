@@ -961,30 +961,18 @@ export function circleRelayRailForMode(input: unknown = "mainnet"): RelayRail {
   if (mode === "mainnet") {
     return {
       async claim(p) {
-        return sendSerializedBaseRelayerTx(({ account, walletClient, nonce }) =>
-          walletClient.writeContract({
-            account,
-            chain: walletClient.chain,
-            address: p.escrow,
+        return sendSerializedBaseRelayerTx({to: p.escrow, data: encodeFunctionData({
             abi: escrowAbi,
             functionName: "claim",
             args: [p.depositId, p.recipient, p.to, p.deadline, p.signature],
-            nonce,
-          }),
-        );
+          }) });
       },
       async refund(p) {
-        return sendSerializedBaseRelayerTx(({ account, walletClient, nonce }) =>
-          walletClient.writeContract({
-            account,
-            chain: walletClient.chain,
-            address: p.escrow,
+        return sendSerializedBaseRelayerTx({to: p.escrow, data: encodeFunctionData({
             abi: escrowAbi,
             functionName: "refund",
             args: [p.depositId],
-            nonce,
-          }),
-        );
+          }) });
       },
     };
   }

@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { FazerReceiptCard, FazerReceiptSheet } from "@/components/fazer-receipt";
 import { toast } from "@/components/dynamic-island-toast";
 import { getActiveUserId, onActiveUserChange, readUserScopedJson, removeUserScopedKey, writeUserScopedJson } from "@/lib/client-state-reset";
-import { networkModeHeaders, useNetworkMode } from "@/lib/network-mode-client";
+import { networkModeHeaders, readNetworkMode, useNetworkMode } from "@/lib/network-mode-client";
 import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 
 type Kind = "vault" | "swap";
@@ -65,7 +65,7 @@ export function BaseSubmission({ kind, idempotencyKey, onClose }: {
         body: JSON.stringify({ kind, idempotencyKey }),
       });
       const { status } = await response.json();
-      if (owner !== getActiveUserId() || pendingBase(kind)?.idempotencyKey !== idempotencyKey) return;
+      if (readNetworkMode() !== "mainnet" || owner !== getActiveUserId() || pendingBase(kind)?.idempotencyKey !== idempotencyKey) return;
       if (response.status === 202) return toast.info("Still confirming on Base");
       if (!response.ok || !["confirmed", "partial", "approval_only", "failed"].includes(status)) throw new Error();
       memory.delete(kind);
@@ -78,6 +78,7 @@ export function BaseSubmission({ kind, idempotencyKey, onClose }: {
       else if (status === "approval_only") toast.info("Only the token approval completed. Review the vault action again.");
       else toast.error("Base operation failed");
     } catch {
+      if (readNetworkMode() !== "mainnet" || owner !== getActiveUserId()) return;
       toast.error("Could not verify confirmation. Check again later.");
     } finally {
       setChecking(false);

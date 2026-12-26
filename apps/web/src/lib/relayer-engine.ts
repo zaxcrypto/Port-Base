@@ -1,4 +1,5 @@
 import { and, eq, gt, lte, sql } from "drizzle-orm";
+import { boundedRpc, dispatchRelayer } from "./relayer-dispatch";
 import { createWalletClient, formatUnits, type Address, type Hex } from "viem";
 import { db, type Database } from "@/db/client";
 import {
@@ -7,7 +8,7 @@ import {
   relayerGasReservations,
 } from "@/db/schema";
 import { sendAlerts } from "./alerts";
-import { withBuilderCode } from "./builder-code";
+import { relayerCalldata } from "./builder-code";
 import {
   cctpChainsForMode,
   cctpPublicClient,
@@ -39,13 +40,14 @@ export async function withRelayerChainLock<T>(key: string, fn: () => Promise<T>)
   const next = new Promise<void>((resolve) => {
     release = resolve;
   });
-  chainLocks.set(key, prev.then(() => next));
+  const queued = prev.then(() => next);
+  chainLocks.set(key, queued);
   await prev;
   try {
     return await fn();
   } finally {
     release();
-    if (chainLocks.get(key) === next) {
+    if (chainLocks.get(key) === queued) {
       chainLocks.delete(key);
     }
   }
@@ -284,6 +286,8 @@ export async function reserveRelayerGas(
   // relayer. Take one Postgres transaction-scoped lock per chain+mode, then re-read reservations and
   // chain balance inside that critical section before inserting.
   return database.transaction(async (tx) => {
+    await tx.execute(sql`set local lock_timeout = '500ms'`);
+    await tx.execute(sql`set local statement_timeout = '2s'`);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`fazer-relayer-reserve:${mode}:${input.chainId}`}))`);
 
     const [existing] = await tx
@@ -303,7 +307,7 @@ export async function reserveRelayerGas(
       return { ok: true as const, reservationId: existing.id };
     }
 
-    const health = await checkRelayerHealth(input.chainId, input.reservedWei, tx as unknown as Database, mode);
+    const health = await boundedRpc(checkRelayerHealth(input.chainId, input.reservedWei, tx as unknown as Database, mode), 2500);
     if (!health.healthy) {
       return {
         ok: false as const,
@@ -379,11 +383,7 @@ export async function releaseRelayerGas(
     );
 }
 
-/**
- * Broadcasts an EVM transaction from Fazer's relayer (`BRIDGE_RELAYER_PRIVATE_KEY`) under both
- * an in-process chain mutex and a Postgres transaction-scoped advisory lock (`fazer-relayer:<chain>:<addr>`)
- * so concurrent Vercel workers across Bridge, Send, Escrow, and Gateway can never collide on nonces.
- */
+/** Base escrow, top-ups and cross-chain calls share the chain/signer dispatch slot. */
 export async function executeEvmRelayerTx(params: {
   chainId: CctpChainId;
   to: Address;
@@ -406,87 +406,52 @@ export async function executeEvmRelayerTx(params: {
   }
   const chain = cfg.chain;
   const database = params.database ?? db();
-  const lockKey = `fazer-relayer:${params.chainId}:${relayer.address.toLowerCase()}`;
-
-  return withRelayerChainLock(lockKey, async () => {
-    const publicClient = cctpPublicClient(params.chainId, mode);
-    const walletClient = createWalletClient({
-      account: relayer,
-      chain,
-      transport: rpcTransportFor(params.chainId, mode),
-    });
-
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const gasPrice = await publicClient.getGasPrice();
-      const effectiveGasPrice =
-        params.chainId === "arc" && gasPrice < 25_000_000_000n ? 25_000_000_000n : gasPrice;
-
-      try {
-        const txHash = await database.transaction(async (tx) => {
-          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
-          const nonce = await publicClient.getTransactionCount({
-            address: relayer.address,
-            blockTag: "pending",
-          });
-          // Base Builder Code attribution (ERC-8021): appended only on Base mainnet calldata.
-          const attribute = params.chainId === "base" && mode === "mainnet";
-          const data = attribute ? withBuilderCode(params.data) : params.data;
-          // An explicit gas limit gets a small buffer for the ~30 appended calldata bytes.
-          const gas = params.gas && attribute && data !== params.data ? params.gas + 3_000n : params.gas;
-          return walletClient.sendTransaction({
-            account: relayer,
-            chain,
-            to: params.to,
-            data,
-            value: params.value ?? 0n,
-            nonce,
-            ...(gas ? { gas } : {}),
-            ...(params.chainId === "arc" ? { gasPrice: effectiveGasPrice } : {}),
-          });
-        });
-
-        // The transaction is already broadcast at this point: a failing persistence callback must
-        // never abort the receipt wait or surface as a broadcast failure, or a caller retrying on
-        // that error submits the same financial action a second time under a fresh nonce.
-        try {
-          await params.onTxHash?.(txHash);
-        } catch (recordErr) {
-          log.error("relayer onTxHash callback failed after broadcast; continuing to receipt", {
-            txHash,
-            error: recordErr instanceof Error ? recordErr.message.slice(0, 200) : String(recordErr),
-          });
-        }
-        const receipt = await publicClient.waitForTransactionReceipt({
-          hash: txHash,
-          pollingInterval: 250,
-          timeout: params.receiptTimeoutMs ?? 60_000,
-        });
-        if (receipt.status !== "success") {
-          throw new Error(`Relayer transaction reverted on ${cfg.shortName} (${txHash})`);
-        }
-        const l1Fee =
-          typeof (receipt as { l1Fee?: bigint | null }).l1Fee === "bigint"
-            ? ((receipt as { l1Fee?: bigint }).l1Fee ?? 0n)
-            : 0n;
-        const costWei = receipt.gasUsed * (receipt.effectiveGasPrice ?? effectiveGasPrice) + l1Fee;
-        return { txHash, costWei, gasUsed: receipt.gasUsed };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        const isNonceRace =
-          msg.includes("lower than the current nonce") ||
-          msg.includes("already known") ||
-          msg.includes("nonce too low") ||
-          msg.includes("replacement transaction underpriced");
-        if (isNonceRace && attempt === 0) {
-          await new Promise((r) => setTimeout(r, 1_000));
-          continue;
-        }
-        throw err;
-      }
-    }
-
-    throw new Error(`Relayer broadcast exhausted retries on ${cfg.shortName}`);
+  const publicClient = cctpPublicClient(params.chainId, mode);
+  const walletClient = createWalletClient({account:relayer, chain, transport:rpcTransportFor(params.chainId, mode)});
+  const gasPrice = await boundedRpc(publicClient.getGasPrice());
+  const effectiveGasPrice = params.chainId === "arc" && gasPrice < 25_000_000_000n ? 25_000_000_000n : gasPrice;
+  const { data, gas } = relayerCalldata(params,mode);
+  const txHash = await dispatchRelayer({
+    database, chainId:chain.id, address:relayer.address,
+    pendingNonce: () => publicClient.getTransactionCount({address:relayer.address,blockTag:"pending"}),
+    minedNonce: () => publicClient.getTransactionCount({address:relayer.address,blockTag:"latest"}),
+    sign: async nonce => {
+      const request = await walletClient.prepareTransactionRequest({
+        account:relayer, chain, to:params.to, data, value:params.value ?? 0n, nonce,
+        ...(gas ? {gas} : {}),
+        ...(params.chainId === "arc" ? {gasPrice:effectiveGasPrice} : {}),
+      });
+      return relayer.signTransaction(request as Parameters<typeof relayer.signTransaction>[0]);
+    },
+    send: serializedTransaction => walletClient.sendRawTransaction({serializedTransaction}),
   });
+
+  // The transaction is already broadcast at this point: a failing persistence callback must
+  // never abort the receipt wait or surface as a broadcast failure, or a caller retrying on
+  // that error submits the same financial action a second time under a fresh nonce.
+  try {
+    await params.onTxHash?.(txHash);
+  } catch (recordErr) {
+    log.error("relayer onTxHash callback failed after broadcast; continuing to receipt", {
+      txHash,
+      error: recordErr instanceof Error ? recordErr.message.slice(0, 200) : String(recordErr),
+    });
+  }
+  const receipt = await publicClient.waitForTransactionReceipt({
+    hash: txHash,
+    pollingInterval: 250,
+    timeout: params.receiptTimeoutMs ?? 60_000,
+  });
+  if (receipt.status !== "success") {
+    throw new Error(`Relayer transaction reverted on ${cfg.shortName} (${txHash})`);
+  }
+  const l1Fee =
+    typeof (receipt as { l1Fee?: bigint | null }).l1Fee === "bigint"
+      ? ((receipt as { l1Fee?: bigint }).l1Fee ?? 0n)
+      : 0n;
+  const costWei = receipt.gasUsed * (receipt.effectiveGasPrice ?? effectiveGasPrice) + l1Fee;
+  return { txHash, costWei, gasUsed: receipt.gasUsed };
+
 }
 
 /**

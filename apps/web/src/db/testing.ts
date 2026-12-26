@@ -21,7 +21,7 @@ export const describeDb = adminUrl ? describe : describe.skip;
 
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL("../../drizzle", import.meta.url));
 
-export async function freshDatabase() {
+export async function freshDatabase(poolSize = 4) {
   if (!adminUrl) throw new Error("TEST_DATABASE_URL is not set");
   const name = `dots_test_${randomBytes(6).toString("hex")}`;
   const admin = createPool(adminUrl, 1);
@@ -32,7 +32,7 @@ export async function freshDatabase() {
 
   const url = new URL(adminUrl);
   url.pathname = `/${name}`;
-  const pool = createPool(url.toString(), 4);
+  const pool = createPool(url.toString(), poolSize);
   await pool.query(`CREATE SCHEMA IF NOT EXISTS auth; CREATE OR REPLACE FUNCTION auth.uid() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('request.jwt.claim.sub', true) $$`);
   const db = drizzle(pool, { schema });
   await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });

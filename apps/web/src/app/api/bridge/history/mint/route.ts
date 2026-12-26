@@ -1,3 +1,4 @@
+import { requestBridgeRefresh } from "@/lib/bridge-refresh";
 import { PublicKey } from "@solana/web3.js";
 import { and, eq } from "drizzle-orm";
 import { hexToBytes, type Address, type Hex } from "viem";
@@ -22,7 +23,6 @@ import {
   fetchIrisV2Message,
   isAttestationExpiredError,
   nativeGasToUsdCents,
-  reattestCctpV2Attestation,
   type CctpChainId,
 } from "@/lib/cctp";
 import { relayMintOnDestination } from "@/lib/bridge-relay";
@@ -259,12 +259,8 @@ async function handlePost(request: Request) {
   try {
     const msg = await fetchIrisV2Message(sourceCfg.domainId, transfer.burnTxHash, mode);
     if (!msg || msg.status !== "complete" || !msg.message || !msg.attestation) {
-      if (attestationLikelyExpired(transfer.createdAt) && msg?.eventNonce) {
-        await reattestCctpV2Attestation(msg.eventNonce, mode);
-        return Response.json({
-          status: "pending",
-          message: "Circle attestation is being refreshed. Try again in a few moments.",
-        });
+      if (attestationLikelyExpired(transfer.createdAt)) {
+        return Response.json(await requestBridgeRefresh(msg?.eventNonce, mode));
       }
       return Response.json({
         status: "pending",
@@ -351,13 +347,7 @@ async function handlePost(request: Request) {
       const old = await fetchIrisV2Message(sourceCfg.domainId, transfer.burnTxHash, mode).catch(
         () => null,
       );
-      if (old?.eventNonce) {
-        await reattestCctpV2Attestation(old.eventNonce, mode);
-      }
-      return Response.json({
-        status: "pending",
-        message: "Circle attestation expired and is being refreshed. Try again in a few moments.",
-      });
+      return Response.json(await requestBridgeRefresh(old?.eventNonce, mode));
     }
     const message = rawMsg.includes("may not be used to pay transaction fees")
       ? `Your ${destCfg.shortName} wallet has 0 ${destCfg.gasSymbol} to pay manual claim fees.`

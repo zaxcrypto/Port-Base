@@ -551,11 +551,11 @@ export async function recordMintAttemptError(
 }
 
 /** The relayer can't cover the mint right now: keep the row retryable but push the next attempt out. */
-export async function deferMintAttempt(burnTxHash: string, delayMs = 10 * 60_000, inputMode: unknown = "mainnet"): Promise<void> {
+export async function deferMintAttempt(burnTxHash: string, delayMs = 10 * 60_000, inputMode: unknown = "mainnet", errorMessage?: string | null): Promise<void> {
   await db()
     .update(bridgeTransfers)
-    .set({ nextAttemptAt: new Date(Date.now() + delayMs), updatedAt: new Date() })
-    .where(and(eq(bridgeTransfers.burnTxHash, burnTxHash), eq(bridgeTransfers.networkMode, parseNetworkMode(inputMode))));
+    .set({ nextAttemptAt: new Date(Date.now() + delayMs), updatedAt: new Date(), errorMessage })
+    .where(and(eq(bridgeTransfers.burnTxHash, burnTxHash), eq(bridgeTransfers.networkMode, parseNetworkMode(inputMode)), eq(bridgeTransfers.status, "burned")));
 }
 
 export interface BridgePolicyDecision {

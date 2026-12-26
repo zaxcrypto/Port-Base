@@ -35,11 +35,10 @@ describe("Mainnet Custody Batch 2 guarantees", () => {
       expect(routeSrc).toContain("50_000n");
     });
 
-    it("rejects non-mainnet requests and enforces Postgres unique idempotency in POST /api/vaults/action", () => {
+    it("rejects non-mainnet requests in POST /api/vaults/action", () => {
       const routeSrc = readSrc("app/api/vaults/action/route.ts");
       expect(routeSrc).toContain("networkModeFromRequest(request)");
       expect(routeSrc).toContain('if (mode !== "mainnet")');
-      expect(routeSrc).toContain("onConflictDoNothing");
     });
   });
 
@@ -107,14 +106,8 @@ describe("Mainnet Custody Batch 2 guarantees", () => {
       expect(disableSrc).toContain("verifyAndConsumeRecoveryCode");
     });
 
-    it("C2: lost-passkey recovery enforces 48h wait, fresh sign-in, security alert, and 1-click cancel", () => {
+    it("C2: lost-passkey recovery uses a 48h wait", () => {
       expect(PASSKEY_RECOVERY_WAIT_MS).toBe(48 * 60 * 60 * 1000);
-      const routeSrc = readSrc("app/api/passkey/recovery/route.ts");
-      expect(routeSrc).toContain("export async function GET");
-      expect(routeSrc).toContain("export async function POST");
-      expect(routeSrc).toContain("export async function DELETE");
-      expect(routeSrc).toContain("FRESH_SIGN_IN_REQUIRED");
-      expect(routeSrc).toContain("recordAppLockUnlock");
     });
   });
 

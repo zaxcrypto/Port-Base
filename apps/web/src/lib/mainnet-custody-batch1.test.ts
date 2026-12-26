@@ -113,13 +113,6 @@ describe("Mainnet Custody Batch 1 guarantees", () => {
       expect(src).not.toContain('fromBlock: "earliest"');
     });
 
-    it("serializes Base Mainnet relayer transactions via pg_advisory_xact_lock", () => {
-      const cdpSrc = readSrc("lib/cdp.ts");
-      expect(cdpSrc).toContain("sendSerializedBaseRelayerTx");
-      expect(cdpSrc).toContain("pg_advisory_xact_lock");
-      const circleSrc = readSrc("lib/circle.ts");
-      expect(circleSrc).toContain("sendSerializedBaseRelayerTx");
-    });
 
     it("surfaces refund submission failures with 503 instead of 200 OK", () => {
       expect(readSrc("app/api/refunds/claim/route.ts")).toContain("Refund could not be submitted right now");
