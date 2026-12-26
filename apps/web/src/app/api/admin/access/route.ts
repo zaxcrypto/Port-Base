@@ -16,10 +16,19 @@ const putSchema = z
   .object({
     defaultNetworkMode: z.enum(["mainnet", "testnet"]).nullable().optional(),
     mainnetAccessMode: z.enum(["private", "public"]).nullable().optional(),
+    callsGlobalEnabled: z.boolean().optional(),
+    callsAdminEnabled: z.boolean().optional(),
   })
-  .refine((v) => v.defaultNetworkMode !== undefined || v.mainnetAccessMode !== undefined, {
-    message: "At least one setting must be provided",
-  });
+  .refine(
+    (v) =>
+      v.defaultNetworkMode !== undefined ||
+      v.mainnetAccessMode !== undefined ||
+      v.callsGlobalEnabled !== undefined ||
+      v.callsAdminEnabled !== undefined,
+    {
+      message: "At least one setting must be provided",
+    },
+  );
 
 /**
  * GET /api/admin/access - the runtime access & network toggles exactly as stored (null = env
@@ -44,6 +53,8 @@ export async function GET() {
       config: {
         defaultNetworkMode: config.defaultNetworkMode,
         mainnetAccessMode: config.mainnetAccessMode,
+        callsGlobalEnabled: config.callsGlobalEnabled,
+        callsAdminEnabled: config.callsAdminEnabled,
         updatedAt: config.updatedAt?.toISOString() ?? null,
       },
       effective: {
@@ -54,6 +65,8 @@ export async function GET() {
             : privateBetaEnabled()
               ? "private"
               : "public",
+        callsGlobalEnabled: config.callsGlobalEnabled,
+        callsAdminEnabled: config.callsAdminEnabled,
         envDefaultNetworkMode: defaultNetworkMode(),
         envMainnetAccessMode: privateBetaEnabled() ? "private" : "public",
       },
@@ -88,12 +101,16 @@ export async function PUT(request: Request) {
     await logAdminAction(admin, "runtime_config.update", {
       defaultNetworkMode: parsed.data.defaultNetworkMode,
       mainnetAccessMode: parsed.data.mainnetAccessMode,
+      callsGlobalEnabled: parsed.data.callsGlobalEnabled,
+      callsAdminEnabled: parsed.data.callsAdminEnabled,
     });
 
     return Response.json({
       config: {
         defaultNetworkMode: config.defaultNetworkMode,
         mainnetAccessMode: config.mainnetAccessMode,
+        callsGlobalEnabled: config.callsGlobalEnabled,
+        callsAdminEnabled: config.callsAdminEnabled,
         updatedAt: config.updatedAt?.toISOString() ?? null,
       },
     });

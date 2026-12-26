@@ -39,6 +39,17 @@ export function formatCompactShares(shares: number): string {
   return shares.toFixed(2);
 }
 
+/**
+ * Formats accrued vault yield compactly on a single line: 2 decimals for normal amounts
+ * (`+$0.08`), 4 decimals for tiny real yield (`+$0.0008`), and `+<$0.0001` below that.
+ */
+export function formatAccruedYield(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return "+$0.00";
+  if (amount < 0.0001) return "+<$0.0001";
+  if (amount < 0.01) return `+$${amount.toFixed(4)}`;
+  return `+$${amount.toFixed(2)}`;
+}
+
 function hfLabel(hf: number): string {
   if (hf >= 1.5) return "Safe";
   if (hf >= 1.2) return "Moderate";
@@ -173,7 +184,7 @@ export function MyPositionsTab({
               <div className="min-w-0 text-center">
                 <span className="block text-muted-foreground text-[10.5px] sm:text-[11px] whitespace-nowrap">Accrued Yield</span>
                 <p className="text-[12.5px] sm:text-[13px] font-bold text-success mt-0.5 fazer-num whitespace-nowrap">
-                  +${pos.unrealizedProfitUsdc.toFixed(2)}
+                  {formatAccruedYield(pos.unrealizedProfitUsdc)}
                 </p>
               </div>
 

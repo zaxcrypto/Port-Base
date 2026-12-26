@@ -295,11 +295,12 @@ describe("ETH swap backend integration", () => {
       if (url.hostname === "li.quest") {
         expect(url.searchParams.get("fromToken")).toBe(BASE_ETH_ADDRESS);
         expect(url.searchParams.get("toToken")).toBe(BASE_USDC_ADDRESS);
-        expect(url.searchParams.get("fromAmount")).toBe("1234567800000000");
+        // Gross 0.0012345678 ETH (1234567800000000 wei) minus 0.05% Fazer fee (617283900000 wei).
+        expect(url.searchParams.get("fromAmount")).toBe("1233950516100000");
         return lifiQuoteResponse({
           toAmount: "3700000",
           approvalAddress: zeroAddress,
-          value: "1234567800000000",
+          value: "1233950516100000",
           steps: [{ type: "swap", tool: "fly", toolDetails: { name: "Fly" }, action: { fromToken: { symbol: "ETH" }, toToken: { symbol: "USDC" } } }],
         });
       }
@@ -475,11 +476,14 @@ describe("ETH swap backend integration", () => {
       message: null,
       treasuryAddress: TREASURY,
     });
+    const netSellWei = 999_500_000_000_000n;
+    const platformFeeWei = 500_000_000_000n;
+    expect(netSellWei + platformFeeWei).toBe(sellWei);
     fetchMock.mockResolvedValue(
       lifiQuoteResponse({
         toAmount: "3000000",
         approvalAddress: zeroAddress,
-        value: sellWei.toString(),
+        value: netSellWei.toString(),
         steps: [{ type: "swap", tool: "fly", toolDetails: { name: "Fly" }, action: { fromToken: { symbol: "ETH" }, toToken: { symbol: "USDC" } } }],
       }),
     );
@@ -503,12 +507,14 @@ describe("ETH swap backend integration", () => {
     expect(body.buyToken).toBe("USDC");
     expect(state.getBalance).toHaveBeenCalledWith({ address: SMART_ACCOUNT });
     expect(state.readContract).not.toHaveBeenCalled();
-    expect(state.call).toHaveBeenCalledWith(expect.objectContaining({ account: SMART_ACCOUNT, to: LIFI_DIAMOND_BASE, value: sellWei }));
+    expect(state.call).toHaveBeenCalledWith(expect.objectContaining({ account: SMART_ACCOUNT, to: LIFI_DIAMOND_BASE, value: netSellWei }));
     const sent = state.sendCdpSponsoredCalls.mock.calls[0][0];
     expect(sent.gasRoute).toBe("USER_NATIVE_ETH");
-    expect(sent.calls).toHaveLength(1);
+    expect(sent.calls).toHaveLength(2);
     expect(sent.calls[0].to.toLowerCase()).toBe(LIFI_DIAMOND_BASE);
-    expect(sent.calls[0].value).toBe(sellWei);
+    expect(sent.calls[0].value).toBe(netSellWei);
+    expect(sent.calls[1].to.toLowerCase()).toBe(TREASURY.toLowerCase());
+    expect(sent.calls[1].value).toBe(platformFeeWei);
   });
 
   it("rejects ETH -> USDC when native balance is insufficient without submitting any call", async () => {

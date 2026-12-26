@@ -1,0 +1,1 @@
+ALTER TABLE "settings" ADD COLUMN "asset_visibility_prefs" jsonb;

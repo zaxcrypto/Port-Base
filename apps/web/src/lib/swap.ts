@@ -114,6 +114,26 @@ export function minAcceptableBuyUnits(quotedBuyUnits: bigint, slippageBps: numbe
   return (quotedBuyUnits * BigInt(10_000 - bps)) / 10_000n;
 }
 
+/**
+ * Splits a gross swap sell amount into Fazer's 0.05% (5 bps) platform fee and the net amount
+ * routed into the DEX aggregator. Floor division guarantees `netSellUnits + platformFeeUnits === sellUnits`
+ * so the swap never exceeds the user's balance (even on MAX swaps).
+ */
+export function splitSwapPlatformFee(
+  sellUnits: bigint,
+  feeBps: number = SWAP_FAZER_FEE_BPS,
+): { netSellUnits: bigint; platformFeeUnits: bigint } {
+  if (sellUnits <= 0n || !Number.isFinite(feeBps) || feeBps <= 0) {
+    return { netSellUnits: sellUnits, platformFeeUnits: 0n };
+  }
+  const bps = BigInt(Math.min(1_000, Math.max(0, Math.trunc(feeBps))));
+  const platformFeeUnits = (sellUnits * bps) / 10_000n;
+  if (platformFeeUnits <= 0n || platformFeeUnits >= sellUnits) {
+    return { netSellUnits: sellUnits, platformFeeUnits: 0n };
+  }
+  return { netSellUnits: sellUnits - platformFeeUnits, platformFeeUnits };
+}
+
 export interface SwapAsset {
   symbol: string;
   name: string;

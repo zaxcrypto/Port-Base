@@ -13,7 +13,7 @@ import { db } from "@/db/client";
 import { wallets } from "@/db/schema";
 import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
-import { buildReferenceSwapQuote, computeSwapLossPct, defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD, toZeroXTokenAddress } from "@/lib/swap";
+import { buildReferenceSwapQuote, computeSwapLossPct, defaultSwapSlippageBps, MIN_SWAP_AMOUNT_USD, splitSwapPlatformFee, toZeroXTokenAddress } from "@/lib/swap";
 import { isSwapAssetSymbol, resolveLiveSwapReferencePrices, swapAssetMeta } from "@/lib/swap-asset-server";
 import { catalogEntryFor } from "@/lib/tokenized-stock-catalog-server";
 import { signSwapQuotePayload } from "@/lib/swap-quote-token";
@@ -75,7 +75,8 @@ async function zeroXQuote(params: {
   url.searchParams.set("chainId", "8453");
   url.searchParams.set("sellToken", toZeroXTokenAddress(sell.address));
   url.searchParams.set("buyToken", toZeroXTokenAddress(buy.address));
-  url.searchParams.set("sellAmount", parseAssetUnits(params.sellAmount, sell.decimals).toString());
+  const { netSellUnits } = splitSwapPlatformFee(parseAssetUnits(params.sellAmount, sell.decimals));
+  url.searchParams.set("sellAmount", netSellUnits.toString());
   url.searchParams.set("slippageBps", String(params.slippageBps));
   if (params.taker) url.searchParams.set("taker", params.taker);
   const res = await fetch(url, {
@@ -167,7 +168,7 @@ async function lifiQuoteCandidate(params: {
   if (!sell?.address || !buy?.address) {
     throw new LifiQuoteError("No liquidity route is available for this token pair on Base.", 422, "NO_ROUTE");
   }
-  const sellUnits = parseAssetUnits(params.sellAmount, sell.decimals);
+  const { netSellUnits: sellUnits } = splitSwapPlatformFee(parseAssetUnits(params.sellAmount, sell.decimals));
   const lifi = await fetchLifiBaseQuote({
     sellToken: sell.address as Address,
     buyToken: buy.address as Address,

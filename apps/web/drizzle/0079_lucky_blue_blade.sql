@@ -1,0 +1,2 @@
+ALTER TABLE "app_runtime_config" ADD COLUMN "calls_global_enabled" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "app_runtime_config" ADD COLUMN "calls_admin_enabled" boolean DEFAULT true NOT NULL;

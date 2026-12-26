@@ -4,10 +4,12 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { chatParticipants, chatSettings, CHAT_AUTO_DELETE_OPTIONS } from "@/db/schema";
+import { isAdminUser } from "@/lib/admin";
 import { isUserOnline, publishChatEvent } from "@/lib/chat-events";
 import { getOrDefaultChatSettings } from "@/lib/chat-server";
 import { badRequest, guarded } from "@/lib/http";
 import { limitRequest } from "@/lib/rate-limit";
+import { getRuntimeConfig, isCallAccessAllowed } from "@/lib/runtime-config";
 import { requireUser } from "@/lib/session";
 import { mockMode } from "@/lib/api/mocks";
 
@@ -54,15 +56,20 @@ export async function GET() {
           { status: 401 },
         );
       }
-      return Response.json({ settings: mockChatSettings });
+      return Response.json({ settings: mockChatSettings, callsEnabled: true });
     }
     const user = await requireUser();
     if (user instanceof Response) return user;
     const limited = await limitRequest(`chat-settings-read:${user.id}`, 60);
     if (limited) return limited;
 
-    const settings = await getOrDefaultChatSettings(db(), user.id);
-    return Response.json({ settings });
+    const database = db();
+    const [settings, runtimeConfig] = await Promise.all([
+      getOrDefaultChatSettings(database, user.id),
+      getRuntimeConfig(database),
+    ]);
+    const callsEnabled = isCallAccessAllowed(runtimeConfig, isAdminUser(user));
+    return Response.json({ settings, callsEnabled });
   });
 }
 

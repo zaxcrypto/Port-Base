@@ -14,8 +14,6 @@ import { VerifyPaymentSheet } from "@/components/verify-payment-sheet";
 import { ApiError } from "@/lib/api/client";
 import { apiErrorCode } from "@/lib/api/contract";
 import { parseUsdc, primaryChainIdForMode } from "@/lib/chain";
-import { formatStockAmount } from "@/lib/tokenized-stocks";
-import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { txUrl } from "@/lib/explorer";
 import { fazerFeeDisplay } from "@/lib/fee-display";
 import { fetchWithMfaStepUp } from "@/lib/mfa-step-up-bus";
@@ -52,19 +50,13 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
   const recipientUsername = conversation?.friend.handle.replace(/^@/, "") ?? "";
   const normalizedAmount = amount.trim();
   const amountNumber = Number(normalizedAmount);
-  // Base Mainnet chat pays any held Base asset (USDC + live B20 stocks); testnet stays USDC.
+  // Chat payments are USDC-only on both Base Mainnet and Arc Testnet for a clean, instant pay flow.
   const isMainnet = networkMode === "mainnet";
-  const [chosenToken, setSelectedToken] = useState("USDC");
-  const selectedToken = isMainnet ? chosenToken : "USDC";
-  const { stocks } = useTokenizedStocks(isOpen && isMainnet);
-  const usdcBalance = remote.status === "ready" && remote.data.wallet ? Number(remote.data.wallet.balance) : null;
-  const selectedStock = selectedToken === "USDC" ? null : stocks.find((stock) => stock.symbol === selectedToken) ?? null;
-  const balance = selectedToken === "USDC" ? usdcBalance : (selectedStock?.balance ?? null);
+  const selectedToken = "USDC";
+  const balance = remote.status === "ready" && remote.data.wallet ? Number(remote.data.wallet.balance) : null;
   const balanceLabel = balance === null
     ? null
-    : selectedToken === "USDC"
-      ? balance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-      : formatStockAmount(balance);
+    : balance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const hasValidAmount = Number.isFinite(amountNumber) && amountNumber > 0;
   const localAmountError = !normalizedAmount
     ? null
@@ -107,7 +99,6 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
         chain: primaryChainIdForMode(networkMode),
         amount: normalizedAmount,
         recipientUsername,
-        ...(selectedToken !== "USDC" ? { token: selectedToken } : {}),
       })}`, { signal: controller.signal, cache: "no-store", headers: networkModeHeaders(undefined, networkMode) })
         .then(async (res) => {
           if (!res.ok) throw new Error(`quote ${res.status}`);
@@ -141,8 +132,6 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
           chain: primaryChainIdForMode(networkMode),
           recipient: recipientUsername,
           amount: normalizedAmount,
-          // A non-USDC asset send binds its symbol too, matching the server's actionToken binding.
-          ...(selectedToken !== "USDC" ? { token: selectedToken } : {}),
           idempotencyKey,
         },
         async (approval) => {
@@ -189,7 +178,7 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
       // payment bubble into the chat is best-effort background work: the wizard never
       // sits on a spinner while that round-trip finishes.
       setReceipt({
-        amount: Number(normalizedAmount).toFixed(selectedToken === "USDC" ? 2 : 4),
+        amount: Number(normalizedAmount).toFixed(2),
         txHash,
         token: selectedToken,
         networkFee: isMainnet ? "Base network gas" : "Free · Sponsored",
@@ -380,26 +369,6 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
                 )}
               </div>
             </div>
-
-            {isMainnet ? (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 py-0.5">
-                {["USDC", ...stocks.filter((stock) => stock.balance > 0 && stock.contractAddress !== null).map((stock) => stock.symbol)].map((symbol) => (
-                  <button
-                    key={symbol}
-                    type="button"
-                    onClick={() => {
-                      setSelectedToken(symbol);
-                      setError(null);
-                    }}
-                    className={selectedToken === symbol
-                      ? "shrink-0 px-3 py-1.5 rounded-full bg-theme-btn text-white text-[12.5px] font-semibold transition-all cursor-pointer"
-                      : "shrink-0 px-3 py-1.5 rounded-full bg-muted/60 hover:bg-muted text-[12.5px] font-semibold text-foreground transition-colors cursor-pointer"}
-                  >
-                    {symbol}
-                  </button>
-                ))}
-              </div>
-            ) : null}
 
             <input
               type="text"

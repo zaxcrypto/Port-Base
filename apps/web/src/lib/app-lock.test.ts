@@ -113,6 +113,10 @@ describe("app-lock primary method resolution", () => {
     expect(resolvePrimaryAppLockView({ passkey: false, pin: true, totp: false }, true)).toBe("pin");
     expect(resolvePrimaryAppLockView({ passkey: false, pin: true, totp: true }, true)).toBe("pin");
   });
+
+  it("defers initial view state when passkey is enrolled so SSR never freezes PIN before /status", () => {
+    expect(gateSrc).toContain('if (methods.passkey) return "checking";');
+  });
 });
 
 describe("app-lock 30-minute inactivity timeout", () => {

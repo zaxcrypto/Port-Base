@@ -220,6 +220,8 @@ interface ChatContextType {
   isLoadingConversations: boolean;
   conversationsLoadError: boolean;
   settings: ChatSettingsState;
+  /** Whether voice calls are enabled for the signed-in user under admin runtime config. */
+  callsEnabled: boolean;
   blockedUsers: BlockedAccountItem[];
   totalUnreadCount: number;
   openChat: (conversationId?: string) => void;
@@ -326,6 +328,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [settings, setSettings] = useState<ChatSettingsState>(DEFAULT_SETTINGS);
+  const [callsEnabled, setCallsEnabled] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<BlockedAccountItem[]>([]);
 
   const myKeyRef = useRef<LocalChatKeyRecord | null>(null);
@@ -398,6 +401,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       setConversations([]);
       conversationsRef.current = [];
       setSettings(DEFAULT_SETTINGS);
+      setCallsEnabled(false);
       setBlockedUsers([]);
       derivedKeyCacheRef.current.clear();
       selfOutboxKeyCacheRef.current = null;
@@ -634,8 +638,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       fetch("/api/chat/blocks", { cache: "no-store", signal: AbortSignal.timeout(MESSAGE_LOAD_TIMEOUT_MS) }).catch(() => null),
     ]);
     if (settingsRes?.ok) {
-      const sJson = (await settingsRes.json().catch(() => null)) as { settings: ChatSettingsState } | null;
-      if (sJson) setSettings(sJson.settings);
+      const sJson = (await settingsRes.json().catch(() => null)) as { settings: ChatSettingsState; callsEnabled?: boolean } | null;
+      if (sJson) {
+        setSettings(sJson.settings);
+        if (typeof sJson.callsEnabled === "boolean") setCallsEnabled(sJson.callsEnabled);
+      }
     }
     if (blocksRes?.ok) {
       const bJson = (await blocksRes.json().catch(() => null)) as { blocked: BlockedAccountItem[] } | null;
@@ -2910,6 +2917,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         isLoadingConversations,
         conversationsLoadError,
         settings,
+        callsEnabled,
         blockedUsers,
         totalUnreadCount,
         openChat,
