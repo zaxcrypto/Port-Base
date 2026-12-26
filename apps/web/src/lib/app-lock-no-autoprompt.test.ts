@@ -19,7 +19,7 @@ describe("App Lock never auto-fires WebAuthn", () => {
   it("verifyPasskey is only reachable from explicit user gestures", () => {
     const callSites = src.match(/void verifyPasskey\(\)/g) ?? [];
     expect(callSites.length).toBeGreaterThanOrEqual(2);
-    expect(src).toContain('if (view === "passkey") void verifyPasskey();');
+    expect(src).toContain('if (effectiveView === "passkey") void verifyPasskey();');
     expect(src).toContain('if (method === "passkey") {');
   });
 
