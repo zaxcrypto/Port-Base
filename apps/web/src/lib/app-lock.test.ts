@@ -198,6 +198,9 @@ describe("app-lock gate wiring and method chooser fallback", () => {
     expect(gateSrc).toContain("serverMethods?: AppLockMethods");
     expect(gateSrc).toContain("onUnlocked?.()");
     expect(gateSrc).toContain("lockViewFor(methods, webAuthnOk)");
+    expect(gateSrc).toContain('if (effectiveView === "passkey") void verifyPasskey();');
+    expect(gateSrc).toContain('effectiveView === "passkey"');
+    expect(gateSrc).not.toContain('view === "passkey"');
     expect(gateSrc).not.toContain("localStorage.getItem(APP_LOCK_STORAGE_KEY)");
     expect(gateSrc).not.toContain("APP_LOCK_HINT_COOKIE");
 
