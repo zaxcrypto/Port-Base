@@ -379,7 +379,9 @@ export function LiveVaultDepositDrawer({
                 {gasPreflight?.route === "INSUFFICIENT_GAS" && gasPreflight.message ? (
                   <p className="w-full text-center text-[13px] font-medium text-destructive">
                     {gasPreflight.message}
-                    <button type="button" onClick={() => setReceiveOpen(true)} className="underline font-semibold ml-1 cursor-pointer">Receive ETH</button>
+                    {gasPreflight.displayFee === "Unavailable"
+                  ? <button type="button" onClick={() => setPreflightNonce((n) => n + 1)} className="underline font-semibold ml-1 cursor-pointer">Retry</button>
+                  : <button type="button" onClick={() => setReceiveOpen(true)} className="underline font-semibold ml-1 cursor-pointer">Receive ETH</button>}
                   </p>
                 ) : errorMsg ? (
                   <p className="w-full text-center text-[13px] font-medium text-destructive">{errorMsg}</p>

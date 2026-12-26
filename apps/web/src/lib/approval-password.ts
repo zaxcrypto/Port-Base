@@ -151,6 +151,31 @@ export async function storePassword(db: Database, p: { userId: string; password:
 }
 
 /**
+ * Transactional core of `storePin` so callers (such as atomic passkey recovery) can commit
+ * PIN replacement inside an existing database transaction without nested transactions.
+ */
+export async function storePinInTx(
+  tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+  p: { userId: string; pinHash: string; now: Date; outboundCooldownUntil?: Date | null },
+): Promise<void> {
+  const fresh = {
+    hash: p.pinHash,
+    failedAttempts: 0,
+    lockedUntil: null,
+    resetAfter: null,
+    ...(p.outboundCooldownUntil !== undefined ? { outboundCooldownUntil: p.outboundCooldownUntil } : {}),
+  };
+  await tx
+    .insert(approvalPasswords)
+    .values({ userId: p.userId, ...fresh })
+    .onConflictDoUpdate({ target: approvalPasswords.userId, set: fresh });
+  await tx
+    .update(userMfaSettings)
+    .set({ securityPasswordHash: null, securityPasswordSetAt: null, updatedAt: p.now })
+    .where(eq(userMfaSettings.userId, p.userId));
+}
+
+/**
  * Stores a 6-digit Payment PIN hash (`pin:v1:<scrypt>`) and atomically clears any legacy
  * 2FA Security Password so the account is 100% on the 6-digit PIN.
  */
@@ -159,22 +184,9 @@ export async function storePin(
   p: { userId: string; pin: string; now?: Date; outboundCooldownUntil?: Date | null },
 ): Promise<void> {
   const now = p.now ?? new Date();
-  const fresh = {
-    hash: await hashPin(p.pin),
-    failedAttempts: 0,
-    lockedUntil: null,
-    resetAfter: null,
-    ...(p.outboundCooldownUntil !== undefined ? { outboundCooldownUntil: p.outboundCooldownUntil } : {}),
-  };
+  const pinHash = await hashPin(p.pin);
   await db.transaction(async (tx) => {
-    await tx
-      .insert(approvalPasswords)
-      .values({ userId: p.userId, ...fresh })
-      .onConflictDoUpdate({ target: approvalPasswords.userId, set: fresh });
-    await tx
-      .update(userMfaSettings)
-      .set({ securityPasswordHash: null, securityPasswordSetAt: null, updatedAt: now })
-      .where(eq(userMfaSettings.userId, p.userId));
+    await storePinInTx(tx, { userId: p.userId, pinHash, now, outboundCooldownUntil: p.outboundCooldownUntil });
   });
 }
 
@@ -269,19 +281,28 @@ function pinResetRestrictIdentifier(userId: string): string {
  * enrolling 2FA, setting up or re-linking 2SV - stay closed, so an inbox-only intruder cannot turn
  * a freshly reset PIN into a permanent account lockout before the owner's alert email lands.
  */
-export async function markPinResetEnrollmentRestriction(db: Database, userId: string, now: Date = new Date()): Promise<void> {
+/** Transactional core of `markPinResetEnrollmentRestriction` for atomic credential-recovery commits. */
+export async function markPinResetEnrollmentRestrictionInTx(
+  tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+  userId: string,
+  now: Date = new Date(),
+): Promise<void> {
   const identifier = pinResetRestrictIdentifier(userId);
   const expiresAt = new Date(now.getTime() + PIN_RESET_COOLDOWN_MS);
+  await tx.delete(verifications).where(eq(verifications.identifier, identifier));
+  await tx.insert(verifications).values({
+    id: randomBytes(16).toString("hex"),
+    identifier,
+    value: "1",
+    expiresAt,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+export async function markPinResetEnrollmentRestriction(db: Database, userId: string, now: Date = new Date()): Promise<void> {
   await db.transaction(async (tx) => {
-    await tx.delete(verifications).where(eq(verifications.identifier, identifier));
-    await tx.insert(verifications).values({
-      id: randomBytes(16).toString("hex"),
-      identifier,
-      value: "1",
-      expiresAt,
-      createdAt: now,
-      updatedAt: now,
-    });
+    await markPinResetEnrollmentRestrictionInTx(tx, userId, now);
   });
 }
 

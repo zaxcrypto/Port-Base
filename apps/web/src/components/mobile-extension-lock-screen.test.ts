@@ -58,11 +58,11 @@ describe("mobile and extension full-screen lock", () => {
     expect(isCompactLockSurfaceEnv({ ...base, isCapacitor: true })).toBe(true);
   });
 
-  it("keeps the desktop sheet path intact and delegates compact surfaces except inline Forgot PIN recovery", () => {
+  it("keeps the desktop sheet path intact and delegates compact surfaces except inline Forgot PIN / passkey recovery", () => {
     const gate = read("src/components/app-lock-gate.tsx");
-    expect(gate).toContain('if (isCompactLockSurface && effectiveView !== "forgot-pin")');
+    expect(gate).toContain('if (isCompactLockSurface && effectiveView !== "forgot-pin" && effectiveView !== "passkey-recovery")');
     expect(gate).toContain("<MobileExtensionFullScreenLock");
-    expect(gate.indexOf('if (isCompactLockSurface && effectiveView !== "forgot-pin")')).toBeLessThan(
+    expect(gate.indexOf('if (isCompactLockSurface && effectiveView !== "forgot-pin" && effectiveView !== "passkey-recovery")')).toBeLessThan(
       gate.indexOf("Canonical FAZER_WIZARD bottom-connected slide-up sheet"),
     );
     expect(gate).toContain("rounded-t-[36px]");

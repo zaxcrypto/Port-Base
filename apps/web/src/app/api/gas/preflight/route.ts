@@ -1,7 +1,10 @@
 import { connection } from "next/server";
 import { z } from "zod";
+import { db } from "@/db/client";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
 import { computeLiveGasPreflight } from "@/lib/gas-preflight";
-import { badRequest, guarded } from "@/lib/http";
+import { apiError, badRequest, guarded } from "@/lib/http";
+import { networkModeFromRequest } from "@/lib/network-mode";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
 import { resolveUserBaseAddress } from "@/lib/base-balances";
@@ -41,22 +44,35 @@ export async function POST(request: Request) {
       });
     }
 
+    const mode = networkModeFromRequest(request);
+    if (mode !== "mainnet") {
+      return apiError(400, "BAD_REQUEST", "Gas preflight is only available on mainnet.");
+    }
+
     const user = await requireUser();
     if (user instanceof Response) return user;
     const limited = await limitRequest(`gas-preflight:${user.id}`, 120);
     if (limited) return limited;
 
-    const walletAddress = await resolveUserBaseAddress(user.id).catch(() => null);
+    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+    if (lockBlock) return lockBlock;
+
+    let walletAddress: `0x${string}` | null;
+    try {
+      walletAddress = await resolveUserBaseAddress(user.id, { readOnly: true });
+    } catch {
+      return apiError(503, "SERVICE_UNAVAILABLE", "Could not verify Base gas right now. Please retry.");
+    }
     if (!walletAddress) {
       return Response.json({
-        route: "USER_NATIVE_ETH",
-        canExecute: true,
-        estimatedGasEth: "0.000012",
-        estimatedGasUsd: "0.02",
+        route: "INSUFFICIENT_GAS",
+        canExecute: false,
+        estimatedGasEth: "0",
+        estimatedGasUsd: "0.00",
         gasFeeTokenAmount: null,
         gasFeeTokenUnits: null,
-        displayFee: "~$0.02 ETH",
-        message: null,
+        displayFee: "Unavailable",
+        message: "Base wallet is not provisioned yet.",
         treasuryAddress: null,
       });
     }
@@ -67,7 +83,8 @@ export async function POST(request: Request) {
       amount: parsed.data.amount,
       walletAddress,
       userId: user.id,
-    });
+    }).catch(() => null);
+    if (!preflight) return apiError(503, "SERVICE_UNAVAILABLE", "Could not verify Base gas right now. Please retry.");
     return Response.json(preflight);
   });
 }

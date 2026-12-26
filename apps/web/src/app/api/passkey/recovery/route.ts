@@ -136,7 +136,6 @@ export async function DELETE() {
     await connection();
     const signedIn = await requireSignIn();
     if (signedIn instanceof Response) return signedIn;
-    await cancelPasskeyRecovery(db(), signedIn.user.id);
-    return Response.json({ cancelled: true });
+    return Response.json(await cancelPasskeyRecovery(db(), signedIn.user.id));
   });
 }
