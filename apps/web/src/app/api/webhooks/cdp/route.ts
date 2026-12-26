@@ -4,7 +4,16 @@ import { formatUnits } from "viem";
 import { db, ensureDbWarm } from "@/db/client";
 import { bridgeTransfers, fazerTransfers, gatewayMints, notifications, payments, wallets } from "@/db/schema";
 import { apiError, guarded } from "@/lib/http";
-import { alreadySeen, isReplayedDelivery, markDeliveryProcessed, normalizeEvent, verifySignature, type CdpTransferEvent } from "@/lib/cdp-webhook";
+import {
+  alreadySeen,
+  claimCdpDeliveryDb,
+  isReplayedDelivery,
+  markDeliveryProcessed,
+  normalizeEvent,
+  releaseCdpDeliveryDb,
+  verifySignature,
+  type CdpTransferEvent,
+} from "@/lib/cdp-webhook";
 import { syncBaseUsdcWatermarkSilent } from "@/lib/incoming-deposit";
 import { log } from "@/lib/log";
 import { compactNotificationAmount } from "@/lib/notification-assets";
@@ -69,9 +78,13 @@ export async function POST(request: Request) {
     await ensureDbWarm();
     const database = db();
     if (!database) return apiError(503, "SERVICE_UNAVAILABLE", "Webhook storage unavailable");
-    let matched = 0;
+    // Cross-instance replay protection backed by Postgres (with in-memory fast path).
+    const freshDelivery = await claimCdpDeliveryDb(database, signature);
+    if (!freshDelivery) return Response.json({ ok: true, replay: true });
 
-    for (const raw of events) {
+    let matched = 0;
+    try {
+      for (const raw of events) {
       const event = normalizeEvent(raw);
       const contract = event.contract;
       if (!TRACKED_CONTRACTS.has(contract)) continue;
@@ -219,10 +232,14 @@ export async function POST(request: Request) {
         contract,
         txHash: event.transactionHash ?? null,
       });
-    }
+      }
 
-    // Marked only after processing finished, so a retried failed delivery is still handled.
-    markDeliveryProcessed(signature);
-    return Response.json({ ok: true, matched });
+      // Marked in-memory only after processing finished; DB claim is released on error so retries run.
+      markDeliveryProcessed(signature);
+      return Response.json({ ok: true, matched });
+    } catch (err) {
+      await releaseCdpDeliveryDb(database, signature);
+      throw err;
+    }
   }, { deferDbWarm: true });
 }

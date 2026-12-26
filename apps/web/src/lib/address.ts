@@ -5,7 +5,7 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 export type DestinationCheck = { ok: true; address: `0x${string}` } | { ok: false; error: string };
 
 /**
- * Checks an Arc address before money goes to it. Mixed-case addresses must match their
+ * Checks an EVM address (Base / Arc) before money goes to it. Mixed-case addresses must match their
  * EIP-55 checksum, so a mistyped letter is caught; all-lowercase ones carry no checksum to check.
  * If second is provided, both entries must match. The result is the checksummed form.
  */

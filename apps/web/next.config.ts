@@ -2,12 +2,24 @@ import type { NextConfig } from "next";
 
 const EMBED_PERMISSIONS_POLICY = "camera=(self), microphone=(self), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self), clipboard-write=(self)";
 
-// Baseline CSP shared by every route group: no plugins, no foreign <base>, no cross-origin form
-// posts. script-src keeps 'unsafe-inline' because Next.js emits inline RSC hydration scripts and
-// the app ships three inline boot scripts; the only external script origin is the Telegram WebApp
-// SDK loaded dynamically from https://telegram.org (see src/app/layout.tsx).
-const BASELINE_CSP =
-  "object-src 'none'; base-uri 'self'; form-action 'self'; script-src 'self' 'unsafe-inline' https://telegram.org";
+// Baseline CSP shared by every route group: locks down default-src, plugins, <base>, form targets,
+// frames, workers, fonts, media, and outbound connections. script-src keeps 'unsafe-inline' because
+// Next.js emits inline RSC hydration scripts and the app ships three inline boot scripts; the only
+// external script origin is the Telegram WebApp SDK loaded from https://telegram.org (layout.tsx).
+const BASELINE_CSP = [
+  "default-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "script-src 'self' 'unsafe-inline' https://telegram.org",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "media-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "connect-src 'self' https: wss:",
+  "frame-src 'self' https://oauth.telegram.org",
+].join("; ");
 
 const EXTENSION_EMBED_HEADERS = [
   {

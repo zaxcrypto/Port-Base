@@ -862,9 +862,20 @@ function hashToken(rawToken: string): string {
   return createHash("sha256").update(rawToken).digest("hex");
 }
 
+/**
+ * Encodes a step-up token's action scope, optionally binding it to a specific action payload hash
+ * so a 120s token minted for one recipient/amount cannot be replayed on a different target.
+ */
+export function encodeStepUpScope(actionScope: MfaActionScope, actionHash?: string | null): string {
+  const clean = actionHash?.trim();
+  if (!clean) return actionScope;
+  const digest = createHash("sha256").update(clean, "utf8").digest("hex").slice(0, 32);
+  return `${actionScope}:${digest}`;
+}
+
 export async function mintMfaStepUpToken(
   database: Database,
-  p: { userId: string; actionScope: MfaActionScope; method: MfaStepUpMethod; now?: Date },
+  p: { userId: string; actionScope: MfaActionScope; method: MfaStepUpMethod; actionHash?: string | null; now?: Date },
 ): Promise<{ token: string; expiresAt: Date }> {
   const now = p.now ?? new Date();
   const token = randomBytes(32).toString("base64url");
@@ -872,7 +883,7 @@ export async function mintMfaStepUpToken(
   await database.insert(mfaStepUpTokens).values({
     userId: p.userId,
     tokenHash: hashToken(token),
-    actionScope: p.actionScope,
+    actionScope: encodeStepUpScope(p.actionScope, p.actionHash),
     method: p.method,
     expiresAt,
     createdAt: now,
@@ -882,7 +893,7 @@ export async function mintMfaStepUpToken(
 
 export async function consumeMfaStepUpToken(
   database: Database,
-  p: { userId: string; actionScope: MfaActionScope; token: string; now?: Date },
+  p: { userId: string; actionScope: MfaActionScope; token: string; actionHash?: string | null; now?: Date },
 ): Promise<{ method: MfaStepUpMethod } | null> {
   const now = p.now ?? new Date();
   const [consumed] = await database
@@ -892,7 +903,7 @@ export async function consumeMfaStepUpToken(
       and(
         eq(mfaStepUpTokens.tokenHash, hashToken(p.token)),
         eq(mfaStepUpTokens.userId, p.userId),
-        eq(mfaStepUpTokens.actionScope, p.actionScope),
+        eq(mfaStepUpTokens.actionScope, encodeStepUpScope(p.actionScope, p.actionHash)),
         isNull(mfaStepUpTokens.consumedAt),
         gt(mfaStepUpTokens.expiresAt, now),
       ),
@@ -920,6 +931,7 @@ export async function verifyTwoFactorStepUp(
   p: {
     userId: string;
     actionScope: MfaActionScope;
+    actionHash?: string | null;
     isInternal?: boolean;
     bodyStepUpToken?: string | null;
     database?: Database;
@@ -943,6 +955,7 @@ export async function verifyTwoFactorStepUp(
   const consumed = await consumeMfaStepUpToken(database, {
     userId: p.userId,
     actionScope: p.actionScope,
+    actionHash: p.actionHash,
     token,
     now: p.now,
   });
@@ -979,6 +992,7 @@ export async function requireTwoFactorStepUp(
   p: {
     userId: string;
     actionScope: MfaActionScope;
+    actionHash?: string | null;
     isInternal?: boolean;
     bodyStepUpToken?: string | null;
     database?: Database;

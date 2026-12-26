@@ -50,9 +50,10 @@ describe("normalizeAmount", () => {
     expect(normalizeAmount("1 000")).toBe("1000");
   });
 
-  it("reads a decimal comma and thousands separators", () => {
+  it("reads unambiguous decimal commas and thousands separators, and rejects ambiguous 1,234", () => {
     expect(normalizeAmount("12,5")).toBe("12.5");
-    expect(normalizeAmount("1,000")).toBe("1000");
+    expect(normalizeAmount("1,000")).toBeNull();
+    expect(normalizeAmount("1,234")).toBeNull();
     expect(normalizeAmount("12,345,678")).toBe("12345678");
     expect(normalizeAmount("1,000.50")).toBe("1000.50");
   });
@@ -81,7 +82,8 @@ describe("normalizeBalance", () => {
   it("allows zero, unlike a payment", () => {
     expect(normalizeBalance("0")).toBe("0");
     expect(normalizeBalance("0.0")).toBe("0.0");
-    expect(normalizeBalance("1,000")).toBe("1000");
+    expect(normalizeBalance("1,000.00")).toBe("1000.00");
+    expect(normalizeBalance("1,000")).toBeNull();
     expect(normalizeBalance("-1")).toBeNull();
     expect(normalizeBalance("")).toBeNull();
   });

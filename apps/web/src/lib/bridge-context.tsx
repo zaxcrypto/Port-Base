@@ -914,11 +914,16 @@ export function BridgeProvider({ children }: { children: React.ReactNode }) {
         }),
       });
       const data = (await res.json()) as {
-        txHash?: string;
+        txHash?: string | null;
+        alreadyMinted?: boolean;
         explorerUrl?: string;
         error?: { message?: string };
       };
-      if (!res.ok || !data.txHash) {
+      const resolvedTxHash =
+        typeof data.txHash === "string" && data.txHash !== "already-minted" && data.txHash.length > 0
+          ? data.txHash
+          : undefined;
+      if (!res.ok || (!resolvedTxHash && !data.alreadyMinted)) {
         throw new Error(data.error?.message || "Manual claim failed");
       }
 
@@ -932,8 +937,8 @@ export function BridgeProvider({ children }: { children: React.ReactNode }) {
               isCompleted: true,
               isFailed: false,
               errorMessage: undefined,
-              mintTxHash: data.txHash,
-              mintExplorerUrl: data.explorerUrl ?? `${destCfg.explorerTxPrefix}${data.txHash}`,
+              mintTxHash: resolvedTxHash,
+              mintExplorerUrl: resolvedTxHash ? (data.explorerUrl ?? `${destCfg.explorerTxPrefix}${resolvedTxHash}`) : undefined,
             }
           : prev,
       );

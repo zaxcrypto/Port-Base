@@ -448,6 +448,7 @@ export function SendWizard({
 
   // Amount & token state
   const [amount, setAmount] = useState(flow.amount || "");
+  const [prefilledFromLink, setPrefilledFromLink] = useState(false);
 
   // Social prefills also arrive through `?platform=&to=` on TMA deep links. Applying them in the
   // watcher (not only in useSend's initial state) keeps client-side navigation correct when Next
@@ -477,6 +478,7 @@ export function SendWizard({
       setTypedHandle(linked.handle);
       setCheckedHandle(linked.handle);
       setAmount(nextAmount);
+      setPrefilledFromLink(true);
       flow.change({ platform, handle: linked.handle, amount: nextAmount });
       setAssetFirst(networkMode === "mainnet");
       setStep(networkMode === "mainnet" ? "social-asset" : "amount");
@@ -502,6 +504,7 @@ export function SendWizard({
       // Treat a validated deep-link address as the checked address too. Without this the amount
       // step renders prefilled, but Review remains disabled because checkedAddress never matches it.
       setCheckedAddress(rawAddress);
+      setPrefilledFromLink(true);
       if (prefillAmount) {
         setAmount(prefillAmount);
         flow.change({ amount: prefillAmount });
@@ -2798,6 +2801,14 @@ export function SendWizard({
               className="space-y-0 pt-0.5 text-center flex flex-col items-center w-full flex-1 justify-between"
             >
               <div className="flex flex-col items-center justify-center w-full my-auto py-4 sm:py-5">
+                {prefilledFromLink ? (
+                  <p
+                    role="status"
+                    className="mb-2 inline-flex max-w-full items-center rounded-full border border-border/80 bg-card px-3 py-1 text-[11.5px] font-medium text-muted-foreground truncate"
+                  >
+                    Pre-filled from link - verify recipient and amount
+                  </p>
+                ) : null}
                 {/* 1. Big Amount Input */}
                 <SendAmountDisplay amount={amount} isOverBalance={isOverBalance} />
 

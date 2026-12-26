@@ -27,6 +27,9 @@ function normalize(raw: string, schema: z.ZodType<string>): string | null {
     s = s.replace(/\s/g, "").replace(",", ".");
   }
   if (s.includes(",")) {
+    // Reject ambiguous single-comma 3-digit inputs like "1,234" or "1,000" (European decimal vs US
+    // thousands) so a user typing 1,234 meaning 1.234 never accidentally sends 1,000x more.
+    if (/^[1-9]\d{0,2},\d{3}$/.test(s)) return null;
     if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?$/.test(s)) s = s.replace(/,/g, "");
     else if (/^\d*,\d+$/.test(s)) s = s.replace(",", ".");
     else return null;

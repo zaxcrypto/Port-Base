@@ -17,6 +17,7 @@ export function useDemoApprover() {
   const approver: Approver = {
     phase,
     ask,
+    activeAction: null,
     canUsePassword: true,
     isPin: true,
     run: (() => Promise.reject(new Error("The demo approves nothing."))) as unknown as Approver["run"],

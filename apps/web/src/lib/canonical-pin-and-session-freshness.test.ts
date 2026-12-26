@@ -32,10 +32,11 @@ describe("canonical credential sheet geometry", () => {
 });
 
 describe("session freshness renewal", () => {
-  it("defines freshness renewal as createdAt plus updatedAt on the current session row", () => {
+  it("renews updatedAt without overwriting createdAt on the current session row", () => {
     const session = read("src/lib/session.ts");
     expect(session).toContain("export async function refreshSessionFreshness");
-    expect(session).toContain(".set({ createdAt: now, updatedAt: now })");
+    expect(session).toContain(".set({ updatedAt: now })");
+    expect(session).not.toContain(".set({ createdAt: now, updatedAt: now })");
     expect(session).toContain(".where(eq(sessions.id, sessionId))");
     expect(session).toContain("export async function requireSessionAllowingSetup");
     expect(read("src/lib/auth.ts")).toContain("freshAge: 60 * 60 * 24");
