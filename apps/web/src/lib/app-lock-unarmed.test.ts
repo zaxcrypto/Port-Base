@@ -24,11 +24,25 @@ const mocks = vi.hoisted(() => ({
   grantPasskeyChange: vi.fn(),
   isTwoFactorEnabled: vi.fn(),
   verifyTwoFactorStepUp: vi.fn(),
+  requireSignIn: vi.fn(async () => ({ user: { id: "user-1", email: "u@example.com" }, signedInAt: new Date() })),
+  sendPinResetOtpEmail: vi.fn(async () => undefined),
+  passwordResetRows: [] as Array<{ resetAfter: Date | null }>,
 }));
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => undefined) }));
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => ({ get: () => undefined })) }));
-vi.mock("@/db/client", () => ({ db: vi.fn(() => ({})), ensureDbWarm: vi.fn(async () => undefined) }));
+vi.mock("@/db/client", () => ({
+  db: vi.fn(() => ({
+    select: () => ({
+      from: () => ({
+        where: () => ({
+          limit: async () => mocks.passwordResetRows,
+        }),
+      }),
+    }),
+  })),
+  ensureDbWarm: vi.fn(async () => undefined),
+}));
 vi.mock("@/lib/api/mocks", () => ({
   mockMode: () => false,
   mockSetPassword: vi.fn(),
@@ -40,7 +54,7 @@ vi.mock("@/lib/session", () => ({
   requireSession: vi.fn(async () => ({ user: { id: "user-1" }, session: { id: "sess-1" } })),
   requireSessionAllowingSetup: vi.fn(async () => ({ user: { id: "user-1" }, session: { id: "sess-1" } })),
   requireVerifiedSession: vi.fn(async () => ({ user: { id: "user-1" }, session: { id: "sess-1" } })),
-  requireSignIn: vi.fn(async () => ({ user: { id: "user-1" }, signedInAt: new Date() })),
+  requireSignIn: mocks.requireSignIn,
   requireUser: vi.fn(async () => ({ id: "user-1" })),
   refreshSessionFreshness: vi.fn(async () => undefined),
 }));
@@ -50,7 +64,7 @@ vi.mock("@/lib/payment-pin", () => ({
   setInitialPin: vi.fn(),
   changePin: vi.fn(),
   completePinReset: mocks.completePinReset,
-  sendPinResetOtpEmail: vi.fn(async () => undefined),
+  sendPinResetOtpEmail: mocks.sendPinResetOtpEmail,
   userHasPasskey: vi.fn(async () => false),
 }));
 vi.mock("@/lib/approvals", async (importOriginal) => {
@@ -191,7 +205,12 @@ describe("AppLockGate unarmed regression pins", () => {
 });
 
 describe("423 enforcement on security-management routes", () => {
-  it("PUT /api/password returns the lock response and never reaches the password mutation", async () => {
+  it("PUT /api/password returns the lock response when no matured 24h recovery reset exists", async () => {
+    mocks.passwordResetRows = [];
+    mocks.requireSignIn.mockResolvedValueOnce({
+      user: { id: "user-1", email: "u@example.com" },
+      signedInAt: new Date(Date.now() - 20 * 60_000),
+    });
     mocks.readAccess.mockResolvedValueOnce(locked423());
     const res = await passwordPUT(
       new Request("https://fazer.pro/api/password", {
@@ -204,11 +223,27 @@ describe("423 enforcement on security-management routes", () => {
     expect(mocks.setPassword).not.toHaveBeenCalled();
   });
 
-  it("POST /api/pin/reset returns the lock response before any OTP or reset work", async () => {
+  it("POST /api/pin/reset blocks a stale locked session (>15m) before any OTP or reset work", async () => {
+    mocks.requireSignIn.mockResolvedValueOnce({
+      user: { id: "user-1", email: "u@example.com" },
+      signedInAt: new Date(Date.now() - 20 * 60_000),
+    });
     mocks.readAccess.mockResolvedValueOnce(locked423());
     const res = await pinResetPOST(post("https://fazer.pro/api/pin/reset", { action: "send-otp" }));
-    expect(res.status).toBe(423);
+    expect(res.status).toBe(403);
+    expect(mocks.sendPinResetOtpEmail).not.toHaveBeenCalled();
     expect(mocks.completePinReset).not.toHaveBeenCalled();
+  });
+
+  it("POST /api/pin/reset allows a fresh locked session (<=15m) to request Forgotten-PIN recovery OTP", async () => {
+    mocks.requireSignIn.mockResolvedValueOnce({
+      user: { id: "user-1", email: "u@example.com" },
+      signedInAt: new Date(),
+    });
+    mocks.readAccess.mockResolvedValueOnce(locked423());
+    const res = await pinResetPOST(post("https://fazer.pro/api/pin/reset", { action: "send-otp" }));
+    expect(res.status).toBe(200);
+    expect(mocks.sendPinResetOtpEmail).toHaveBeenCalledTimes(1);
   });
 
   it("POST /api/passkey/grant returns the lock response and never grants a passkey change", async () => {

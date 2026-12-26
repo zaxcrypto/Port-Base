@@ -58,11 +58,13 @@ describe("mobile and extension full-screen lock", () => {
     expect(isCompactLockSurfaceEnv({ ...base, isCapacitor: true })).toBe(true);
   });
 
-  it("keeps the desktop sheet path intact and delegates only compact surfaces", () => {
+  it("keeps the desktop sheet path intact and delegates compact surfaces except inline Forgot PIN recovery", () => {
     const gate = read("src/components/app-lock-gate.tsx");
-    expect(gate).toContain("if (isCompactLockSurface)");
+    expect(gate).toContain('if (isCompactLockSurface && effectiveView !== "forgot-pin")');
     expect(gate).toContain("<MobileExtensionFullScreenLock");
-    expect(gate.indexOf("if (isCompactLockSurface)")).toBeLessThan(gate.indexOf("Canonical FAZER_WIZARD bottom-connected slide-up sheet"));
+    expect(gate.indexOf('if (isCompactLockSurface && effectiveView !== "forgot-pin")')).toBeLessThan(
+      gate.indexOf("Canonical FAZER_WIZARD bottom-connected slide-up sheet"),
+    );
     expect(gate).toContain("rounded-t-[36px]");
     expect(gate).toContain("BlurredHomeSkeleton");
     expect(gate).toContain("(max-width: 767px)");
@@ -82,7 +84,8 @@ describe("mobile and extension full-screen lock", () => {
     expect(screen).toContain("maxLength={6}");
     expect(screen).toContain('autoComplete="one-time-code"');
     expect(screen).toContain("if (next.length === 6) onComplete(next)");
-    expect(screen).not.toContain("Forgot PIN?");
+    // Forgot PIN? is gated to the PIN view via optional onForgotPin (only wired when !methods.passkey).
+    expect(screen).toContain('effectiveView === "pin" && onForgotPin');
   });
 
   it("renders compact inline Fazer brand, delicate PIN circles, micro handle above subtitle, and no top bar or mascot", () => {
@@ -154,9 +157,9 @@ describe("mobile and extension full-screen lock", () => {
     expect(mascot).toContain("mascotSphereBackground(theme)");
   });
 
-  it("removes Forgot PIN and routes extension sign-out to the web app account flow", () => {
+  it("gates Forgot PIN to PIN-only recovery and routes extension sign-out to the web app account flow", () => {
     const screen = read("src/components/mobile-extension-lock-screen.tsx");
-    expect(screen).not.toContain("Forgot PIN?");
+    expect(screen).toContain('effectiveView === "pin" && onForgotPin');
     expect(screen).not.toContain("settings#password");
     // Inside the extension, sign-out is a plain link opening fazer.pro settings in a real tab.
     expect(screen).toContain('href="/settings"');
