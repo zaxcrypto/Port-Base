@@ -142,6 +142,18 @@ function readServerWebAuthnSupport(): boolean {
   return false;
 }
 
+function subscribeHydrated(): () => void {
+  return () => {};
+}
+
+function readHydrated(): boolean {
+  return true;
+}
+
+function readServerHydrated(): boolean {
+  return false;
+}
+
 export function AppLockGate({
   serverLockState,
   serverMethods,
@@ -159,6 +171,7 @@ export function AppLockGate({
   // for a frame. When a server layout already verified this exact render, that verified state is
   // the initial state; otherwise the fail-closed checking state fills the verification window.
   const webAuthnOk = useSyncExternalStore(subscribeWebAuthnSupport, readWebAuthnSupport, readServerWebAuthnSupport);
+  const hydrated = useSyncExternalStore(subscribeHydrated, readHydrated, readServerHydrated);
   const [state, setState] = useState<LockState>(() => {
     const methods = serverMethods ?? DEFAULT_APP_LOCK_METHODS;
     if (serverLockState === "unlocked") return { kind: "unlocked", methods };
@@ -168,10 +181,10 @@ export function AppLockGate({
   useExtensionReady(state.kind === "locked");
   const [view, setView] = useState<GateView>(() => {
     if (serverLockState !== "locked") return "checking";
-    const methods = serverMethods ?? DEFAULT_APP_LOCK_METHODS;
+    if (!serverMethods) return "checking";
+    const methods = serverMethods;
     // Defer locking the view while passkey is enrolled so SSR (where WebAuthn is unavailable)
     // never freezes `view` to "pin" and flashes PIN for 2-3s before /status returns.
-    // `effectiveView` resolves `lockViewFor(methods, webAuthnOk)` directly on hydration.
     if (methods.passkey) return "checking";
     return lockViewFor(methods, webAuthnOk);
   });
@@ -1141,6 +1154,12 @@ export function AppLockGate({
   const methods: AppLockMethods =
     state.kind === "locked" ? state.methods : { passkey: false, pin: true, totp: false };
 
+  // Never flash PIN during SSR/hydration while passkey is enrolled (WebAuthn support is only known
+  // client-side) or while serverMethods were omitted and /status has not answered yet.
+  if (view === "checking" && ((!hydrated && methods.passkey) || (!serverMethods && state.methods === DEFAULT_APP_LOCK_METHODS))) {
+    return <FazerBootScreen />;
+  }
+
   const available: { id: AppLockView | "migrate-pin"; label: string; icon: typeof Fingerprint }[] = [];
   if (methods.passkey && webAuthnOk) available.push({ id: "passkey", label: "Verify with Passkey", icon: Fingerprint });
   if (methods.legacyPassword === true && !methods.pin) available.push({ id: "migrate-pin", label: "Verify with Security Password", icon: KeyRound });
@@ -1212,7 +1231,7 @@ export function AppLockGate({
   }
 
   const primaryLabel =
-    view === "passkey"
+    effectiveView === "passkey"
       ? passkeyAttempted
         ? "Try Passkey again"
         : "Verify with Passkey"
@@ -1419,12 +1438,12 @@ export function AppLockGate({
                 key={shakeKey}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (view === "passkey") void verifyPasskey();
+                  if (effectiveView === "passkey") void verifyPasskey();
                   else void verifyTotp(e);
                 }}
                 className="p-5 sm:p-6 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4 overflow-y-auto"
               >
-                {view === "totp" ? (
+                {effectiveView === "totp" ? (
                   <input
                     type="text"
                     inputMode="numeric"
@@ -1450,12 +1469,12 @@ export function AppLockGate({
 
                 <button
                   type="submit"
-                  disabled={busy || (view === "totp" && totp.length !== 6)}
+                  disabled={busy || (effectiveView === "totp" && totp.length !== 6)}
                   className="h-11 w-full rounded-full bg-theme-btn text-white text-[14px] font-semibold tracking-tight shadow-sm hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {busy ? (
                     <Loader2 className="size-4 animate-spin" />
-                  ) : view === "passkey" ? (
+                  ) : effectiveView === "passkey" ? (
                     <Fingerprint className="size-4" />
                   ) : (
                     <ShieldCheck className="size-4" />
