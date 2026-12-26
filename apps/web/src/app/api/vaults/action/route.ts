@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { connection } from "next/server";
 import { z } from "zod";
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, erc20Abi, keccak256, parseUnits, type Address, type Hex } from "viem";
@@ -8,8 +9,10 @@ import { log } from "@/lib/log";
 import { decimalString } from "@/lib/decimal-string";
 import { computeLiveGasPreflight, isPaymasterSponsorshipLive, reportGasEstimateDrift } from "@/lib/gas-preflight";
 import { apiError, badRequest, guarded } from "@/lib/http";
+import { networkModeFromRequest } from "@/lib/network-mode";
 import { BASE_USDC_ADDRESS } from "@/lib/swap";
 import { db } from "@/db/client";
+import { payments } from "@/db/schema";
 import { verifyTwoFactorStepUp } from "@/lib/mfa";
 import { canonicalTokenizedMarket, isListedBaseUsdcVault } from "@/lib/morpho-base";
 import { authorizeAndReserveSpend, releaseReservedSpend, spendFailureResponse } from "@/lib/outbound-spend";
@@ -97,7 +100,7 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("repay"),
     positionId: z.string().min(1),
-    repayUsdc: z.number().positive().optional(),
+    repayUsdc: z.number().nonnegative().optional(),
     isFull: z.boolean().optional(),
     gasRoute: z.enum(["PAYMASTER_TOKEN_DEDUCT", "USER_NATIVE_ETH"]).optional(),
     idempotencyKey: z.uuid().optional(),
@@ -125,6 +128,10 @@ export async function POST(request: Request) {
     if (!parsed.success) return badRequest(parsed.error);
 
     if (!mockMode()) {
+      const mode = networkModeFromRequest(request);
+      if (mode !== "mainnet") {
+        return apiError(400, "BAD_REQUEST", "Vaults are only available on mainnet.");
+      }
       const user = await requireUser();
       if (user instanceof Response) return user;
       const limited = await limitRequest(`vault-action:${user.id}`, 20);
@@ -687,6 +694,7 @@ async function liveVaultAction(
     data.action === "borrow" ? data.market.id :
     data.action === "repay" ? data.positionId :
     (data.vaultId as Address);
+  const opIdempotencyKey = data.idempotencyKey ?? randomUUID();
   const spend = await authorizeAndReserveSpend(db(), {
     userId,
     networkMode: "mainnet",
@@ -695,7 +703,7 @@ async function liveVaultAction(
     chain: "base",
     recipient,
     amountUnits,
-    idempotencyKey: data.idempotencyKey ?? randomUUID(),
+    idempotencyKey: opIdempotencyKey,
     approval: {
       passkeyAssertion: data.passkeyAssertion,
       password: data.password,
@@ -706,9 +714,59 @@ async function liveVaultAction(
     rp: stepUpRp(authEnv().BETTER_AUTH_URL),
   });
   if (!spend.ok) return spendFailureResponse(spend);
+
+  // Server-side Postgres unique idempotency gate (senderUserId, networkMode, idempotencyKey):
+  // prevents a retried PIN-approved vault request from submitting a duplicate on-chain UserOp.
+  let gateRowId: string | null = null;
+  if (data.idempotencyKey) {
+    try {
+      const inserted = await db()
+        .insert(payments)
+        .values({
+          senderUserId: userId,
+          networkMode: "mainnet",
+          idempotencyKey: `vault:${opIdempotencyKey}`,
+          requestFingerprint: `vault:${data.action}:${recipient}:${amountUnits.toString()}`,
+          recipientPlatform: "x",
+          recipientAccountId: userId,
+          recipientHandle: "vault",
+          recipientUserId: userId,
+          route: "direct",
+          status: "pending",
+          amountUnits: amountUnits > 0n ? amountUnits : 1n,
+          feeUnits: 0n,
+          tokenAddress: BASE_USDC_ADDRESS.toLowerCase(),
+          tokenSymbol: "USDC",
+          tokenDecimals: 6,
+        })
+        .onConflictDoNothing({
+          target: [payments.senderUserId, payments.networkMode, payments.idempotencyKey],
+        })
+        .returning({ id: payments.id });
+      if (!inserted[0]) {
+        if (spend.reserved) {
+          await releaseReservedSpend(db(), userId, amountUnits, spend.dayUtc, "mainnet").catch(() => {});
+        }
+        return apiError(409, "CONFLICT", "This vault action was already submitted.");
+      }
+      gateRowId = inserted[0].id;
+    } catch (gateErr) {
+      log.warn("vault idempotency gate insert skipped", {
+        error: gateErr instanceof Error ? gateErr.message.slice(0, 160) : String(gateErr),
+      });
+    }
+  }
+
   const releaseSpend = async (res: Response): Promise<Response> => {
-    if (!res.ok && spend.reserved) {
-      await releaseReservedSpend(db(), userId, amountUnits, spend.dayUtc, "mainnet").catch(() => {});
+    if (!res.ok) {
+      if (spend.reserved) {
+        await releaseReservedSpend(db(), userId, amountUnits, spend.dayUtc, "mainnet").catch(() => {});
+      }
+      if (gateRowId) {
+        await db().update(payments).set({ status: "failed" }).where(eq(payments.id, gateRowId)).catch(() => {});
+      }
+    } else if (gateRowId && res.status !== 202) {
+      await db().update(payments).set({ status: "completed" }).where(eq(payments.id, gateRowId)).catch(() => {});
     }
     return res;
   };
@@ -1223,15 +1281,22 @@ async function executeLiveMorphoRepay(
     });
     const borrowShares = position[1];
     const collateralUnitsOnChain = position[2];
-    if (borrowShares <= 0n) return apiError(400, "BAD_REQUEST", "No live borrow position was found for this collateral.");
-    const repayUnits = data.isFull || data.repayUsdc === undefined ? 0n : parseUnits(decimalString(data.repayUsdc, 6), 6);
-    const repayShares = data.isFull || data.repayUsdc === undefined ? borrowShares : 0n;
-    if (repayUnits <= 0n && repayShares <= 0n) return apiError(400, "BAD_REQUEST", "Enter an amount above zero");
+    if (borrowShares <= 0n && collateralUnitsOnChain <= 0n) {
+      return apiError(400, "BAD_REQUEST", "No live borrow position was found for this collateral.");
+    }
+    const collateralOnlyWithdraw = borrowShares <= 0n && collateralUnitsOnChain > 0n;
+    const repayUnits =
+      collateralOnlyWithdraw || data.isFull || data.repayUsdc === undefined
+        ? 0n
+        : parseUnits(decimalString(data.repayUsdc, 6), 6);
+    const repayShares = collateralOnlyWithdraw ? 0n : data.isFull || data.repayUsdc === undefined ? borrowShares : 0n;
+    if (!collateralOnlyWithdraw && repayUnits <= 0n && repayShares <= 0n) {
+      return apiError(400, "BAD_REQUEST", "Enter an amount above zero");
+    }
 
-    // A full repay withdraws the collateral in the same batch, and a paused collateral token
-    // reverts that transfer - which would revert the repay leg too. Refuse the combined unwind
-    // up front instead; a partial repay (no withdrawal) stays available either way.
-    if (repayShares > 0n && collateralUnitsOnChain > 0n) {
+    // A full repay (or collateral-only withdrawal) withdraws collateral in the same batch, and a
+    // paused collateral token reverts that transfer. Refuse up front before spending gas.
+    if ((repayShares > 0n || collateralOnlyWithdraw) && collateralUnitsOnChain > 0n) {
       const pausedCollateral = await liveTransferPausedEntry(seed.apiSymbol).catch(() => null);
       if (pausedCollateral) {
         return apiError(409, "TRANSFER_PAUSED", `${pausedCollateral.name} transfers are currently paused by the issuer, so the collateral cannot be withdrawn right now. Repay partially instead, or retry once transfers resume. No transaction was sent.`);
@@ -1239,6 +1304,42 @@ async function executeLiveMorphoRepay(
     }
 
     await preTopUpGasIfNeeded({ userId, smartAccountAddress, route: preflight.route, preflight });
+    if (collateralOnlyWithdraw) {
+      const withdrawCalls: VaultCall[] = [
+        {
+          to: MORPHO_BLUE_ADDRESS,
+          data: encodeFunctionData({
+            abi: morphoBlueAbi,
+            functionName: "withdrawCollateral",
+            args: [verified.params, collateralUnitsOnChain, smartAccountAddress, smartAccountAddress],
+          }),
+        },
+        ...gasFeeTransferCalls(preflight, collateralToken),
+      ];
+      const executed = await sendCdpSponsoredCalls({
+        userId,
+        calls: withdrawCalls,
+        gasRoute: preflight.route,
+        trackAssetConfirmation: true,
+      });
+      invalidateVaultStateCache(userId);
+      emitWalletBalanceEvent(userId);
+      await notifySafe(db(), {
+        userId,
+        networkMode: "mainnet",
+        type: "payment",
+        title: "Collateral Withdrawn",
+        body: `Withdrew ${seed.symbol} collateral on Base`,
+        dedupeKey: `vault:withdraw-collateral:${executed.txHash}`,
+        metadata: { category: "payment", actionUrl: "/vaults", actionLabel: "View Vaults", chain: "Base", status: "Completed" },
+      }).catch(() => {});
+      return Response.json({
+        ok: true,
+        txHash: executed.txHash,
+        explorerUrl: `https://basescan.org/tx/${executed.txHash}`,
+        repaidAmount: 0,
+      });
+    }
     const [allowance, walletUsdcUnits] = await Promise.all([
       client.readContract({
         address: BASE_USDC_ADDRESS as Address,
@@ -1292,7 +1393,16 @@ async function executeLiveMorphoRepay(
     }
     let repayApprovalUnits = repayUnits;
     if (repayShares > 0n) {
-      repayApprovalUnits = exactDebtUnits + 100n;
+      // MorphoBlue.repay(0, borrowShares) accrues interest on-chain since `lastUpdate` and only
+      // pulls the exact accrued debt. Approve +max(0.5%, $0.05) headroom (capped at wallet USDC)
+      // so elapsed unaccrued interest never triggers ERC20InsufficientAllowance.
+      const bpsHeadroom = (exactDebtUnits * 50n) / 10_000n;
+      const interestHeadroom = bpsHeadroom > 50_000n ? bpsHeadroom : 50_000n;
+      const desiredApproval = exactDebtUnits + interestHeadroom;
+      repayApprovalUnits =
+        walletUsdcUnits !== null && walletUsdcUnits > exactDebtUnits
+          ? (desiredApproval < walletUsdcUnits ? desiredApproval : walletUsdcUnits)
+          : desiredApproval;
     }
     if (repayApprovalUnits > 0n && allowance < repayApprovalUnits) {
       await sendCdpSponsoredCalls({

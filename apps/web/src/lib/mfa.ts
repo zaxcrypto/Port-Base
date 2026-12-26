@@ -204,19 +204,29 @@ export function verifyTotpCode(
  * Prefers `MFA_ENCRYPTION_KEY` when set; otherwise derives a dedicated 256-bit HKDF subkey from
  * `BETTER_AUTH_SECRET` so deployments never break while failing closed if neither secret exists.
  */
+function deriveMfaKeyFromRaw(raw: string): Buffer {
+  if (/^[0-9a-fA-F]{64}$/.test(raw)) {
+    return Buffer.from(raw, "hex");
+  }
+  return Buffer.from(hkdfSync("sha256", raw, "fazer:mfa-key:v1", "aes-256-gcm", 32));
+}
+
 export function resolveMfaEncryptionKey(env: Record<string, string | undefined> = process.env): Buffer {
   const explicit = env.MFA_ENCRYPTION_KEY?.trim();
-  if (explicit) {
-    if (/^[0-9a-fA-F]{64}$/.test(explicit)) {
-      return Buffer.from(explicit, "hex");
-    }
-    return Buffer.from(hkdfSync("sha256", explicit, "fazer:mfa-key:v1", "aes-256-gcm", 32));
-  }
+  if (explicit) return deriveMfaKeyFromRaw(explicit);
   const authSecret = env.BETTER_AUTH_SECRET?.trim();
   if (authSecret && authSecret.length >= 32) {
     return Buffer.from(hkdfSync("sha256", authSecret, "fazer:mfa-totp-aes-256-gcm:v1", "totp-secret", 32));
   }
   throw new Error("MFA_ENCRYPTION_KEY (or BETTER_AUTH_SECRET >= 32 chars) must be configured");
+}
+
+/** Optional previous encryption key (`MFA_ENCRYPTION_KEY_PREVIOUS`) for zero-downtime key rotation. */
+export function resolvePreviousMfaEncryptionKey(
+  env: Record<string, string | undefined> = process.env,
+): Buffer | null {
+  const previous = env.MFA_ENCRYPTION_KEY_PREVIOUS?.trim();
+  return previous ? deriveMfaKeyFromRaw(previous) : null;
 }
 
 export function encryptTotpSecret(plaintext: string, key: Buffer = resolveMfaEncryptionKey()): string {
@@ -227,7 +237,17 @@ export function encryptTotpSecret(plaintext: string, key: Buffer = resolveMfaEnc
   return `v1:${iv.toString("base64")}:${tag.toString("base64")}:${ciphertext.toString("base64")}`;
 }
 
-export function decryptTotpSecret(encoded: string, key: Buffer = resolveMfaEncryptionKey()): string {
+function decryptTotpWithKey(iv: Buffer, tag: Buffer, ciphertext: Buffer, key: Buffer): string {
+  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+}
+
+export function decryptTotpSecret(
+  encoded: string,
+  key: Buffer = resolveMfaEncryptionKey(),
+  previousKey: Buffer | null = resolvePreviousMfaEncryptionKey(),
+): string {
   const parts = encoded.split(":");
   if (parts.length !== 4 || parts[0] !== "v1") {
     throw new Error("Invalid encrypted TOTP payload format");
@@ -235,9 +255,12 @@ export function decryptTotpSecret(encoded: string, key: Buffer = resolveMfaEncry
   const iv = Buffer.from(parts[1], "base64");
   const tag = Buffer.from(parts[2], "base64");
   const ciphertext = Buffer.from(parts[3], "base64");
-  const decipher = createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  try {
+    return decryptTotpWithKey(iv, tag, ciphertext, key);
+  } catch (primaryErr) {
+    if (!previousKey) throw primaryErr;
+    return decryptTotpWithKey(iv, tag, ciphertext, previousKey);
+  }
 }
 
 // --- Recovery Codes -----------------------------------------------------------------------------

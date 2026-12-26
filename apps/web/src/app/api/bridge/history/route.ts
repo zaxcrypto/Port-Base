@@ -1,10 +1,11 @@
 export const maxDuration = 10;
 
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { bridgeTransfers } from "@/db/schema";
 import { serializeBridgeTransferForHistory } from "@/lib/bridge-history";
+import { sweepPendingBridgeMints } from "@/lib/bridge-sweeper";
 import { sanitizeBridgeErrorMessage } from "@/lib/bridge-policy";
 import { guarded } from "@/lib/http";
 import { networkModeFromRequest } from "@/lib/network-mode";
@@ -40,6 +41,10 @@ async function handleGet(request: Request) {
 
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
+
+  if (pageRows.some((t) => t.status === "burned" && !t.isManualClaim)) {
+    after(() => sweepPendingBridgeMints(mode).catch(() => {}));
+  }
 
   return Response.json({
     page,

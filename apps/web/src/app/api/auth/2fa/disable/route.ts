@@ -8,16 +8,22 @@ import {
   isTwoFactorEnabled,
   mfaVerifyErrorResponse,
   requireTwoFactorStepUp,
+  verifyAndConsumeRecoveryCode,
   verifyUserTotp,
 } from "@/lib/mfa";
 import { notifySafe } from "@/lib/notifications";
 import { limitRequest } from "@/lib/rate-limit";
 import { refreshSessionFreshness, requireVerifiedSession } from "@/lib/session";
 
-const bodySchema = z.object({
-  totpCode: z.string().trim().min(6).max(12),
-  stepUpToken: z.string().min(1).optional(),
-});
+const bodySchema = z
+  .object({
+    totpCode: z.string().trim().min(6).max(12).optional(),
+    recoveryCode: z.string().trim().min(6).max(32).optional(),
+    stepUpToken: z.string().min(1).optional(),
+  })
+  .refine((v) => Boolean(v.totpCode || v.recoveryCode), {
+    message: "Provide an authenticator code or a recovery code.",
+  });
 
 /**
  * POST /api/auth/2fa/disable
@@ -53,11 +59,10 @@ export async function POST(request: Request) {
     });
     if (stepUpBlocked) return stepUpBlocked;
 
-    const totpCheck = await verifyUserTotp(db(), {
-      userId,
-      code: parsed.data.totpCode,
-    });
-    if (!totpCheck.ok) return mfaVerifyErrorResponse(totpCheck);
+    const factorCheck = parsed.data.totpCode
+      ? await verifyUserTotp(db(), { userId, code: parsed.data.totpCode })
+      : await verifyAndConsumeRecoveryCode(db(), { userId, code: parsed.data.recoveryCode! });
+    if (!factorCheck.ok) return mfaVerifyErrorResponse(factorCheck);
 
     await refreshSessionFreshness(db(), authSession.session.id);
     await disableTwoFactor(db(), {

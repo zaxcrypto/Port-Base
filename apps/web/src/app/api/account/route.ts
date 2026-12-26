@@ -3,9 +3,13 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import {
+  bridgeTransfers,
+  chainWallets,
   cryptoTransfers,
   deletedWalletRecords,
   fazerTransfers,
+  gatewayDeposits,
+  gatewayMints,
   identities,
   payments,
   users,
@@ -143,7 +147,55 @@ export async function DELETE(request: Request) {
         .limit(1);
 
       if (activeEscrow) {
-        return true;
+        return "Cannot delete account while payments are pending or held";
+      }
+
+      const [[inFlightBridge], [inFlightGatewayDep], [inFlightGatewayMint], [pendingFazer], [pendingCrypto]] =
+        await Promise.all([
+          tx
+            .select({ id: bridgeTransfers.id })
+            .from(bridgeTransfers)
+            .where(and(eq(bridgeTransfers.userId, user.id), eq(bridgeTransfers.status, "burned")))
+            .limit(1),
+          tx
+            .select({ id: gatewayDeposits.id })
+            .from(gatewayDeposits)
+            .where(
+              and(
+                eq(gatewayDeposits.userId, user.id),
+                inArray(gatewayDeposits.status, ["submitted", "indexing"]),
+              ),
+            )
+            .limit(1),
+          tx
+            .select({ id: gatewayMints.id })
+            .from(gatewayMints)
+            .where(
+              and(
+                eq(gatewayMints.userId, user.id),
+                inArray(gatewayMints.status, ["signed", "attested", "minting"]),
+              ),
+            )
+            .limit(1),
+          tx
+            .select({ id: fazerTransfers.id })
+            .from(fazerTransfers)
+            .where(
+              and(
+                or(eq(fazerTransfers.senderUserId, user.id), eq(fazerTransfers.recipientUserId, user.id)),
+                eq(fazerTransfers.status, "pending"),
+              ),
+            )
+            .limit(1),
+          tx
+            .select({ id: cryptoTransfers.id })
+            .from(cryptoTransfers)
+            .where(and(eq(cryptoTransfers.userId, user.id), eq(cryptoTransfers.status, "pending")))
+            .limit(1),
+        ]);
+
+      if (inFlightBridge || inFlightGatewayDep || inFlightGatewayMint || pendingFazer || pendingCrypto) {
+        return "Cannot delete account while bridges, gateway transfers, or pending sends are in progress";
       }
 
       const sentPayments = await tx
@@ -177,31 +229,54 @@ export async function DELETE(request: Request) {
       await tx.delete(cryptoTransfers).where(eq(cryptoTransfers.userId, user.id));
 
       await tx.delete(identities).where(eq(identities.userId, user.id));
-      // F-02: keep an immutable record of every deleted wallet so stranded on-chain funds can
-      // be traced back to the (now removed) account if support ever needs to recover them.
-      const deletedWallets = await tx
-        .select({
-          userId: wallets.userId,
-          networkMode: wallets.networkMode,
-          provider: wallets.blockchain,
-          address: wallets.address,
-        })
-        .from(wallets)
-        .where(eq(wallets.userId, user.id));
-      if (deletedWallets.length > 0) {
-        await tx.insert(deletedWalletRecords).values(deletedWallets);
+      // F-02: keep an immutable record of every deleted wallet AND chain wallet (including Solana
+      // and Circle/CDP wallet IDs) so stranded on-chain funds can always be attributed & recovered.
+      const [deletedWallets, deletedChainWallets] = await Promise.all([
+        tx
+          .select({
+            userId: wallets.userId,
+            networkMode: wallets.networkMode,
+            blockchain: wallets.blockchain,
+            circleWalletId: wallets.circleWalletId,
+            address: wallets.address,
+          })
+          .from(wallets)
+          .where(eq(wallets.userId, user.id)),
+        tx
+          .select({
+            userId: chainWallets.userId,
+            networkMode: chainWallets.networkMode,
+            chain: chainWallets.chain,
+            circleWalletId: chainWallets.circleWalletId,
+            address: chainWallets.address,
+          })
+          .from(chainWallets)
+          .where(eq(chainWallets.userId, user.id)),
+      ]);
+      const archiveRows = [
+        ...deletedWallets.map((w) => ({
+          userId: w.userId,
+          networkMode: w.networkMode,
+          provider: `${w.blockchain}:${w.circleWalletId}`,
+          address: w.address,
+        })),
+        ...deletedChainWallets.map((cw) => ({
+          userId: cw.userId,
+          networkMode: cw.networkMode,
+          provider: `chain:${cw.chain}:${cw.circleWalletId}`,
+          address: cw.address,
+        })),
+      ];
+      if (archiveRows.length > 0) {
+        await tx.insert(deletedWalletRecords).values(archiveRows);
       }
       await tx.delete(wallets).where(eq(wallets.userId, user.id));
       await tx.delete(users).where(eq(users.id, user.id));
-      return false;
+      return null;
     });
 
     if (abortedForActiveEscrow) {
-      return apiError(
-        409,
-        "CONFLICT",
-        "Cannot delete account while payments are pending or held",
-      );
+      return apiError(409, "CONFLICT", abortedForActiveEscrow);
     }
 
     await dissociateDeletedUserCircleWallets(user.id).catch((err) => {
