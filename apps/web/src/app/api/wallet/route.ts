@@ -36,26 +36,20 @@ async function wallet(request: Request) {
   const mode = networkModeFromRequest(request);
   const user = await requireUserAllowingSetup();
   if (user instanceof Response) return user;
-  // This endpoint creates the wallet on first use. Testnet creation is open to everyone;
-  // mainnet creation stays closed during private beta until an invite code passes.
-  if (mode === "mainnet") {
-    const betaBlock = await requireMainnetBetaAccess(db(), user);
-    if (betaBlock) return betaBlock;
-  }
-  const limited = await limitRequest(`wallet:${user.id}`, 60);
-  if (limited) return limited;
-
   const url = new URL(request.url);
   const force = url.searchParams.get("force") === "1" || url.searchParams.get("fresh") === "1";
-  if (force) {
-    // Forced refreshes bypass the balance cache and fan out to upstream RPCs, so they get a
-    // tighter per-user limit on top of the general one: a client loop can't amplify RPC load.
-    const forceLimited = await limitRequest(`wallet-force:${user.id}`, 8);
-    if (forceLimited) return forceLimited;
-  }
-
   const database = db();
-  const lockBlock = await requireAppLockReadAccess(database, request, user.id);
+  // Run independent preflight gates (mainnet beta access, rate limits, app-lock check) in
+  // parallel so every /api/wallet call pays 1 DB round-trip instead of 3-4 sequential ones.
+  const [betaBlock, limited, forceLimited, lockBlock] = await Promise.all([
+    mode === "mainnet" ? requireMainnetBetaAccess(database, user) : Promise.resolve(null),
+    limitRequest(`wallet:${user.id}`, 60),
+    force ? limitRequest(`wallet-force:${user.id}`, 8) : Promise.resolve(null),
+    requireAppLockReadAccess(database, request, user.id),
+  ]);
+  if (betaBlock) return betaBlock;
+  if (limited) return limited;
+  if (forceLimited) return forceLimited;
   if (lockBlock) return lockBlock;
 
   if (!isWalletEnvironmentConfigured(mode)) {

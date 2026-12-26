@@ -7,6 +7,7 @@ import { readBaseCatalogStockBalances, resolveUserBaseAddress } from "@/lib/base
 import { guarded } from "@/lib/http";
 import { log } from "@/lib/log";
 import { limitRequest } from "@/lib/rate-limit";
+import { coalesceInFlight } from "@/lib/server-coalesce";
 import { requireUser } from "@/lib/session";
 import { getTokenizedStockCatalog } from "@/lib/tokenized-stock-catalog-server";
 import {
@@ -110,9 +111,11 @@ export async function GET(request: Request) {
     }
     const user = await requireUser();
     if (user instanceof Response) return user;
-    const limited = await limitRequest(`tokenized-stocks:${user.id}`, 60);
+    const [limited, lockBlock] = await Promise.all([
+      limitRequest(`tokenized-stocks:${user.id}`, 60),
+      requireAppLockReadAccess(db(), request, user.id),
+    ]);
     if (limited) return limited;
-    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
     if (lockBlock) return lockBlock;
     const catalog = await getTokenizedStockCatalog();
     const symbols = requestedCanonicalSymbols(request, catalog);
@@ -122,58 +125,62 @@ export async function GET(request: Request) {
       // balance batch, nothing.
       return Response.json({ stocks: [], totalUsdValue: 0, asOf: new Date().toISOString() });
     }
-    const tokens = await coinbaseTokenizedStocks();
-    let balances: Record<string, number> = {};
-    try {
-      const address = await resolveUserBaseAddress(user.id);
-      // Enabled-only multicall: exactly the visible catalog contracts in one batched
-      // Multicall3 read - never the seed-only subset, never per-token RPC fan-out.
-      if (address) {
-        balances = await readBaseCatalogStockBalances(
-          address,
-          visible.map((entry) => ({
-            contractAddress: entry.contractAddress,
-            symbol: entry.symbol,
-            decimals: entry.decimals,
-          })),
-        );
+    const symbolsKey = symbols === null ? "*" : [...symbols].sort().join(",");
+    const payload = await coalesceInFlight(`tokenized-stocks:${user.id}:${symbolsKey}`, async () => {
+      const tokens = await coinbaseTokenizedStocks();
+      let balances: Record<string, number> = {};
+      try {
+        const address = await resolveUserBaseAddress(user.id);
+        // Enabled-only multicall: exactly the visible catalog contracts in one batched
+        // Multicall3 read - never the seed-only subset, never per-token RPC fan-out.
+        if (address) {
+          balances = await readBaseCatalogStockBalances(
+            address,
+            visible.map((entry) => ({
+              contractAddress: entry.contractAddress,
+              symbol: entry.symbol,
+              decimals: entry.decimals,
+            })),
+          );
+        }
+      } catch (err) {
+        log.warn("live tokenized stock balances failed", {
+          userId: user.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
-    } catch (err) {
-      log.warn("live tokenized stock balances failed", {
-        userId: user.id,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-    // Impostor guard: feed rows join by canonical contract AND pinned B20 prefix - never by
-    // symbol, so a look-alike ticker can never inject pricing or metadata into a real asset.
-    const feedByContract = new Map(
-      tokens
-        .filter((token) => isB20ContractAddress(token.contract_address ?? null))
-        .map((token) => [(token.contract_address as string).toLowerCase(), token] as const),
-    );
-    const navless = visible.filter((entry) => {
-      if (entry.zeroSupply) return false;
-      // Only fetch live DEX prices for held Tier 3 stocks so zero-balance long-tail rows stay free.
-      if (entry.tier === 3 && !((balances[entry.symbol] ?? 0) > 0)) return false;
-      const feed = feedByContract.get(entry.contractAddress.toLowerCase());
-      const nav = typeof feed?.nav_price === "number" ? feed.nav_price : entry.navPrice;
-      return nav == null;
-    });
-    const marketPrices = await catalogMarketPrices(navless);
-    const stocks = visible.map((entry) => {
-      const feedToken = feedByContract.get(entry.contractAddress.toLowerCase());
-      return hydrateCatalogStock(
-        entry,
-        feedToken,
-        balances[entry.symbol] ?? 0,
-        marketPrices.get(entry.symbol) ?? null,
-        SEED_FALLBACK_PRICE_BY_CONTRACT.get(entry.contractAddress.toLowerCase()) ?? null,
+      // Impostor guard: feed rows join by canonical contract AND pinned B20 prefix - never by
+      // symbol, so a look-alike ticker can never inject pricing or metadata into a real asset.
+      const feedByContract = new Map(
+        tokens
+          .filter((token) => isB20ContractAddress(token.contract_address ?? null))
+          .map((token) => [(token.contract_address as string).toLowerCase(), token] as const),
       );
+      const navless = visible.filter((entry) => {
+        if (entry.zeroSupply) return false;
+        // Only fetch live DEX prices for held Tier 3 stocks so zero-balance long-tail rows stay free.
+        if (entry.tier === 3 && !((balances[entry.symbol] ?? 0) > 0)) return false;
+        const feed = feedByContract.get(entry.contractAddress.toLowerCase());
+        const nav = typeof feed?.nav_price === "number" ? feed.nav_price : entry.navPrice;
+        return nav == null;
+      });
+      const marketPrices = await catalogMarketPrices(navless);
+      const stocks = visible.map((entry) => {
+        const feedToken = feedByContract.get(entry.contractAddress.toLowerCase());
+        return hydrateCatalogStock(
+          entry,
+          feedToken,
+          balances[entry.symbol] ?? 0,
+          marketPrices.get(entry.symbol) ?? null,
+          SEED_FALLBACK_PRICE_BY_CONTRACT.get(entry.contractAddress.toLowerCase()) ?? null,
+        );
+      });
+      return {
+        stocks,
+        totalUsdValue: stocks.reduce((sum, stock) => sum + stock.usdValue, 0),
+        asOf: new Date().toISOString(),
+      };
     });
-    return Response.json({
-      stocks,
-      totalUsdValue: stocks.reduce((sum, stock) => sum + stock.usdValue, 0),
-      asOf: new Date().toISOString(),
-    });
+    return Response.json(payload);
   });
 }

@@ -8,6 +8,8 @@ import { toCatalogListEntry } from "@/lib/tokenized-stock-catalog";
 
 export const maxDuration = 15;
 
+let cachedListPayload: { syncedAt: number; entries: ReturnType<typeof toCatalogListEntry>[]; asOf: string } | null = null;
+
 /**
  * GET /api/tokenized-stock-catalog
  * The validated, tiered B20 asset catalog for the Manage Assets drawer and the portfolio list.
@@ -17,9 +19,12 @@ export const maxDuration = 15;
 export async function GET(request: Request) {
   return guarded("tokenized-stock-catalog", async () => {
     await connection();
-    // Public reference data, but the upstream sync fan-out makes abuse expensive: cap per-IP
-    // like every other read endpoint (the shared catalog cache absorbs the real traffic).
-    const limited = await limitRequest(`tokenized-stock-catalog:${clientIp(request.headers)}`, 60);
+    // Public reference data behind CDN s-maxage=300; use in-memory per-instance rate limiting
+    // (300/min per IP) so 100 users behind a shared NAT never hit false 429s or contend on
+    // Postgres rate_limits write locks during a cold cache miss.
+    const limited = await limitRequest(`tokenized-stock-catalog:${clientIp(request.headers)}`, 300, 60_000, {
+      storage: "memory",
+    });
     if (limited) return limited;
     if (mockMode()) {
       const sessionCookie = (await cookies()).get("fazer_mock_session")?.value;
@@ -28,13 +33,21 @@ export async function GET(request: Request) {
       }
     }
     const entries = await getTokenizedStockCatalog();
+    const syncedAt = catalogSyncedAt() || Date.now();
+    if (!cachedListPayload || cachedListPayload.syncedAt !== syncedAt) {
+      cachedListPayload = {
+        syncedAt,
+        entries: entries.map(toCatalogListEntry),
+        asOf: new Date(syncedAt).toISOString(),
+      };
+    }
     // List payload only: detail-heavy fields (description, ISINs, prospectus, first mint) stay
     // server-side for the future per-asset detail endpoint, so this response never carries
     // ~1MB of text the list UIs never render.
     return Response.json(
       {
-        entries: entries.map(toCatalogListEntry),
-        asOf: new Date(catalogSyncedAt() || Date.now()).toISOString(),
+        entries: cachedListPayload.entries,
+        asOf: cachedListPayload.asOf,
       },
       {
         headers: {

@@ -9,6 +9,7 @@ import {
   MAX_NOTIFICATIONS_PER_PAGE,
 } from "@/lib/notifications";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
+import { mockMode } from "@/lib/mock-mode";
 import { limitRequest } from "@/lib/rate-limit";
 import { networkModeFromRequest } from "@/lib/network-mode";
 import { requireUser } from "@/lib/session";
@@ -41,6 +42,13 @@ export async function GET(request: Request) {
         return apiError(400, "BAD_REQUEST", "limit must be an integer >= 1");
       }
       limit = Math.min(MAX_NOTIFICATIONS_PER_PAGE, n);
+    }
+
+    if (mockMode()) {
+      return Response.json(
+        { cursor: null, items: [], unreadCount: 0 },
+        { headers: PRIVATE_NO_STORE },
+      );
     }
 
     const user = await requireUser();
