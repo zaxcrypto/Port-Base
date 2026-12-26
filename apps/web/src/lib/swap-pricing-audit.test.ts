@@ -231,7 +231,7 @@ describe("swap safety wiring", () => {
     expect(executeRoute).toContain("minAcceptableBuyUnits(params.quotedBuyUnits");
     expect(executeRoute).toContain("loss.lossPct >= SWAP_HARD_BLOCK_LOSS_PCT");
     const callSites = executeRoute.match(/quotedBuyUnits: parseUnits\(quote\.buyAmount, buy\.decimals\)/g) ?? [];
-    expect(callSites.length).toBe(2);
+    expect(callSites.length).toBe(3);
     expect(executeRoute).toContain("resolveLiveSwapReferencePrices([params.sellSymbol, params.buySymbol])");
   });
 

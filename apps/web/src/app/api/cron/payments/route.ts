@@ -20,6 +20,8 @@ import { runRelayWorker } from "@/lib/relay";
 import { runClaimMentions, runReplyClaims, sendConfirmedClaimReplies } from "@/lib/reply-claims";
 import { escrowChain, trackingDeps } from "@/lib/services";
 import { runPaymentWorker } from "@/lib/tracking";
+import { sweepPendingBridgeMints } from "@/lib/bridge-sweeper";
+import { sweepPendingGatewayRows } from "@/lib/gateway-reconcile";
 import { xBearerToken } from "@/lib/x";
 import { botCredentials, fetchXUserById, postXReply, xBotEnv } from "@/lib/x-bot";
 import { searchXPosts } from "@/lib/x-users";
@@ -226,7 +228,14 @@ async function handleGet(request: Request) {
     sendAlerts(database, alertList, { webhookUrl: process.env.ALERT_WEBHOOK_URL }).then(() => ({})),
   );
 
-  const phases = { modes: modePasses, pruned, expiredChat, alerts };
+  const bridgeSweeps: Record<string, CronPhase<Awaited<ReturnType<typeof sweepPendingBridgeMints>>>> = {};
+  const gatewaySweeps: Record<string, CronPhase<Awaited<ReturnType<typeof sweepPendingGatewayRows>>>> = {};
+  for (const mode of NETWORK_MODES) {
+    bridgeSweeps[mode] = await runPhase(() => sweepPendingBridgeMints(mode));
+    gatewaySweeps[mode] = await runPhase(() => sweepPendingGatewayRows(database, mode));
+  }
+
+  const phases = { modes: modePasses, bridgeSweeps, gatewaySweeps, pruned, expiredChat, alerts };
   const flatPhases = Object.values(modePasses).flatMap((pass) => Object.values(pass));
   for (const result of flatPhases) {
     if (result && typeof result === "object" && "ok" in result && !result.ok) {

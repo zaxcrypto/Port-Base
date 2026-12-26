@@ -257,23 +257,15 @@ async function handlePost(request: Request) {
   }
 
   try {
-    // CCTP V2 attestations expire ~24h after the burn; re-attest by nonce instead of minting
-    // against a stale one, and let the next attempt refetch the refreshed attestation.
-    if (attestationLikelyExpired(transfer.createdAt)) {
-      const old = await fetchIrisV2Message(sourceCfg.domainId, transfer.burnTxHash, mode).catch(
-        () => null,
-      );
-      if (old?.eventNonce) {
-        await reattestCctpV2Attestation(old.eventNonce, mode);
-      }
-      return Response.json({
-        status: "pending",
-        message: "Circle attestation is being refreshed. Try again in a few moments.",
-      });
-    }
-
     const msg = await fetchIrisV2Message(sourceCfg.domainId, transfer.burnTxHash, mode);
     if (!msg || msg.status !== "complete" || !msg.message || !msg.attestation) {
+      if (attestationLikelyExpired(transfer.createdAt) && msg?.eventNonce) {
+        await reattestCctpV2Attestation(msg.eventNonce, mode);
+        return Response.json({
+          status: "pending",
+          message: "Circle attestation is being refreshed. Try again in a few moments.",
+        });
+      }
       return Response.json({
         status: "pending",
         message: "Circle attestation is still in progress. Try again in a few moments.",

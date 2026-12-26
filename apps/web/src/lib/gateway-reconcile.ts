@@ -4,11 +4,24 @@ import { db } from "@/db/client";
 import { gatewayDeposits, gatewayMints } from "@/db/schema";
 import { formatUsdc } from "@/lib/chain";
 import { cctpChainsForMode, type CctpChainId } from "@/lib/cctp";
-import { fetchGatewayBalances, relayGatewayMintOnDestination, relayGatewayMintOnSolana } from "@/lib/gateway";
+import { fetchGatewayBalances, relayGatewayMintOnDestination, relayGatewayMintOnSolana, submitGatewayTransfer } from "@/lib/gateway";
 import { notifySafe } from "@/lib/notifications";
 import { emitWalletBalanceEvent } from "@/lib/wallet-events";
 import { parseNetworkMode, type NetworkMode } from "@/lib/network-mode";
 import { isValidTxHash } from "@/lib/tx-verification";
+
+export const MAX_GATEWAY_MINT_RETRIES = 12;
+
+function isAttestationAlreadyUsedError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes("already used") ||
+    lower.includes("already minted") ||
+    lower.includes("used_transfer_spec_hash") ||
+    lower.includes("transfer spec hash already") ||
+    lower.includes("account already in use")
+  );
+}
 
 /**
  * Shared Gateway reconciliation (#audit): the one implementation both the cron sweep and the
@@ -62,18 +75,62 @@ export async function sweepPendingGatewayRows(
     }
   }
 
-const MAX_GATEWAY_MINT_RETRIES = 12;
+  // 1b. Reconcile stale `signed` mints (older than 2m) whose transfer submission timed out
+  // after persisting burnIntentJson + burnSignature so they can advance to `attested`.
+  const signedCutoff = new Date(Date.now() - 2 * 60_000);
+  const staleSignedMints = await database
+    .select()
+    .from(gatewayMints)
+    .where(
+      and(
+        eq(gatewayMints.networkMode, mode),
+        eq(gatewayMints.status, "signed"),
+        lt(gatewayMints.createdAt, signedCutoff),
+        lt(gatewayMints.retryCount, MAX_GATEWAY_MINT_RETRIES),
+      ),
+    )
+    .orderBy(asc(gatewayMints.createdAt))
+    .limit(10);
 
-function isAttestationAlreadyUsedError(msg: string): boolean {
-  const lower = msg.toLowerCase();
-  return (
-    lower.includes("already used") ||
-    lower.includes("already minted") ||
-    lower.includes("used_transfer_spec_hash") ||
-    lower.includes("transfer spec hash already") ||
-    lower.includes("account already in use")
-  );
-}
+  for (const mint of staleSignedMints) {
+    if (!mint.burnIntentJson || !mint.burnSignature) continue;
+    const [claimed] = await database
+      .update(gatewayMints)
+      .set({ retryCount: mint.retryCount + 1 })
+      .where(
+        and(
+          eq(gatewayMints.id, mint.id),
+          eq(gatewayMints.status, "signed"),
+          eq(gatewayMints.retryCount, mint.retryCount),
+        ),
+      )
+      .returning({ id: gatewayMints.id });
+    if (!claimed) continue;
+    try {
+      const burnIntent =
+        typeof mint.burnIntentJson === "string" ? JSON.parse(mint.burnIntentJson) : mint.burnIntentJson;
+      const res = await submitGatewayTransfer(
+        [{ burnIntent: burnIntent as Record<string, unknown>, signature: mint.burnSignature as Hex }],
+        { networkMode: mode },
+      );
+      await database
+        .update(gatewayMints)
+        .set({
+          status: "attested",
+          transferId: res.transferId,
+          attestation: res.attestation,
+          attestationSig: res.signature,
+          errorMessage: null,
+        })
+        .where(eq(gatewayMints.id, mint.id));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Signed mint reconciliation failed";
+      await database
+        .update(gatewayMints)
+        .set({ errorMessage: msg })
+        .where(eq(gatewayMints.id, mint.id));
+    }
+  }
 
   // 2. Retry any attested mints that did not finalize yet (non-forwarder)
   const pendingMints = await database

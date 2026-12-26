@@ -144,8 +144,8 @@ describe("vault UX source guards", () => {
   it("vault actions invalidate the per-user state cache after a confirmed transaction", () => {
     const action = read("src/app/api/vaults/action/route.ts");
     const invalidations = action.match(/invalidateVaultStateCache\(userId\)/g) ?? [];
-    // deposit + withdraw + borrow + repay
-    expect(invalidations.length).toBe(4);
+    // deposit + withdraw + borrow + collateral-only withdraw + repay
+    expect(invalidations.length).toBe(5);
   });
 
   it("every vault processing sheet uses the shared paired asset and Morpho logo visual", () => {

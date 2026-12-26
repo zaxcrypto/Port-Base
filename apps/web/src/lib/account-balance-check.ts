@@ -203,13 +203,18 @@ async function checkBaseMainnetExposure(
   checkedBaseAddresses: Set<string>,
 ): Promise<BaseExposureCheck> {
   const out: BaseExposureCheck = { items: [], hasActiveMorpho: false, hasUnpricedAssets: false };
-  const [walletRow] = await database
-    .select({ address: wallets.address })
-    .from(wallets)
-    .where(and(eq(wallets.userId, userId), eq(wallets.networkMode, "mainnet")))
-    .limit(1)
-    .catch(() => [] as Array<{ address: string }>);
-  const address = walletRow?.address;
+  let walletRow: { address: string } | undefined;
+  try {
+    [walletRow] = await database
+      .select({ address: wallets.address })
+      .from(wallets)
+      .where(and(eq(wallets.userId, userId), eq(wallets.networkMode, "mainnet")))
+      .limit(1);
+  } catch (err) {
+    throw unavailable("Failed to read mainnet wallet record", err);
+  }
+  const fallbackChecked = checkedBaseAddresses.values().next().value as string | undefined;
+  const address = walletRow?.address ?? fallbackChecked;
   if (!address || !isAddress(address)) return out;
   const userAddress = address as Address;
   const client = getBaseMainnetClient();

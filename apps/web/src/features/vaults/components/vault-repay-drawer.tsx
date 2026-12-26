@@ -32,6 +32,7 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [step, setStep] = useState<RepayStep>("input");
   const [amountStr, setAmountStr] = useState("");
+  const [isFullRepay, setIsFullRepay] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [repaidTx, setRepaidTx] = useState<{ amount: number; unlocked: number; remainingDebt: number; txHash: string; explorerUrl: string | null } | null>(null);
   const [receiveOpen, setReceiveOpen] = useState(false);
@@ -47,6 +48,7 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
     setPrevOpenKey(currentOpenKey);
     setStep("input");
     setAmountStr("");
+    setIsFullRepay(false);
     setErrorMsg("");
     setRepaidTx(null);
   }
@@ -56,17 +58,17 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
   const amount = parseFloat(amountStr) || 0;
   const borrowedUsdc = position?.borrowedUsdc ?? 0;
   const collateralShares = position?.collateralShares ?? 0;
-  const isFull = amount >= borrowedUsdc - 0.005;
-  const actualRepay = isFull ? borrowedUsdc : Math.min(amount, borrowedUsdc);
-  const ratio = borrowedUsdc > 0 ? actualRepay / borrowedUsdc : 0;
-  const unlockedShares = isFull
-    ? collateralShares
-    : collateralShares * ratio;
-  const valid = Boolean(position) && amount > 0 && amount <= borrowedUsdc + 1e-9 && amount <= walletUsdcBalance + 1e-9;
+  const zeroDebtCollateralOnly = borrowedUsdc <= 0 && collateralShares > 0;
+  const isFull = zeroDebtCollateralOnly || isFullRepay || (borrowedUsdc > 0 && amount >= borrowedUsdc - 0.005);
+  const actualRepay = zeroDebtCollateralOnly ? 0 : isFull ? borrowedUsdc : Math.min(amount, borrowedUsdc);
+  const unlockedShares = isFull ? collateralShares : 0;
+  const valid =
+    Boolean(position) &&
+    (zeroDebtCollateralOnly || (amount > 0 && amount <= borrowedUsdc + 1e-9 && amount <= walletUsdcBalance + 1e-9));
   const gasPreflight = useGasPreflight(
     "vault",
     "USDC",
-    valid ? String(actualRepay) : "",
+    valid ? String(zeroDebtCollateralOnly ? 0.01 : actualRepay) : "",
     Boolean(isOpen && step === "input" && valid),
     preflightNonce,
   );
@@ -74,23 +76,34 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
   if (!mounted || !position) return null;
 
   const inputError =
-    amount > borrowedUsdc + 1e-9
-      ? "Exceeds outstanding debt"
-      : amount > walletUsdcBalance + 1e-9
-        ? "Insufficient wallet USDC balance"
-        : null;
-  const inputHint = !inputError && amount <= 0 ? "Enter a repay amount" : null;
+    zeroDebtCollateralOnly
+      ? null
+      : amount > borrowedUsdc + 1e-9
+        ? "Exceeds outstanding debt"
+        : amount > walletUsdcBalance + 1e-9
+          ? "Insufficient wallet USDC balance"
+          : null;
+  const inputHint = !zeroDebtCollateralOnly && !inputError && amount <= 0 ? "Enter a repay amount" : null;
 
   const handleNumeric = (val: string) => {
     if (/^\d*\.?\d*$/.test(val)) {
       setAmountStr(val);
+      setIsFullRepay(false);
       setErrorMsg("");
     }
   };
 
   const setPct = (pct: number) => {
-    const floored = Math.floor(Math.min(position.borrowedUsdc, walletUsdcBalance) * pct * 100) / 100;
-    setAmountStr(floored > 0 ? floored.toFixed(2) : "");
+    const raw = Math.min(position.borrowedUsdc, walletUsdcBalance) * pct;
+    const isMax = pct >= 1 && walletUsdcBalance >= position.borrowedUsdc;
+    setIsFullRepay(isMax);
+    if (isMax) {
+      const exactSix = Math.floor(raw * 1_000_000) / 1_000_000;
+      setAmountStr(exactSix > 0 ? exactSix.toFixed(6).replace(/\.?0+$/, "") : "");
+    } else {
+      const floored = Math.floor(raw * 100) / 100;
+      setAmountStr(floored > 0 ? floored.toFixed(2) : "");
+    }
     setErrorMsg("");
   };
 
@@ -294,7 +307,13 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
               onClick={() => void handleConfirm()}
               className="h-12 w-full cursor-pointer rounded-full bg-theme-btn text-[15px] font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {valid && !gasPreflight ? "Checking gas..." : isFull && amount > 0 ? "Repay in Full" : "Confirm Repay"}
+              {valid && !gasPreflight
+                ? "Checking gas..."
+                : zeroDebtCollateralOnly
+                  ? "Withdraw Collateral"
+                  : isFull && amount > 0
+                    ? "Repay in Full"
+                    : "Confirm Repay"}
               </button>
             </div>
           </div>

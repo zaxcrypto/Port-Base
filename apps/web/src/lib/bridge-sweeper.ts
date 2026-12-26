@@ -81,23 +81,22 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
       const destCfg = chains[destChain];
       if (!sourceCfg || !destCfg) continue;
 
-      // CCTP V2 attestations die ~24h after the burn; a day-old one must be re-attested by nonce
-      // before the message can be fetched for relaying again.
-      if (attestationLikelyExpired(transfer.createdAt)) {
-        const old = await fetchIrisV2Message(sourceCfg.domainId, transfer.burnTxHash, mode).catch(
-          () => null,
-        );
-        if (old?.eventNonce) {
-          await reattestCctpV2Attestation(old.eventNonce, mode);
+      const msg = await fetchIrisV2Message(sourceCfg.domainId, transfer.burnTxHash, mode).catch(
+        () => null,
+      );
+
+      // Only re-attest when the transfer is >23h old AND Iris does not already have a complete
+      // attestation ready to mint - an unconditional early return on immutable `createdAt` would
+      // trap >23h transfers in an infinite re-attest loop. Actual on-chain expiry errors during
+      // relay still trigger re-attestation in the catch block below.
+      if ((!msg || msg.status !== "complete" || !msg.attestation) && attestationLikelyExpired(transfer.createdAt)) {
+        if (msg?.eventNonce) {
+          await reattestCctpV2Attestation(msg.eventNonce, mode);
         }
         await deferMintAttempt(transfer.burnTxHash, 10 * 60_000, mode);
         pending += 1;
         continue;
       }
-
-      const msg = await fetchIrisV2Message(sourceCfg.domainId, transfer.burnTxHash, mode).catch(
-        () => null,
-      );
 
       // Forwarded transfers: Circle performs the destination mint itself. forwardTxHash /
       // destinationMintTxHash signal a delivered mint; FAILED (or an attested burn with no forward

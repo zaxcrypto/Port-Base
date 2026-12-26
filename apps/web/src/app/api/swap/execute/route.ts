@@ -1041,6 +1041,8 @@ export async function POST(request: Request) {
           buySymbol: quote.buyToken,
           sellUnits: leg2UsdcUnits,
           slippageBps: quote.slippageBps,
+          quotedBuyUnits: parseUnits(quote.buyAmount, buy.decimals),
+          originalSlippageBps: quote.slippageBps,
           gasRoute: preflight.route,
           feeTransferCall: leg2FeeTransferCall,
           onUserOpHash: async (userOpHash) => {

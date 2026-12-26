@@ -313,6 +313,11 @@ export async function POST(request: Request) {
           onAuthorized: () => emitStep(3),
           onTxHash: (hash) => {
             broadcastedHash = hash;
+            void db()
+              .update(gatewayDeposits)
+              .set({ txHash: hash })
+              .where(eq(gatewayDeposits.id, depositRowId))
+              .catch(() => {});
           },
         });
       } catch (err) {

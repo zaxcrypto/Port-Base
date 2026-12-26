@@ -12,7 +12,7 @@ import {
   chainSyncShouldContinue,
   scheduleChainSyncJob,
 } from "@/lib/chain-sync-jobs";
-import { sweepPendingGatewayRows } from "@/lib/gateway-reconcile";
+import { MAX_GATEWAY_MINT_RETRIES, sweepPendingGatewayRows } from "@/lib/gateway-reconcile";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { qstashReceiver, verifyQstashRequest } from "@/lib/qstash";
 import { MAX_WEBHOOK_BODY_BYTES, readBodyCapped } from "@/lib/request-body";
@@ -71,9 +71,9 @@ async function handlePost(request: Request) {
       .where(
         and(
           eq(gatewayMints.networkMode, mode),
-          eq(gatewayMints.status, "attested"),
+          inArray(gatewayMints.status, ["signed", "attested"]),
           eq(gatewayMints.useForwarder, false),
-          lt(gatewayMints.retryCount, 5),
+          lt(gatewayMints.retryCount, MAX_GATEWAY_MINT_RETRIES),
         ),
       ),
   ]);
