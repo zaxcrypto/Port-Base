@@ -55,16 +55,18 @@ describe("gateway reconciliation invariants", () => {
     expect(isEvmTxHash(null)).toBe(false);
   });
 
-  it("attested mints carrying a real hash finalize without re-relaying a consumed attestation", async () => {
-    // Source-analysis: the early-finalize branch must precede the relay call so an already
-    // mined mint is never double-submitted (the second relay would revert on-chain).
+  it("attested mints carrying a real hash verify on-chain confirmation before finalizing or relaying", async () => {
+    // Source-analysis: the broadcast-verification branch must precede the relay call so a
+    // confirmed or still-pending mint is never double-submitted, while reverted/dropped hashes
+    // are cleared before retrying.
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const src = readFileSync(resolve(process.cwd(), "src/lib/gateway-reconcile.ts"), "utf8");
-    const hashBranch = src.indexOf("if (isValidTxHash(mint.mintTxHash))");
-    const relayCall = src.indexOf("relayGatewayMintOnDestination({");
+    const hashBranch = src.indexOf("if (mint.mintTxHash && isValidTxHash(mint.mintTxHash))");
+    const relayCall = src.indexOf("relayEvmFn({");
     expect(hashBranch).toBeGreaterThanOrEqual(0);
     expect(relayCall).toBeGreaterThan(hashBranch);
+    expect(src.slice(hashBranch, relayCall)).toContain('broadcastState === "confirmed"');
   });
 
   it("the history route triggers the sweep via after() so Refresh is a live reconciliation", async () => {
