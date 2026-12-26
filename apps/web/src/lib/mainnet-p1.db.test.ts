@@ -10,7 +10,6 @@ import { completePasskeyRecovery, cancelPasskeyRecovery, getPasskeyRecoveryStatu
 import { sweepPendingBridgeMints } from "./bridge-sweeper";
 
 let t: Awaited<ReturnType<typeof freshDatabase>>;
-vi.mock("@/db/client", async original => ({ ...await original<typeof import("@/db/client")>(), db: () => t.db }));
 vi.mock("@/lib/notifications", () => ({ notifySafe: vi.fn() }));
 vi.mock("@/lib/wallet-events", () => ({ emitWalletBalanceEvent: vi.fn() }));
 const rpc = vi.hoisted(() => ({
@@ -29,8 +28,15 @@ vi.mock("@/lib/cctp", async importOriginal => ({
 }));
 
 describeDb("P1 recovery and bridge serialization", () => {
-  beforeAll(async () => { t = await freshDatabase(2); });
-  afterAll(async () => { await t?.drop(); });
+  beforeAll(async () => {
+    t = await freshDatabase(2);
+    // Route concurrent dynamic imports and static consumers through the same real db() singleton.
+    vi.stubGlobal("__fazerDb", { db: t.db, pool: t.pool });
+  });
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    await t?.drop();
+  });
   async function seed() {
     const userId = randomUUID();
     await t.db.insert(users).values({ id: userId, name: "Test", email: userId + "@example.com" });
