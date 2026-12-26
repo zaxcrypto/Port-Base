@@ -2,7 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "@/components/dynamic-island-toast";
-import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
+import {
+  getActiveUserId,
+  getCallsEnabled,
+  onActiveUserChange,
+  onCallsEnabledChange,
+} from "@/lib/active-user";
 import { isExactAppLockExemptPath } from "@/lib/app-lock-state";
 import { callSignalAad, decryptCallSignal, encryptCallSignal, type CallSignalPayload } from "@/lib/chat-crypto";
 import {
@@ -424,8 +429,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     getConversationCryptoKey,
     subscribeChatEvents,
     activeConversationId,
+    callsEnabled: chatCallsEnabled,
   } = useChat();
   const activeSessionUserId = useSyncExternalStore(onActiveUserChange, getActiveUserId, () => null);
+  const sessionCallsEnabled = useSyncExternalStore(onCallsEnabledChange, getCallsEnabled, () => false);
+  const callsAllowed = sessionCallsEnabled || chatCallsEnabled;
   // ChatProvider only bootstraps E2EE (and populates chatUserId) once a chat surface opens, and
   // CallProvider mounts above SessionProvider in Providers. Falling back to the active-user store
   // keeps incoming call sync, push wakeups, and CallIsland live on /wallet before opening /chat.
@@ -1662,7 +1670,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   // Realtime recovery & ledger sync: detects missed incoming calls, mid-call hangups during mic
   // prompts or reloads, and post-refresh accepted calls that still need WebRTC setup.
   useEffect(() => {
-    if (!currentUserId) return;
+    if (!currentUserId || (!callsAllowed && !callRef.current)) return;
     let cancelled = false;
 
     let consecutivePollFailures = 0;
@@ -1881,7 +1889,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       unsubscribeCallNotifications();
       window.removeEventListener("fazer:call-push", onPushWake);
     };
-  }, [currentUserId, recordOutcome, requestSignals, showIncoming, stopTone, teardown]);
+  }, [callsAllowed, currentUserId, recordOutcome, requestSignals, showIncoming, stopTone, teardown]);
 
   // Instant OS push sync: ringing keeps the notification up, and every transition past it
   // (connecting, active, declined, ended, missed) closes it the moment the user acts anywhere.

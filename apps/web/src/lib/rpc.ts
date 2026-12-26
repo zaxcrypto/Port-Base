@@ -475,10 +475,10 @@ export async function getLogsChunked<T>(
   } catch (error) {
     if (toBlock - fromBlock + 1n <= LOG_MIN_SPAN) throw error;
     const mid = (fromBlock + toBlock) / 2n;
-    const [first, second] = await Promise.all([
-      getLogsChunked(fetchLogs, fromBlock, mid),
-      getLogsChunked(fetchLogs, mid + 1n, toBlock),
-    ]);
+    // Traverse split halves sequentially so a range-cap error never fans out 64+ concurrent
+    // eth_getLogs calls in 1ms and trips per-second 429 limits on Alchemy or public Base RPCs.
+    const first = await getLogsChunked(fetchLogs, fromBlock, mid);
+    const second = await getLogsChunked(fetchLogs, mid + 1n, toBlock);
     return [...first, ...second];
   }
 }
