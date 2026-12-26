@@ -30,7 +30,7 @@ import { emitWalletBalanceEvent } from "@/lib/wallet-events";
 import { invalidateBaseBalanceCache } from "@/lib/base-balances";
 import { requireUser } from "@/lib/session";
 import { requireAppLockReadAccess } from "@/lib/app-lock";
-import { BASE_USDC_ADDRESS, computeSwapLossPct, minAcceptableBuyUnits, SWAP_HARD_BLOCK_LOSS_PCT, toZeroXTokenAddress } from "@/lib/swap";
+import { BASE_USDC_ADDRESS, computeSwapLossPct, minAcceptableBuyUnits, splitSwapPlatformFee, SWAP_HARD_BLOCK_LOSS_PCT, toZeroXTokenAddress } from "@/lib/swap";
 import { resolveLiveSwapReferencePrices, swapAssetMeta } from "@/lib/swap-asset-server";
 import type { ApiErrorCode } from "@/lib/api/contract";
 import { claimSwapQuoteJti, isSwapQuoteJtiUsed, pruneExpiredSwapQuoteJtis, verifySwapQuoteToken } from "@/lib/swap-quote-token";
@@ -357,6 +357,10 @@ async function executeSingleHopSwap(params: {
   originalSlippageBps?: number;
   gasRoute: LiveGasRoute;
   feeTransferCall: SponsoredCall | null;
+  /** Optional Fazer 0.05% platform fee transfer when separate from `feeTransferCall`. */
+  platformFeeCall?: SponsoredCall | null;
+  /** Exact gas-reimbursement units for relayer top-up accounting (excludes platform fee). */
+  reimbursementUnits?: bigint;
 }): Promise<{ txHash: Hex; buyAmount: string; provider: string; routeDisplay?: string }> {
   const client = getBaseMainnetClient();
   let lastVenueTool: string | undefined;
@@ -452,11 +456,18 @@ async function executeSingleHopSwap(params: {
       overrideGasLimit: resolveSwapCallGasLimit(venue.gas),
     });
     if (params.feeTransferCall) calls.push({ ...params.feeTransferCall, overrideGasLimit: ERC20_CALL_GAS_LIMIT });
+    if (params.platformFeeCall) calls.push({ ...params.platformFeeCall, overrideGasLimit: ERC20_CALL_GAS_LIMIT });
+    const gasReimbursementUnits =
+      params.reimbursementUnits !== undefined
+        ? params.reimbursementUnits
+        : params.feeTransferCall
+          ? swapFeeCallUnits(params.feeTransferCall)
+          : 0n;
     const executed = await sendCdpSponsoredCalls({
       userId: params.userId,
       calls,
       gasRoute: params.gasRoute,
-      reimbursementUnits: params.feeTransferCall ? swapFeeCallUnits(params.feeTransferCall) : 0n,
+      reimbursementUnits: gasReimbursementUnits,
       trackAssetConfirmation: true,
     });
     return { txHash: executed.txHash, buyAmount: venue.buyAmount, provider: venue.provider, routeDisplay: venue.routeDisplay };
@@ -477,10 +488,16 @@ async function executeSingleHopSwap(params: {
     });
     // Top up gas before the retry quote is minted so it does not age during the transfer.
     if (params.gasRoute === "PAYMASTER_TOKEN_DEDUCT" && !(await isPaymasterSponsorshipLive().catch(() => false))) {
+      const retryReimbursementUnits =
+        params.reimbursementUnits !== undefined
+          ? params.reimbursementUnits
+          : params.feeTransferCall
+            ? swapFeeCallUnits(params.feeTransferCall)
+            : 0n;
       await sponsorSmartAccountGasFromRelayer({
         userId: params.userId,
         smartAccountAddress: params.smartAccountAddress,
-        reimbursementUnits: params.feeTransferCall ? swapFeeCallUnits(params.feeTransferCall) : 0n,
+        reimbursementUnits: retryReimbursementUnits,
       });
     }
     return prepareAndExecute(retrySlippageBps, lastVenueTool ? [lastVenueTool] : undefined);
@@ -847,6 +864,34 @@ export async function POST(request: Request) {
         ? { to: tokenAddress, data: encodeErc20Transfer(preflight.treasuryAddress, units) }
         : null;
 
+    // Collect Fazer's 0.05% (5 bps) swap platform fee atomically in the same UserOp batch.
+    // Deducted from gross `sellUnits` before routing so MAX (100% balance) swaps never revert.
+    const treasuryAddress = preflight.treasuryAddress;
+    const { netSellUnits: swapSellUnits, platformFeeUnits } = treasuryAddress
+      ? splitSwapPlatformFee(sellUnits)
+      : { netSellUnits: sellUnits, platformFeeUnits: 0n };
+    const sellIsNativeEth = sell.address.toLowerCase() === zeroAddress;
+    const gasFeeSameAsSellErc20 =
+      !sellIsNativeEth &&
+      preflight.route === "PAYMASTER_TOKEN_DEDUCT" &&
+      feeUnits > 0n &&
+      feeTokenAddress.toLowerCase() === (sell.address as Address).toLowerCase();
+    const buildTreasuryTransfer = (includeGas: boolean): SponsoredCall | null => {
+      if (!treasuryAddress) return null;
+      const gasPart = includeGas ? feeUnits : 0n;
+      if (gasFeeSameAsSellErc20) {
+        const total = gasPart + platformFeeUnits;
+        return total > 0n ? { to: sell.address as Address, data: encodeErc20Transfer(treasuryAddress, total) } : null;
+      }
+      return buildFeeTransferCall(feeTokenAddress, gasPart);
+    };
+    const separatePlatformFeeCall: SponsoredCall | null =
+      treasuryAddress && platformFeeUnits > 0n && !gasFeeSameAsSellErc20
+        ? sellIsNativeEth
+          ? { to: treasuryAddress, value: platformFeeUnits }
+          : { to: sell.address as Address, data: encodeErc20Transfer(treasuryAddress, platformFeeUnits) }
+        : null;
+
     // Every non-returning branch assigns this before the receipt insert below; the initial
     // value only satisfies TS definite-assignment across the nested try/catch legs.
     let executedTxHash: Hex = "0x0";
@@ -868,12 +913,14 @@ export async function POST(request: Request) {
           buyAddress: buy.address as Address,
           sellSymbol: quote.sellToken,
           buySymbol: quote.buyToken,
-          sellUnits,
+          sellUnits: swapSellUnits,
           slippageBps: quote.slippageBps,
           quotedBuyUnits: parseUnits(quote.buyAmount, buy.decimals),
           originalSlippageBps: quote.slippageBps,
           gasRoute: preflight.route,
-          feeTransferCall: buildFeeTransferCall(feeTokenAddress, feeUnits),
+          feeTransferCall: buildTreasuryTransfer(true),
+          platformFeeCall: separatePlatformFeeCall,
+          reimbursementUnits: feeUnits,
         });
         executedTxHash = direct.txHash;
         fundsMoved = true;
@@ -917,10 +964,12 @@ export async function POST(request: Request) {
           buyAddress: BASE_USDC_ADDRESS as Address,
           sellSymbol: quote.sellToken,
           buySymbol: "USDC",
-          sellUnits,
+          sellUnits: swapSellUnits,
           slippageBps: quote.slippageBps,
           gasRoute: preflight.route,
-          feeTransferCall: preflight.gasFeeTokenSymbol === "USDC" ? null : buildFeeTransferCall(feeTokenAddress, feeUnits),
+          feeTransferCall: buildTreasuryTransfer(preflight.gasFeeTokenSymbol !== "USDC"),
+          platformFeeCall: separatePlatformFeeCall,
+          reimbursementUnits: preflight.gasFeeTokenSymbol === "USDC" ? 0n : feeUnits,
         });
       } catch (error) {
         if (error instanceof BaseConfirmationPending) return swapPendingConfirmationResponse(error);
@@ -1013,12 +1062,14 @@ export async function POST(request: Request) {
           buyAddress: buy.address as Address,
           sellSymbol: quote.sellToken,
           buySymbol: quote.buyToken,
-          sellUnits,
+          sellUnits: swapSellUnits,
           slippageBps: quote.slippageBps,
           quotedBuyUnits: parseUnits(quote.buyAmount, buy.decimals),
           originalSlippageBps: quote.slippageBps,
           gasRoute: preflight.route,
-          feeTransferCall: buildFeeTransferCall(feeTokenAddress, feeUnits),
+          feeTransferCall: buildTreasuryTransfer(true),
+          platformFeeCall: separatePlatformFeeCall,
+          reimbursementUnits: feeUnits,
         });
         executedTxHash = executed.txHash;
         fundsMoved = true;

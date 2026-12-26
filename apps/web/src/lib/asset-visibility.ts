@@ -1,8 +1,15 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
 import { scopedUserKey } from "@/lib/user-scoped-key";
+
+const ASSET_VISIBILITY_API = "/api/settings/asset-visibility";
+
+let hydratedUserId: string | null = null;
+let hydratingUserId: string | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSave: { userId: string; prefs: VisibilityPrefs } | null = null;
 
 /**
  * Asset visibility preferences: which portfolio rows the user has explicitly chosen to show or
@@ -144,9 +151,72 @@ export function resolveAssetVisibility(key: string, defaultEnabled: boolean, pre
   return defaultEnabled;
 }
 
+function serializePrefs(prefs: VisibilityPrefs): string {
+  return JSON.stringify({ hidden: [...prefs.hidden].sort(), shown: [...prefs.shown].sort() });
+}
+
+function scheduleServerSave(userId: string, prefs: VisibilityPrefs): void {
+  if (typeof window === "undefined" || typeof fetch !== "function" || typeof window.setTimeout !== "function") return;
+  pendingSave = { userId, prefs };
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    const job = pendingSave;
+    pendingSave = null;
+    if (!job || getActiveUserId() !== job.userId) return;
+    void fetch(ASSET_VISIBILITY_API, {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ hidden: [...job.prefs.hidden], shown: [...job.prefs.shown] }),
+    }).catch(() => {
+      // Local cache still holds the user's choice; next toggle or session retries.
+    });
+  }, 250);
+}
+
 /**
- * Flips one key's effective visibility for the active user, persisting the explicit override so
- * it survives catalog default changes and reloads.
+ * Hydrates the active user's visibility prefs from `/api/settings/asset-visibility` once per
+ * user per page session so enabled/hidden stocks stay synced across devices and restarts.
+ * If the server has never stored prefs yet (`null`) and localStorage already has overrides,
+ * pushes them up once to migrate existing users seamlessly.
+ */
+export async function syncAssetVisibilityFromServer(userId: string | null = getActiveUserId()): Promise<void> {
+  if (!userId || typeof window === "undefined" || typeof fetch !== "function") return;
+  if (hydratedUserId === userId || hydratingUserId === userId) return;
+  hydratingUserId = userId;
+  try {
+    const res = await fetch(ASSET_VISIBILITY_API, { credentials: "same-origin", cache: "no-store" });
+    if (!res.ok) return;
+    const data = (await res.json().catch(() => null)) as { prefs?: { hidden?: unknown; shown?: unknown } | null } | null;
+    if (!data || getActiveUserId() !== userId) return;
+    hydratedUserId = userId;
+    if (data.prefs === null || data.prefs === undefined) {
+      const local = readVisibilityPrefs(userId);
+      if (local.hidden.size > 0 || local.shown.size > 0) {
+        scheduleServerSave(userId, local);
+      }
+      return;
+    }
+    const serverPrefs: VisibilityPrefs = {
+      hidden: normalizeSet(asStringSet(data.prefs.hidden)),
+      shown: normalizeSet(asStringSet(data.prefs.shown)),
+    };
+    const local = readVisibilityPrefs(userId);
+    if (serializePrefs(local) !== serializePrefs(serverPrefs)) {
+      writeVisibilityPrefs(userId, serverPrefs);
+      emitVisibilityChanged();
+    }
+  } catch {
+    // Offline or transient error: keep localStorage cache intact and retry on next mount.
+  } finally {
+    if (hydratingUserId === userId) hydratingUserId = null;
+  }
+}
+
+/**
+ * Flips one key's effective visibility for the active user, persisting the explicit override in
+ * both localStorage (instant UI) and the server database (cross-device sync).
  */
 export function toggleAssetVisibility(key: string, defaultEnabled = true): void {
   if (isVisibilityLocked(key)) return;
@@ -163,8 +233,10 @@ export function toggleAssetVisibility(key: string, defaultEnabled = true): void 
   } else {
     shown.add(key);
   }
-  writeVisibilityPrefs(userId, { hidden, shown });
+  const next = { hidden, shown };
+  writeVisibilityPrefs(userId, next);
   emitVisibilityChanged();
+  scheduleServerSave(userId, next);
 }
 
 /** Legacy helper: true when a key is explicitly hidden (chain rows predate the tri-state store). */
@@ -191,6 +263,13 @@ export function useAssetVisibility() {
     () => readVisibilityPrefs(getActiveUserId()),
     () => EMPTY_PREFS,
   );
+  useEffect(() => {
+    const uid = getActiveUserId();
+    if (uid) void syncAssetVisibilityFromServer(uid);
+    return onActiveUserChange((nextUserId) => {
+      if (nextUserId) void syncAssetVisibilityFromServer(nextUserId);
+    });
+  }, []);
   const isVisible = useCallback(
     (key: string, defaultEnabled = true) => resolveAssetVisibility(key, defaultEnabled, prefs),
     [prefs],
@@ -206,6 +285,13 @@ export function clearHiddenAssetsForActiveUser(): void {
   const userId = getActiveUserId();
   if (!userId || typeof window === "undefined") return;
   snapshotCache = null;
+  if (hydratedUserId === userId) hydratedUserId = null;
+  if (hydratingUserId === userId) hydratingUserId = null;
+  if (saveTimer !== null && pendingSave?.userId === userId) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    pendingSave = null;
+  }
   window.localStorage.removeItem(scopedUserKey(userId, VISIBILITY_PREFS_SUFFIX));
   emitVisibilityChanged();
 }

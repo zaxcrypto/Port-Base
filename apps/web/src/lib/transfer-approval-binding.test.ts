@@ -281,9 +281,9 @@ describe("asset-send source guards", () => {
     expect(src).toContain("assetBound ? amount : sendQuote?.walletDebitUsdc || amount");
   });
 
-  it("chat-pay-wizard binds the symbol for non-USDC sends", () => {
+  it("chat-pay-wizard binds the selected token for sends", () => {
     const src = readFileSync("src/features/chat/chat-pay-wizard.tsx", "utf8");
-    expect(src).toContain('{ token: selectedToken }');
+    expect(src).toContain("token: selectedToken");
   });
 
   it("swap execute passes the sell token through to the approval binding", () => {

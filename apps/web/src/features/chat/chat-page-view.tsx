@@ -145,6 +145,7 @@ export function ChatPageView({
     conversationsLoadError,
     refreshConversations,
     settings,
+    callsEnabled,
     blockedUsers,
     sendMessage,
     resendMessage,
@@ -912,11 +913,21 @@ export function ChatPageView({
                   <button
                     type="button"
                     onClick={() => {
+                      if (!callsEnabled) {
+                        toast.info("Voice calls coming soon");
+                        return;
+                      }
                       setIsCallConfirmOpen(true);
                     }}
-                    className="size-9 rounded-full flex items-center justify-center text-foreground hover:bg-muted active:scale-95 transition-all cursor-pointer"
-                    title={`Call ${activeConversation.friend.name}`}
-                    aria-label="Call"
+                    className={cn(
+                      "size-9 rounded-full flex items-center justify-center transition-all cursor-pointer",
+                      callsEnabled
+                        ? "text-foreground hover:bg-muted active:scale-95"
+                        : "text-muted-foreground opacity-40 hover:opacity-55",
+                    )}
+                    title={callsEnabled ? `Call ${activeConversation.friend.name}` : "Voice calls coming soon"}
+                    aria-label={callsEnabled ? "Call" : "Voice calls coming soon"}
+                    aria-disabled={!callsEnabled}
                   >
                     <Phone className="size-4.5 stroke-[2.2]" />
                   </button>
@@ -3429,6 +3440,10 @@ export function ChatPageView({
           }}
           onStartCall={() => {
             setIsContactProfileOpen(false);
+            if (!callsEnabled) {
+              toast.info("Voice calls coming soon");
+              return;
+            }
             if (activeConversation) setIsCallConfirmOpen(true);
           }}
           onSearchInChat={() => {

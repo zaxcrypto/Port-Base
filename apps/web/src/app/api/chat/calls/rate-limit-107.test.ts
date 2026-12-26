@@ -62,6 +62,13 @@ vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("@/db/client", () => ({ db: () => state.db, ensureDbWarm: async () => {} }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => state.getUser() }));
 vi.mock("@/lib/mock-mode", () => ({ mockMode: () => false }));
+vi.mock("@/lib/runtime-config", () => ({
+  getRuntimeConfig: async () => ({
+    callsGlobalEnabled: true,
+    callsAdminEnabled: true,
+  }),
+  isCallAccessAllowed: () => true,
+}));
 vi.mock("@/lib/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/env")>();
   return {

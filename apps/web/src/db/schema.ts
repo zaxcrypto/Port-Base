@@ -80,6 +80,10 @@ export const appRuntimeConfig = pgTable(
     id: text("id").notNull().default("default").primaryKey(),
     defaultNetworkMode: text("default_network_mode", { enum: NETWORK_MODES }).$type<NetworkMode>(),
     mainnetAccessMode: text("mainnet_access_mode", { enum: MAINNET_ACCESS_MODES }).$type<MainnetAccessMode>(),
+    /** Whether voice calls are enabled for all users (default false - coming soon). */
+    callsGlobalEnabled: boolean("calls_global_enabled").notNull().default(false),
+    /** Whether voice calls are enabled for admin users (default true for admin testing). */
+    callsAdminEnabled: boolean("calls_admin_enabled").notNull().default(true),
     updatedAt: updatedAt(),
   },
   (t) => [
@@ -627,6 +631,8 @@ export const settings = pgTable(
     appLockTimeoutMinutes: integer("app_lock_timeout_minutes").notNull().default(30),
     /** When false, the public X-profile endpoint reports this user's pending funds as hidden (extension widget). */
     showPublicPendingOnX: boolean("show_public_pending_on_x").notNull().default(true),
+    /** Per-user asset visibility overrides ({ hidden, shown }), synced across devices. */
+    assetVisibilityPrefs: jsonb("asset_visibility_prefs").$type<{ hidden: string[]; shown: string[] }>(),
     updatedAt: updatedAt(),
   },
   (t) => [

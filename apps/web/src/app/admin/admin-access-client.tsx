@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, KeyRound, Plus, RefreshCw, Ticket, Trash2 } from "lucide-react";
+import { Check, Copy, KeyRound, Phone, Plus, RefreshCw, ShieldCheck, Ticket, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Group, Row, RowIcon } from "@/app/(app)/settings/rows";
 import { toast } from "@/components/dynamic-island-toast";
@@ -13,11 +13,15 @@ interface AdminAccessData {
   config: {
     defaultNetworkMode: NetworkModeValue | null;
     mainnetAccessMode: AccessModeValue | null;
+    callsGlobalEnabled: boolean;
+    callsAdminEnabled: boolean;
     updatedAt: string | null;
   };
   effective: {
     defaultNetworkMode: NetworkModeValue;
     mainnetAccessMode: AccessModeValue;
+    callsGlobalEnabled: boolean;
+    callsAdminEnabled: boolean;
     envDefaultNetworkMode: NetworkModeValue;
     envMainnetAccessMode: AccessModeValue;
   };
@@ -298,6 +302,57 @@ export function AdminAccessClient() {
               options={[
                 { value: "private", label: "Private" },
                 { value: "public", label: "Public" },
+              ]}
+            />
+          }
+        />
+      </Group>
+
+      <Group id="voice-calls-access" title="Voice Calls">
+        <Row
+          icon={<RowIcon icon={Phone} />}
+          label={<span className="truncate block">Enable Call access (Global users)</span>}
+          hint="Allow all signed-in users to place voice calls in chat."
+          expandable
+          end={
+            <SegmentedPair
+              ariaLabel="Enable Call access for global users"
+              value={data.effective.callsGlobalEnabled ? "on" : "off"}
+              disabled={savingKey === "callsGlobalEnabled"}
+              onSelect={(val) =>
+                void putConfig(
+                  { callsGlobalEnabled: val === "on" },
+                  "callsGlobalEnabled",
+                  `Global voice calls ${val === "on" ? "enabled" : "disabled"}`,
+                )
+              }
+              options={[
+                { value: "off", label: "Off" },
+                { value: "on", label: "On" },
+              ]}
+            />
+          }
+        />
+        <Row
+          icon={<RowIcon icon={ShieldCheck} />}
+          label={<span className="truncate block">Enable Call access (Admins)</span>}
+          hint="Allow admin accounts to test voice calls while global access is off."
+          expandable
+          end={
+            <SegmentedPair
+              ariaLabel="Enable Call access for admins"
+              value={data.effective.callsAdminEnabled ? "on" : "off"}
+              disabled={savingKey === "callsAdminEnabled"}
+              onSelect={(val) =>
+                void putConfig(
+                  { callsAdminEnabled: val === "on" },
+                  "callsAdminEnabled",
+                  `Admin voice calls ${val === "on" ? "enabled" : "disabled"}`,
+                )
+              }
+              options={[
+                { value: "off", label: "Off" },
+                { value: "on", label: "On" },
               ]}
             />
           }

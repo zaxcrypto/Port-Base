@@ -32,12 +32,11 @@ export function fazerSendFeeBps(mode: NetworkMode, chain?: CctpChainId): bigint 
 
 /**
  * THE single knob for Fazer's claim fee on unlinked social escrow claims on mainnet, in basis
- * points: 5 = 0.05%. To raise it to 0.1% change this one number to 10n (or set the
- * FAZER_CLAIM_FEE_BPS env var to any integer up to MAX_FEE_BPS). It is deducted from the escrow
- * deposit at claim time: `claim()` sends it to treasury, `refund()` returns it to the sender.
- * Testnet and Arc claims are always free.
+ * points: 0 = 0% FREE by default so recipients receive the full amount (senders already paid
+ * the 0.05% send fee once). Set the FAZER_CLAIM_FEE_BPS env var to any integer up to MAX_FEE_BPS
+ * if a claim fee is ever re-enabled. Testnet and Arc claims are always free.
  */
-export const FAZER_MAINNET_CLAIM_FEE_BPS = 5n;
+export const FAZER_MAINNET_CLAIM_FEE_BPS = 0n;
 
 /**
  * The claim fee in bps for an unlinked social escrow claim. Mainnet charges

@@ -11,10 +11,33 @@ export type RuntimeConfig = {
   defaultNetworkMode: NetworkMode | null;
   /** "private" keeps mainnet behind the invite-code gate, "public" opens it. Null falls back to PRIVATE_BETA_ENABLED. */
   mainnetAccessMode: MainnetAccessMode | null;
+  /** Whether voice calls are enabled globally for all users (default false). */
+  callsGlobalEnabled: boolean;
+  /** Whether voice calls are enabled for admin users (default true). */
+  callsAdminEnabled: boolean;
   updatedAt: Date | null;
 };
 
-const EMPTY_CONFIG: RuntimeConfig = { defaultNetworkMode: null, mainnetAccessMode: null, updatedAt: null };
+const EMPTY_CONFIG: RuntimeConfig = {
+  defaultNetworkMode: null,
+  mainnetAccessMode: null,
+  callsGlobalEnabled: false,
+  callsAdminEnabled: true,
+  updatedAt: null,
+};
+
+/**
+ * Resolves whether a given user can initiate voice calls under the active runtime toggles.
+ * Admins respect `callsAdminEnabled || callsGlobalEnabled` (so turning both off lets an admin
+ * test the non-admin "coming soon" state, while turning global on opens calls for everyone).
+ */
+export function isCallAccessAllowed(
+  config: Pick<RuntimeConfig, "callsGlobalEnabled" | "callsAdminEnabled">,
+  isAdmin: boolean,
+): boolean {
+  if (config.callsGlobalEnabled) return true;
+  return isAdmin && config.callsAdminEnabled;
+}
 
 /**
  * One row read worldwide, so a short per-instance cache keeps hot paths (/api/me, settings reads)
@@ -47,7 +70,13 @@ export async function getRuntimeConfig(database: Database): Promise<RuntimeConfi
     return EMPTY_CONFIG;
   }
   const config: RuntimeConfig = row
-    ? { defaultNetworkMode: row.defaultNetworkMode, mainnetAccessMode: row.mainnetAccessMode, updatedAt: row.updatedAt }
+    ? {
+        defaultNetworkMode: row.defaultNetworkMode,
+        mainnetAccessMode: row.mainnetAccessMode,
+        callsGlobalEnabled: row.callsGlobalEnabled ?? false,
+        callsAdminEnabled: row.callsAdminEnabled ?? true,
+        updatedAt: row.updatedAt,
+      }
     : EMPTY_CONFIG;
   cachedConfig = { config, until: Date.now() + RUNTIME_CONFIG_TTL_MS };
   return config;
@@ -65,11 +94,18 @@ export async function resolveRuntimeDefaultNetworkMode(database: Database): Prom
 /** Writes the runtime toggles in one upsert; null clears a value back to its env fallback. */
 export async function writeRuntimeConfig(
   database: Database,
-  patch: { defaultNetworkMode?: NetworkMode | null; mainnetAccessMode?: MainnetAccessMode | null },
+  patch: {
+    defaultNetworkMode?: NetworkMode | null;
+    mainnetAccessMode?: MainnetAccessMode | null;
+    callsGlobalEnabled?: boolean;
+    callsAdminEnabled?: boolean;
+  },
 ): Promise<RuntimeConfig> {
   const set: Record<string, unknown> = {};
   if (patch.defaultNetworkMode !== undefined) set.defaultNetworkMode = patch.defaultNetworkMode;
   if (patch.mainnetAccessMode !== undefined) set.mainnetAccessMode = patch.mainnetAccessMode;
+  if (patch.callsGlobalEnabled !== undefined) set.callsGlobalEnabled = patch.callsGlobalEnabled;
+  if (patch.callsAdminEnabled !== undefined) set.callsAdminEnabled = patch.callsAdminEnabled;
   if (Object.keys(set).length === 0) return getRuntimeConfig(database);
   await database
     .insert(appRuntimeConfig)

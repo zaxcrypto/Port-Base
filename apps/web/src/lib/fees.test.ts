@@ -83,9 +83,9 @@ describe("mainnet send fee (single constant)", () => {
 });
 
 describe("mainnet claim fee (configurable)", () => {
-  it("defaults to 5 bps (0.05%) on Base mainnet and 0 on Arc and testnet", () => {
-    expect(FAZER_MAINNET_CLAIM_FEE_BPS).toBe(5n);
-    expect(fazerClaimFeeBps("mainnet", "base", {})).toBe(5n);
+  it("defaults to 0 bps (free for recipients) on Base mainnet, Arc, and testnet", () => {
+    expect(FAZER_MAINNET_CLAIM_FEE_BPS).toBe(0n);
+    expect(fazerClaimFeeBps("mainnet", "base", {})).toBe(0n);
     expect(fazerClaimFeeBps("mainnet", "arc", {})).toBe(0n);
     expect(fazerClaimFeeBps("testnet", "base", {})).toBe(0n);
     expect(fazerClaimFeeBps("testnet", "arc", {})).toBe(0n);
@@ -101,16 +101,20 @@ describe("mainnet claim fee (configurable)", () => {
     expect(fazerClaimFeeBps("testnet", "base", { FAZER_CLAIM_FEE_BPS: "50" })).toBe(0n);
   });
 
-  it("computeClaimFee splits gross into fee and net, and stays safe on zero", () => {
+  it("computeClaimFee returns 0 by default and splits gross when env override is set", () => {
     expect(computeClaimFee(100_000_000n, "mainnet", "base", {})).toEqual({
-      feeBps: 5n,
-      feeUnits: 50_000n,
-      netUnits: 99_950_000n,
+      feeBps: 0n,
+      feeUnits: 0n,
+      netUnits: 100_000_000n,
     });
     expect(computeClaimFee(0n, "mainnet", "base", {})).toEqual({ feeBps: 0n, feeUnits: 0n, netUnits: 0n });
     expect(computeClaimFee(-5n, "mainnet", "base", {})).toEqual({ feeBps: 0n, feeUnits: 0n, netUnits: 0n });
-    expect(computeClaimFee(1_999n, "mainnet", "base", {}).feeUnits).toBe(0n);
-    expect(computeClaimFee(50_000n, "testnet", "base", {}).feeUnits).toBe(0n);
-    expect(computeClaimFee(100_000_000n, "mainnet", "base", { FAZER_CLAIM_FEE_BPS: "10" }).feeUnits).toBe(100_000n);
+    expect(computeClaimFee(1_999n, "mainnet", "base", { FAZER_CLAIM_FEE_BPS: "5" }).feeUnits).toBe(0n);
+    expect(computeClaimFee(50_000n, "testnet", "base", { FAZER_CLAIM_FEE_BPS: "10" }).feeUnits).toBe(0n);
+    expect(computeClaimFee(100_000_000n, "mainnet", "base", { FAZER_CLAIM_FEE_BPS: "10" })).toEqual({
+      feeBps: 10n,
+      feeUnits: 100_000n,
+      netUnits: 99_900_000n,
+    });
   });
 });

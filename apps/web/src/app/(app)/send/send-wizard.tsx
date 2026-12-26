@@ -89,6 +89,8 @@ import {
   overlayBalanceSlotState,
   sendAssetDecimals,
 } from "@/lib/send-asset-options";
+import { assetVisibilityKeyForAsset, useAssetVisibility } from "@/lib/asset-visibility";
+import { useTokenizedStockCatalog } from "@/lib/use-tokenized-stock-catalog";
 import { useTokenizedStocks } from "@/lib/use-tokenized-stocks";
 import { formatStockAmount, TOKENIZED_STOCKS_CHANGED_EVENT } from "@/lib/tokenized-stocks";
 import { bareTickerOf } from "@/lib/tokenized-stock-catalog";
@@ -788,6 +790,15 @@ export function SendWizard({
       setStep("fazer-chain");
     }
   };
+  const { isVisible: isAssetVisible } = useAssetVisibility();
+  const stockCatalog = useTokenizedStockCatalog(isMainnetSend && (!focusedPay || sessionReady));
+  const defaultEnabledBySymbol = useMemo(() => {
+    const map = new Map<string, boolean>();
+    for (const entry of stockCatalog.entries) {
+      map.set(entry.symbol.toUpperCase(), entry.defaultEnabled);
+    }
+    return map;
+  }, [stockCatalog.entries]);
   const { stocks: tokenizedStocks, loading: tokenizedStocksLoading } = useTokenizedStocks(isMainnetSend && (!focusedPay || sessionReady));
   const selectedStock = tokenizedStocks.find((stock) => stock.symbol === selectedToken) ?? null;
   const activeEthBalance = wallet?.ethBalance !== undefined ? Number(wallet.ethBalance) : 0;
@@ -850,7 +861,14 @@ export function SendWizard({
     { symbol: "USDC", name: "USD Coin", icon: getInlineTokenIcon("USDC", "/tokens/usdc.svg"), balance: usdcAssetBalance, price: 1 },
     { symbol: "ETH", name: "Ethereum", icon: getInlineTokenIcon("ETH", "/tokens/eth.svg"), balance: activeEthBalance, price: ethPrice },
     ...tokenizedStocks
-      .filter((stock) => stock.contractAddress !== null && !stock.zeroSupply)
+      .filter((stock) => {
+        if (stock.contractAddress === null || stock.zeroSupply) return false;
+        // Always show held balances and the active selection; hide zero-balance disabled stocks
+        // to match Portfolio and Swap visibility preferences.
+        if (stock.balance > 0 || stock.symbol === selectedToken) return true;
+        const defaultEnabled = defaultEnabledBySymbol.get(stock.symbol.toUpperCase()) ?? true;
+        return isAssetVisible(assetVisibilityKeyForAsset(stock.symbol), defaultEnabled);
+      })
       .map((stock) => ({
         symbol: stock.symbol,
         bare: stock.bareSymbol,

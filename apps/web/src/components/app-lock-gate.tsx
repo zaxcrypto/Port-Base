@@ -169,6 +169,10 @@ export function AppLockGate({
   const [view, setView] = useState<GateView>(() => {
     if (serverLockState !== "locked") return "checking";
     const methods = serverMethods ?? DEFAULT_APP_LOCK_METHODS;
+    // Defer locking the view while passkey is enrolled so SSR (where WebAuthn is unavailable)
+    // never freezes `view` to "pin" and flashes PIN for 2-3s before /status returns.
+    // `effectiveView` resolves `lockViewFor(methods, webAuthnOk)` directly on hydration.
+    if (methods.passkey) return "checking";
     return lockViewFor(methods, webAuthnOk);
   });
   const [createPinStep, setCreatePinStep] = useState<"enter" | "confirm">("enter");

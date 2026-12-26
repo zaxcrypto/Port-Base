@@ -62,7 +62,7 @@ describe("ClaimedReceipt fee rows on Base Mainnet", () => {
     // The network fee row may never show the old "0.00 USDC" placeholder; the Fazer fee shows its rate.
     expect(html).not.toMatch(/>0\.00 USDC</);
     expect(html).not.toContain("Free · Sponsored");
-    expect(html).toContain("(0.05%)");
+    expect(html).toContain("Free · 0%");
   });
 
   it("renders the live gas and claim fee when the status API provides them", () => {
@@ -113,7 +113,7 @@ describe("ClaimedReceipt never shows a non-USDC asset as USDC", () => {
     it(`settled receipt renders ${symbol} and never the string USDC`, () => {
       const html = renderToStaticMarkup(receipt(symbol, true));
       expect(html).toContain(`0.001012 ${symbol} delivered to 0x1234…abcd on Base.`);
-      expect(html).toContain(`${symbol} (0.05%)`);
+      expect(html).toContain("Free · 0%");
       expect(html).not.toContain("USDC");
     });
 
