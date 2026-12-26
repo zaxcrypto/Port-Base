@@ -9,7 +9,7 @@ describe("Arc Studio audit quick-win security fixes (#129, #131, #145, #155)", (
     expect(readSrc("app/api/asset-detail/route.ts")).toContain("limitRequest(`asset-detail:${clientIp(request.headers)}`, 60)");
     expect(readSrc("app/api/asset-activity/route.ts")).toContain("limitRequest(`asset-activity:${clientIp(request.headers)}`, 90)");
     expect(readSrc("app/api/tokenized-stock-catalog/route.ts")).toContain(
-      "limitRequest(`tokenized-stock-catalog:${clientIp(request.headers)}`, 60)",
+      "limitRequest(`tokenized-stock-catalog:${clientIp(request.headers)}`, 300, 60_000",
     );
   });
 
