@@ -1,5 +1,7 @@
 "use client";
 
+import { isConfirming } from "@/lib/submission";
+import { pendingBase, rememberBase } from "@/components/base-submission";
 import { usePathname } from "next/navigation";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { dedupedJsonMeta } from "@/lib/api/shared-fetch";
@@ -49,8 +51,10 @@ import type {
   VaultTransaction,
 } from "./types";
 
-export interface VaultActionResult {
-  success: boolean;
+export type VaultActionResult = {
+  success: false; pending: true; userOpHash?: string; demoRef: ""; txHash?: never; explorerUrl?: never;
+} | {
+  success: boolean; pending?: false;
   demoRef: string;
   /** Live mainnet mode: the confirmed Base transaction hash. */
   txHash?: string;
@@ -330,6 +334,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const vaultApprover = useApproval({ passkeyOnly: onAnotherSite });
 
   const postAction = useCallback(async (payload: Record<string, unknown>, approval: Approval | null = null): Promise<VaultActionResult> => {
+    const owner = getActiveUserId();
+    if (networkMode === "mainnet" && payload.idempotencyKey && (!owner || pendingBase("vault"))) {
+      throw new Error("Check the pending vault action before submitting.");
+    }
     suppressNextDepositToast(30_000);
     const res = await fetchWithMfaStepUp(
       "/api/vaults/action",
@@ -342,8 +350,12 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       "Confirm Vault Action",
     );
     const body = (await res.json().catch(() => null)) as
-      | { ok?: boolean; demoRef?: string; txHash?: string; explorerUrl?: string; state?: VaultStateResponse; error?: { code?: string; message?: string } | string; message?: string }
+      | { ok?: boolean; userOpHash?: string; demoRef?: string; txHash?: string; explorerUrl?: string; state?: VaultStateResponse; error?: { code?: string; message?: string } | string; message?: string }
       | null;
+    if (res.ok && isConfirming(res.status, body)) {
+      rememberBase("vault", owner, { idempotencyKey: String(payload.idempotencyKey), userOpHash: body?.userOpHash });
+      return { success: false, pending: true, userOpHash: body?.userOpHash, demoRef: "" };
+    }
     if (!res.ok || !body?.ok) {
       const message =
         typeof body?.error === "object" && body.error?.message ? body.error.message :

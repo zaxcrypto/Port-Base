@@ -1,3 +1,4 @@
+import { pendingSubmission } from "@/lib/submission";
 import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
 import { isAddress, zeroAddress, type Address } from "viem";
@@ -424,9 +425,7 @@ networkMode,
       await consumeRelayerGas(gasRes.reservationId, { actualWei: estimatedRelayerWei }).catch(() => {});
       return Response.json(
         {
-          status: "pending_confirmation",
-          userOpHash: outcome.userOpHash,
-          txHash: outcome.userOpHash,
+          ...pendingSubmission(outcome.userOpHash),
           chain,
           to,
           amount,

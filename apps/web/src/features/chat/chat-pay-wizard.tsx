@@ -1,5 +1,6 @@
 "use client";
 
+import { isConfirming } from "@/lib/submission";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -42,7 +43,7 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<{ amount: string; txHash: string; token: string; networkFee: string; fazerFee: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ pending: boolean; amount: string; txHash: string; token: string; networkFee: string; fazerFee: string } | null>(null);
   const [quoteState, setQuoteState] = useState<
     { key: string; status: "loading" } | { key: string; status: "ready"; quote: SendQuoteResult } | { key: string; status: "error" } | null
   >(null);
@@ -168,16 +169,19 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
               json?.error?.message ?? "Payment failed.",
             );
           }
-          return json;
+          return { ...json, pending: isConfirming(res.status, json) };
         },
       );
 
-      const txHash = result?.transfer?.txHash ?? result?.txHash ?? "";
+      const pending = result?.pending === true || result?.transfer?.status === "pending";
+      const txHash = pending ? "" : result?.transfer?.txHash ?? result?.txHash ?? "";
       const transferId = result?.transfer?.id ?? result?.transferId;
       // Flip to the success view right away, the money moved. Posting the encrypted
       // payment bubble into the chat is best-effort background work: the wizard never
       // sits on a spinner while that round-trip finishes.
+      if (!pending && !txHash && (isMainnet || !transferId)) throw new Error("Missing payment reference.");
       setReceipt({
+        pending,
         amount: Number(normalizedAmount).toFixed(2),
         txHash,
         token: selectedToken,
@@ -188,6 +192,7 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
       setError(null);
       // Resync the cached remaining limit once, the server just reserved this spend.
       void spendSettings.reload();
+      if (pending) return;
       void sendPaymentMessage(conversation.id, {
         amount: Number(normalizedAmount).toFixed(2),
         token: selectedToken,
@@ -304,14 +309,15 @@ export function ChatPayWizard({ isOpen, onClose, conversation }: ChatPayWizardPr
             <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-2 sm:px-6">
               <FazerReceiptCard
                 showHeader={false}
-                title="Successfully Sent"
-                subtitle={<>{receipt.amount} {receipt.token} sent to @{conversation.friend.handle.replace(/^@/, "")}</>}
+                status={receipt.pending ? "pending" : "confirmed"}
+                title={receipt.pending ? "Submitted - Confirming" : "Successfully Sent"}
+                subtitle={<>{receipt.amount} {receipt.token} {receipt.pending ? "to" : "sent to"} @{conversation.friend.handle.replace(/^@/, "")}</>}
                 network={{ name: networkMode === "testnet" ? "Arc Testnet" : "Base", icon: networkMode === "testnet" ? "/brand/arc.svg" : "/brand/base.svg" }}
                 networkFee={receipt.networkFee}
                 fazerFee={receipt.fazerFee}
                 txHash={{ hash: receipt.txHash, explorerUrl: receipt.txHash ? txUrl(receipt.txHash, primaryChainIdForMode(networkMode), networkMode) : null }}
                 expandedRows={[
-                  { label: "Recipient Received", value: <>{receipt.amount} {receipt.token}</> },
+                  { label: receipt.pending ? "Recipient Amount" : "Recipient Received", value: <>{receipt.amount} {receipt.token}</> },
                   { label: "Sent to", value: <>@{conversation.friend.handle.replace(/^@/, "")}</> },
                   { label: "Timestamp", value: new Date().toLocaleString() },
                 ]}

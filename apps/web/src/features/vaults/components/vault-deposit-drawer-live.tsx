@@ -1,5 +1,6 @@
 "use client";
 
+import { BaseSubmission, useBaseSubmission } from "@/components/base-submission";
 import Image from "next/image";
 import { useState, useSyncExternalStore } from "react";
 import { DrawerPortal } from "@/components/drawer-shell";
@@ -61,6 +62,8 @@ export function LiveVaultDepositDrawer({
   // Deterministic gas pre-flight: the confirm button stays disabled until this answers.
   const gasPreflight = useGasPreflight("vault", "USDC", amountStr, step === "review", preflightNonce);
 
+  const pendingKey = useBaseSubmission("vault");
+  if (mounted && isOpen && pendingKey) return <BaseSubmission kind="vault" idempotencyKey={pendingKey} onClose={onClose} />;
   if (!mounted || !vault) return null;
 
   const currentPos = positions.find((p) => p.vaultId === vault.id);
@@ -109,6 +112,10 @@ export function LiveVaultDepositDrawer({
     try {
       const projectedTotal = currentPosValue + parsedAmount;
       const res = await deposit(vault.id, parsedAmount, gasPreflight && gasPreflight.route !== "INSUFFICIENT_GAS" ? gasPreflight.route : undefined);
+      if (res.pending) {
+        setStep("input");
+        return;
+      }
       setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null, newTotalPosition: projectedTotal });
       clearFlowState(scopedFlowKey(FLOW_KEYS.vault));
       notifyAssetActivityChanged();

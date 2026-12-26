@@ -1,3 +1,5 @@
+import { verifiedSwapProceeds } from "@/lib/swap-proceeds";
+import { pendingSubmission, pendingFingerprint } from "@/lib/submission";
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { connection } from "next/server";
@@ -166,14 +168,13 @@ function swapExecutionFailureResponse(error: unknown): Response {
   return apiError(502, "UPSTREAM", message);
 }
 
-function swapPendingConfirmationResponse(err: BaseConfirmationPending, message?: string): Response {
+function swapPendingConfirmationResponse(err: BaseConfirmationPending, stage: "leg1" | "leg2" | "swap", message?: string): Response {
   log.warn("swap/execute confirmation pending", { userOpHash: err.userOpHash });
   return Response.json(
     {
       ok: true,
-      pending: true,
-      status: "pending",
-      userOpHash: err.userOpHash,
+      ...pendingSubmission(err.userOpHash),
+      stage,
       message:
         message ??
         "Your swap was submitted on Base and is still confirming on-chain. Check Activity before retrying.",
@@ -363,7 +364,7 @@ async function executeSingleHopSwap(params: {
   reimbursementUnits?: bigint;
   /** Invoked immediately after `sendUserOperation` returns a `userOpHash`, before waiting for confirmation. */
   onUserOpHash?: (userOpHash: Hex) => Promise<void> | void;
-}): Promise<{ txHash: Hex; buyAmount: string; provider: string; routeDisplay?: string }> {
+}): Promise<{ txHash: Hex; userOpHash: Hex; buyAmount: string; provider: string; routeDisplay?: string }> {
   const client = getBaseMainnetClient();
   let lastVenueTool: string | undefined;
 
@@ -473,7 +474,7 @@ async function executeSingleHopSwap(params: {
       trackAssetConfirmation: true,
       onUserOpHash: params.onUserOpHash,
     });
-    return { txHash: executed.txHash, buyAmount: venue.buyAmount, provider: venue.provider, routeDisplay: venue.routeDisplay };
+    return { txHash: executed.txHash, userOpHash: executed.userOpHash, buyAmount: venue.buyAmount, provider: venue.provider, routeDisplay: venue.routeDisplay };
   };
 
   try {
@@ -695,9 +696,9 @@ export async function POST(request: Request) {
       parsed.data.idempotencyKey && /^[0-9a-fA-F-]{36}$/.test(parsed.data.idempotencyKey)
         ? parsed.data.idempotencyKey
         : null;
+    const gateFingerprint = `swap:${quote.sellToken}:${quote.buyToken}:${quote.sellAmount}`;
     let gateRowId: string | null = null;
     if (uuidKey) {
-      const gateFingerprint = `swap:${quote.sellToken}:${quote.buyToken}:${quote.sellAmount}`;
       const sellMetaGate = swapAssetMeta(quote.sellToken);
       // A sell token without a contract address (a stock not yet deployed) can never execute
       // on-chain, and the empty string would violate the payments token-address format check.
@@ -742,6 +743,7 @@ export async function POST(request: Request) {
         return apiError(500, "INTERNAL", "Swap could not be started. Please try again.");
       }
       if (inserted.length === 0) {
+        if (spend.reserved) await releaseReservedSpend(db(), user.id, spendEnvelopeUnits, spend.dayUtc, "mainnet");
         const [existing] = await db()
           .select()
           .from(payments)
@@ -779,6 +781,16 @@ export async function POST(request: Request) {
     // True once any leg of the swap actually executed on-chain: a failed response after that
     // point must neither release the daily-limit envelope (the money really left) nor free the
     // idempotency gate (a retry would sell again).
+    const confirming = async (error: BaseConfirmationPending, stage: "leg1" | "leg2" | "swap", message?: string) => {
+      if (gateRowId) {
+        await db().update(payments).set({
+          txHash: error.userOpHash,
+          requestFingerprint: pendingFingerprint(`${gateFingerprint}:gate`, stage, spend, spendEnvelopeUnits),
+        }).where(eq(payments.id, gateRowId))
+          .catch(() => log.error("swap pending write failed", { gateRowId }));
+      }
+      return swapPendingConfirmationResponse(error, stage, message);
+    };
     let fundsMoved = false;
     const releaseSpend = async (res: Response): Promise<Response> => {
       if (!res.ok) {
@@ -936,7 +948,7 @@ export async function POST(request: Request) {
         settledRouteDisplay = direct.routeDisplay;
         directStockToStockSettled = true;
       } catch (directError) {
-        if (directError instanceof BaseConfirmationPending) return swapPendingConfirmationResponse(directError);
+        if (directError instanceof BaseConfirmationPending) return confirming(directError, "swap");
         if (!isQuoteRouteError(directError)) return releaseSpend(swapExecutionFailureResponse(directError));
         log.warn("swap/execute direct stock-to-stock route unavailable; falling back to two legs", {
           reason: directError.message.slice(0, 160),
@@ -945,24 +957,7 @@ export async function POST(request: Request) {
     }
 
     if (isStockToStock && !directStockToStockSettled) {
-      const readUsdcBalance = async (): Promise<bigint> =>
-        getBaseMainnetClient().readContract({
-          address: BASE_USDC_ADDRESS as Address,
-          abi: erc20Abi,
-          functionName: "balanceOf",
-          args: [smartAccountAddress],
-        });
-
-      let usdcBefore: bigint;
-      try {
-        usdcBefore = await readUsdcBalance();
-      } catch (error) {
-        log.error("swap/execute usdc pre-balance read failed", {
-          error: error instanceof Error ? error.message.slice(0, 200) : String(error),
-        });
-        return releaseSpend(apiError(502, "UPSTREAM", "Could not measure your USDC balance on-chain. No swap was executed; refresh and try again."));
-      }
-      let leg1: { txHash: Hex; buyAmount: string; provider: string; routeDisplay?: string };
+      let leg1: { txHash: Hex; userOpHash: Hex; buyAmount: string; provider: string; routeDisplay?: string };
       try {
         leg1 = await executeSingleHopSwap({
           userId: user.id,
@@ -983,45 +978,30 @@ export async function POST(request: Request) {
           reimbursementUnits: preflight.gasFeeTokenSymbol === "USDC" ? 0n : feeUnits,
         });
       } catch (error) {
-        if (error instanceof BaseConfirmationPending) return swapPendingConfirmationResponse(error);
+        if (error instanceof BaseConfirmationPending) return confirming(error, "leg1");
         if (isQuoteRouteError(error)) return releaseSpend(quoteFailureResponse(error));
         return releaseSpend(swapExecutionFailureResponse(error));
       }
       fundsMoved = true;
 
-      let usdcAfter: bigint;
-      try {
-        usdcAfter = await readUsdcBalance();
-      } catch (error) {
-        log.error("swap/execute usdc post-balance read failed", {
-          error: error instanceof Error ? error.message.slice(0, 200) : String(error),
-        });
-        return releaseSpend(apiError(
-          422,
-          "CONFLICT",
-          `Step 1 completed: your ${quote.sellToken} was converted to USDC and is safely in your wallet. The exact USDC amount could not be measured, so the second leg to ${quote.buyToken} was not attempted.`,
-        ));
-      }
-      let leg2UsdcUnits = usdcAfter > usdcBefore ? usdcAfter - usdcBefore : BigInt(leg1.buyAmount || "0");
+      const proceeds = await getBaseMainnetClient().getTransactionReceipt({ hash: leg1.txHash })
+        .then((receipt) => verifiedSwapProceeds(receipt, leg1, smartAccountAddress, BASE_USDC_ADDRESS))
+        .catch(() => 0n);
+      const usdcFee = preflight.gasFeeTokenSymbol === "USDC" ? feeUnits : 0n;
+      const leg2UsdcUnits = proceeds - usdcFee;
       if (leg2UsdcUnits <= 0n) {
-        return releaseSpend(apiError(
-          422,
-          "CONFLICT",
-          "Step 1 completed, but no measurable USDC delta was detected on-chain. Your funds remain in your wallet; refresh and try again.",
-        ));
-      }
-
-      let leg2FeeTransferCall: SponsoredCall | null = null;
-      if (feeUnits > 0n) {
-        if (preflight.gasFeeTokenSymbol === "USDC") {
-          if (leg2UsdcUnits > feeUnits) {
-            if (usdcAfter < leg2UsdcUnits + feeUnits) {
-              leg2UsdcUnits -= feeUnits;
-            }
-            leg2FeeTransferCall = buildFeeTransferCall(BASE_USDC_ADDRESS as Address, feeUnits);
-          }
+        if (gateRowId) {
+          await db().update(payments).set({
+            status: "failed", failureReason: "partial_leg1", txHash: leg1.txHash,
+          }).where(eq(payments.id, gateRowId))
+            .catch(() => log.error("swap partial write failed", { gateRowId }));
         }
+        return Response.json({
+          status: "partial", stage: "leg1", leg1TxHash: leg1.txHash,
+          message: "Step 1 completed. Check your USDC balance. Step 2 was not submitted.",
+        });
       }
+      const leg2FeeTransferCall = usdcFee > 0n ? buildFeeTransferCall(BASE_USDC_ADDRESS as Address, usdcFee) : null;
 
       if (preflight.route === "PAYMASTER_TOKEN_DEDUCT" && !(await isPaymasterSponsorshipLive().catch(() => false))) {
         await sponsorSmartAccountGasFromRelayer({
@@ -1057,8 +1037,8 @@ export async function POST(request: Request) {
         settledRouteDisplay = leg2.routeDisplay;
       } catch (error) {
         if (error instanceof BaseConfirmationPending) {
-          return swapPendingConfirmationResponse(
-            error,
+          return confirming(
+            error, "leg2",
             `Step 1 completed and step 2 to ${quote.buyToken} was submitted on Base and is still confirming on-chain. Check Activity before retrying.`,
           );
         }
@@ -1098,7 +1078,7 @@ export async function POST(request: Request) {
         settledProvider = executed.provider;
         settledRouteDisplay = executed.routeDisplay;
       } catch (error) {
-        if (error instanceof BaseConfirmationPending) return swapPendingConfirmationResponse(error);
+        if (error instanceof BaseConfirmationPending) return confirming(error, "swap");
         if (isQuoteRouteError(error)) return releaseSpend(quoteFailureResponse(error));
         return releaseSpend(swapExecutionFailureResponse(error));
       }

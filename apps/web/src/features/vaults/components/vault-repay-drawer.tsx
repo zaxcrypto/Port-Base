@@ -1,5 +1,6 @@
 "use client";
 
+import { BaseSubmission, useBaseSubmission } from "@/components/base-submission";
 import Image from "next/image";
 import { useState, useSyncExternalStore } from "react";
 import { DrawerPortal } from "@/components/drawer-shell";
@@ -73,6 +74,8 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
     preflightNonce,
   );
 
+  const pendingKey = useBaseSubmission("vault");
+  if (mounted && isOpen && pendingKey) return <BaseSubmission kind="vault" idempotencyKey={pendingKey} onClose={onClose} />;
   if (!mounted || !position) return null;
 
   const inputError =
@@ -117,6 +120,10 @@ export function VaultRepayDrawer({ position, isOpen, onClose }: VaultRepayDrawer
     try {
       const projectedRemainingDebt = isFull ? 0 : Math.max(0, borrowedUsdc - actualRepay);
       const res = await repay(position.id, actualRepay, isFull, gasPreflight?.route);
+      if (res.pending) {
+        setStep("input");
+        return;
+      }
       setRepaidTx({ amount: actualRepay, unlocked: unlockedShares, remainingDebt: projectedRemainingDebt, txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
       notifyAssetActivityChanged();
       setStep("success");

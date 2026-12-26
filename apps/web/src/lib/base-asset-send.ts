@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { erc20Abi, isAddress, zeroAddress, type Address, type Hex } from "viem";
 import { db } from "@/db/client";
-import { fazerTransfers } from "@/db/schema";
+import { pendingSubmission } from "./submission";
+import { cryptoTransfers, fazerTransfers } from "@/db/schema";
 import { authEnv } from "@/lib/auth";
 import { BaseConfirmationPending } from "./base-confirmation";
 import { encodeErc20Transfer, getBaseMainnetClient, getOrCreateCdpSmartAccount, isCdpConfigured, sendCdpSponsoredCalls } from "@/lib/cdp";
@@ -382,11 +383,18 @@ export async function executeBaseAssetSend(params: BaseAssetSendParams): Promise
     txHash = (await sendCdpSponsoredCalls({
       userId: params.userId, calls, gasRoute: preflight.route,
       reimbursementUnits: sendReimbursementUnits, trackAssetConfirmation: true,
+      onUserOpHash: async (hash) => {
+        if (forFazer) {
+          await db().update(fazerTransfers).set({ txHash: hash }).where(eq(fazerTransfers.id, transferRowId));
+        } else {
+          await db().update(cryptoTransfers).set({ txHash: hash }).where(eq(cryptoTransfers.id, transferRowId));
+        }
+      },
     })).txHash;
   } catch (err) {
     if (err instanceof BaseConfirmationPending) {
       log.warn("base asset confirmation pending", { transferRowId, userOpHash: err.userOpHash });
-      return apiError(409, "CONFLICT", "Confirmation pending. Check Activity before sending again.");
+      return Response.json(pendingSubmission(err.userOpHash), { status: 202 });
     }
     const message = err instanceof Error ? err.message : "The transfer failed to execute.";
     await markFailed("The transfer failed to execute.");

@@ -115,6 +115,7 @@ import {
   FAZER_UNIFIED_STATE_BROADCAST,
   isAllowedProxyRequest,
   isIframeHostSenderUrl,
+  asWalletSnapshot,
   isWalletSnapshotFresh,
   mergeUnifiedState,
   SESSION_SWR_TTL_MS,
@@ -308,7 +309,8 @@ async function commitUnifiedPatch(patch: FazerUnifiedStatePatch): Promise<FazerU
 
 function normalizeSyncWallet(
   raw: unknown,
-  addressFallback: string | null,
+  mode: SyncNetworkMode,
+  userId: string | null,
   etag: string | null,
   fetchedAt: number,
 ): WalletBalanceSnapshot | null {
@@ -320,27 +322,11 @@ function normalizeSyncWallet(
       ? w.balance
       : null;
   if (!totalUsdc || !/^\d+(?:\.\d{1,6})?$/.test(totalUsdc)) return null;
-  const balancesRaw = typeof w.balancesByChain === "object" && w.balancesByChain !== null
-    ? (w.balancesByChain as Record<string, unknown>)
-    : {};
-  const balancesByChain: Record<string, number> = {};
-  for (const [chain, value] of Object.entries(balancesRaw)) {
-    if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
-      balancesByChain[chain] = value;
-    }
-  }
-  if (Object.keys(balancesByChain).length === 0) {
-    const parsed = Number(totalUsdc);
-    balancesByChain.arc = Number.isFinite(parsed) ? parsed : 0;
-  }
-  return {
-    balancesByChain,
-    totalUsdc,
-    defaultChain: typeof w.defaultChain === "string" ? w.defaultChain : "arc",
-    address: typeof w.address === "string" ? w.address : addressFallback,
-    fetchedAt,
-    etag,
-  };
+  const chain = mode === "mainnet" ? "base" : "arc";
+  return asWalletSnapshot({
+    ...w, totalUsdc, userId, fetchedAt, etag,
+    balancesByChain: w.balancesByChain === undefined ? { [chain]: Number(totalUsdc) } : w.balancesByChain,
+  }, chain, userId);
 }
 
 async function syncUnifiedFromServer(
@@ -362,7 +348,8 @@ async function syncUnifiedFromServer(
     return unifiedState;
   }
 
-  return unifiedSingleFlight.run(`ext-sync:${targetMode}`, async () => {
+  const owner = unifiedState.auth.userId;
+  return unifiedSingleFlight.run(`ext-sync:${targetMode}:${owner}`, async () => {
     const reqHeaders: Record<string, string> = {
       accept: "application/json",
     };
@@ -381,6 +368,7 @@ async function syncUnifiedFromServer(
         signal: AbortSignal.timeout(10_000),
         headers: reqHeaders,
       });
+      if (owner !== unifiedState.auth.userId) return unifiedState;
       const fetchedAt = Date.now();
       if (res.status === 304) {
         syncBackoffAttempt = 0;
@@ -415,7 +403,7 @@ async function syncUnifiedFromServer(
         body.networkMode === "testnet" || body.networkMode === "mainnet" ? body.networkMode : targetMode;
       const responseEtag = res.headers.get("etag");
       const snapshot = body.auth?.authenticated
-        ? normalizeSyncWallet(body.wallet, null, responseEtag, fetchedAt)
+        ? normalizeSyncWallet(body.wallet, resolvedMode, body.auth.userId ?? null, responseEtag, fetchedAt)
         : null;
       const nextAppLockLocked = body.appLock?.locked;
       if (typeof nextAppLockLocked === "boolean") {
@@ -436,7 +424,7 @@ async function syncUnifiedFromServer(
           ? { appLock: { locked: nextAppLockLocked, updatedAt: fetchedAt } }
           : {}),
         networkMode: resolvedMode,
-        ...(snapshot ? { wallets: { [resolvedMode]: snapshot } } : {}),
+        wallets: { [resolvedMode]: snapshot },
         etag: responseEtag,
       });
       if (synced.auth.authenticated && !synced.appLock.locked && typeof body.vapidPublicKey === "string") {
@@ -542,11 +530,11 @@ async function handleProxyRequest(message: {
         void mirrorAppLockSyncHintToServerTruth(chrome.storage.local, locked, statusAt);
       }
       if (res.ok && method === "GET" && path.split("?")[0] === "/api/wallet" && data && typeof data === "object") {
-        const snap = normalizeSyncWallet((data as { wallet?: unknown }).wallet, null, etag, Date.now());
-        if (snap) {
+        const snap = normalizeSyncWallet((data as { wallet?: unknown }).wallet, mode, unifiedState.auth.userId, etag, Date.now());
+        if (snap?.address && snap.address === unifiedState.wallets[mode]?.address) {
           // The snapshot lands under the requested mode's key only: a wallet READ must never
           // move the global mode - that is what fed the mainnet<->testnet ping-pong.
-          void commitUnifiedPatch({ auth: { authenticated: true }, wallets: { [mode]: snap } });
+          void commitUnifiedPatch({ wallets: { [mode]: snap }, etag: null });
         }
       }
       if (res.ok && method === "POST" && /^\/api\/verify\/intents\/[^/]+\/execute$/.test(path.split("?")[0] ?? "")) {

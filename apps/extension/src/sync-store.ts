@@ -28,6 +28,7 @@ export interface NetworkModeIntent {
 }
 
 export interface WalletBalanceSnapshot {
+  userId?: string;
   balancesByChain: Record<string, number>;
   totalUsdc: string;
   defaultChain: string;
@@ -123,23 +124,24 @@ function asNonNegativeNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
-function asWalletSnapshot(value: unknown, fallbackChain: "base" | "arc" = "base"): WalletBalanceSnapshot | null {
+export function asWalletSnapshot(value: unknown, fallbackChain: "base" | "arc", userId: string | null): WalletBalanceSnapshot | null {
   if (typeof value !== "object" || value === null) return null;
   const raw = value as Record<string, unknown>;
   if (typeof raw.totalUsdc !== "string" || !/^\d+(?:\.\d{1,6})?$/.test(raw.totalUsdc)) return null;
   const rawBalances = typeof raw.balancesByChain === "object" && raw.balancesByChain !== null
     ? (raw.balancesByChain as Record<string, unknown>)
     : {};
-  const balancesByChain: Record<string, number> = {};
-  for (const [chain, amount] of Object.entries(rawBalances)) {
-    if (/^[a-z0-9-]{2,24}$/i.test(chain) && typeof amount === "number" && Number.isFinite(amount) && amount >= 0) {
-      balancesByChain[chain] = amount;
-    }
-  }
+  const total = Number(raw.totalUsdc);
+  if (!userId || raw.userId !== userId || !Number.isFinite(total) ||
+      (raw.defaultChain !== undefined && raw.defaultChain !== fallbackChain) ||
+      (raw.blockchain !== undefined && (fallbackChain === "base" ? raw.blockchain !== "BASE" :
+        raw.blockchain !== "ARC" && raw.blockchain !== "ARC-TESTNET")) ||
+      Object.keys(rawBalances).length !== 1 || rawBalances[fallbackChain] !== total) return null;
   return {
-    balancesByChain,
+    userId,
+    balancesByChain: { [fallbackChain]: total },
     totalUsdc: raw.totalUsdc,
-    defaultChain: asNullableString(raw.defaultChain, 32) ?? fallbackChain,
+    defaultChain: fallbackChain,
     address: asNullableString(raw.address, 66),
     fetchedAt: asNonNegativeNumber(raw.fetchedAt, 0),
     etag: asNullableString(raw.etag, 128),
@@ -160,6 +162,9 @@ export function asUnifiedState(value: unknown): FazerUnifiedState {
   const rawWallets = typeof raw.wallets === "object" && raw.wallets !== null ? (raw.wallets as Record<string, unknown>) : {};
   const authenticated = rawAuth.authenticated === true;
   const locked = rawLock.locked === true;
+  const owner = authenticated && !locked ? asNullableString(rawAuth.userId, 128) : null;
+  const mainnet = asWalletSnapshot(rawWallets.mainnet, "base", owner);
+  const testnet = asWalletSnapshot(rawWallets.testnet, "arc", owner);
   const networkMode = raw.networkMode === "testnet" ? "testnet" : "mainnet";
 
   return {
@@ -185,10 +190,10 @@ export function asUnifiedState(value: unknown): FazerUnifiedState {
     // A locked or signed-out snapshot never rehydrates wallet balances or the sync etag:
     // cached money data must not survive App Lock in chrome.storage.local.
     wallets: {
-      mainnet: authenticated && !locked ? asWalletSnapshot(rawWallets.mainnet, "base") : null,
-      testnet: authenticated && !locked ? asWalletSnapshot(rawWallets.testnet, "arc") : null,
+      mainnet,
+      testnet,
     },
-    etag: authenticated && !locked ? asNullableString(raw.etag, 128) : null,
+    etag: (networkMode === "mainnet" ? mainnet : testnet) ? asNullableString(raw.etag, 128) : null,
     revision: asNonNegativeNumber(raw.revision, 0),
     updatedAt: asNonNegativeNumber(raw.updatedAt, 0),
   };
@@ -304,23 +309,23 @@ export function mergeUnifiedState(
 
   // Engaging App Lock wipes cached wallet balances exactly like sign-out or an account
   // switch, so commitUnifiedPatch scrubs them from memory and chrome.storage.local at once.
-  const baseWallets = !nextAuthAuthenticated || switchedUser || nextLocked
+  const nextModeStamp = resolveNextModeStamp(current, patch);
+  const nextNetworkMode = nextModeStamp.mode;
+  const owner = patch.auth?.userId === undefined ? current.auth.userId : patch.auth.userId;
+  const baseWallets = nextNetworkMode !== current.networkMode || !nextAuthAuthenticated || switchedUser || nextLocked
     ? { mainnet: null, testnet: null }
     : current.wallets;
 
   const nextMainnet = !nextAuthAuthenticated || nextLocked
     ? null
     : patch.wallets && "mainnet" in patch.wallets
-      ? asWalletSnapshot(patch.wallets.mainnet, "base")
+      ? asWalletSnapshot(patch.wallets.mainnet, "base", owner)
       : baseWallets.mainnet;
   const nextTestnet = !nextAuthAuthenticated || nextLocked
     ? null
     : patch.wallets && "testnet" in patch.wallets
-      ? asWalletSnapshot(patch.wallets.testnet, "arc")
+      ? asWalletSnapshot(patch.wallets.testnet, "arc", owner)
       : baseWallets.testnet;
-
-  const nextModeStamp = resolveNextModeStamp(current, patch);
-  const nextNetworkMode = nextModeStamp.mode;
 
   const nextState: FazerUnifiedState = {
     auth: {
@@ -346,7 +351,7 @@ export function mergeUnifiedState(
       mainnet: nextMainnet,
       testnet: nextTestnet,
     },
-    etag: !nextAuthAuthenticated || switchedUser || nextLocked ? null : (patch.etag !== undefined ? patch.etag : current.etag),
+    etag: nextNetworkMode !== current.networkMode || !nextAuthAuthenticated || switchedUser || nextLocked ? null : (patch.etag !== undefined ? patch.etag : current.etag),
     revision: current.revision + 1,
     updatedAt: now,
   };

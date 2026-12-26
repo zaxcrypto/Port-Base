@@ -1,5 +1,6 @@
 "use client";
 
+import { BaseSubmission, useBaseSubmission } from "@/components/base-submission";
 import Image from "next/image";
 import { useState, useSyncExternalStore } from "react";
 import { DrawerPortal } from "@/components/drawer-shell";
@@ -66,6 +67,8 @@ export function LiveVaultWithdrawDrawer({
   const gasPreflightAmount = position ? String(isFullWithdraw ? position.currentValueUsdc : parseFloat(amountStr) || 0) : "";
   const gasPreflight = useGasPreflight("vault", "USDC", gasPreflightAmount, step === "review", preflightNonce);
 
+  const pendingKey = useBaseSubmission("vault");
+  if (mounted && isOpen && pendingKey) return <BaseSubmission kind="vault" idempotencyKey={pendingKey} onClose={onClose} />;
   if (!mounted || !vault || !position) return null;
 
   const currentPosValue = position.currentValueUsdc;
@@ -113,6 +116,10 @@ export function LiveVaultWithdrawDrawer({
     try {
       const projectedRemaining = Math.max(0, currentPosValue - parsedAmount);
       const res = await withdraw(vault.id, parsedAmount, isFullWithdraw, gasPreflight && gasPreflight.route !== "INSUFFICIENT_GAS" ? gasPreflight.route : undefined);
+      if (res.pending) {
+        setStep("input");
+        return;
+      }
       setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null, remainingPosition: projectedRemaining });
       clearFlowState(scopedFlowKey(FLOW_KEYS.vault));
       notifyAssetActivityChanged();

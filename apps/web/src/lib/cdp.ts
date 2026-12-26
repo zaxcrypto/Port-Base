@@ -42,6 +42,14 @@ function shortHash(input: string): string {
   return createHash("sha256").update(input).digest("hex").slice(0, 16);
 }
 
+export async function lookupBaseOperation(userId: string, userOpHash: Hex) {
+  const cdp = await getCdpClient();
+  const suffix = shortHash(userId);
+  const owner = await cdp.evm.getOrCreateAccount({ name: `fazer-owner-${suffix}` });
+  const smartAccount = await cdp.evm.getOrCreateSmartAccount({ name: `fazer-sa-${suffix}`, owner });
+  return cdp.evm.getUserOperation({ smartAccount, userOpHash });
+}
+
 export async function getOrCreateCdpSmartAccount(
   userId: string,
 ): Promise<{ ownerAddress: Address; smartAccountAddress: Address }> {

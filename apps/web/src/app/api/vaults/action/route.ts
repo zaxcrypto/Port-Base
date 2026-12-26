@@ -1,3 +1,5 @@
+import { acquireVaultGate } from "@/lib/vault-gate";
+import { pendingSubmission, pendingFingerprint } from "@/lib/submission";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { connection } from "next/server";
@@ -548,9 +550,7 @@ function vaultActionError(err: unknown, action: string): Response {
     return Response.json(
       {
         ok: true,
-        pending: true,
-        status: "pending",
-        userOpHash: err.userOpHash,
+        ...pendingSubmission(err.userOpHash),
         message: `Your vault ${action} was submitted on Base and is still confirming on-chain. Refresh Vaults before retrying.`,
       },
       { status: 202 },
@@ -625,6 +625,8 @@ async function emitVaultActionNotification(
     },
   });
 }
+
+type RecordOperation = (hash: Hex, approvalOnly?: boolean) => Promise<void>;
 
 async function liveVaultAction(
   userId: string,
@@ -717,45 +719,43 @@ async function liveVaultAction(
 
   // Server-side Postgres unique idempotency gate (senderUserId, networkMode, idempotencyKey):
   // prevents a retried PIN-approved vault request from submitting a duplicate on-chain UserOp.
-  let gateRowId: string | null = null;
-  if (data.idempotencyKey) {
-    try {
-      const inserted = await db()
-        .insert(payments)
-        .values({
-          senderUserId: userId,
-          networkMode: "mainnet",
-          idempotencyKey: `vault:${opIdempotencyKey}`,
-          requestFingerprint: `vault:${data.action}:${recipient}:${amountUnits.toString()}`,
-          recipientPlatform: "x",
-          recipientAccountId: userId,
-          recipientHandle: "vault",
-          recipientUserId: userId,
-          route: "direct",
-          status: "pending",
-          amountUnits: amountUnits > 0n ? amountUnits : 1n,
-          feeUnits: 0n,
-          tokenAddress: BASE_USDC_ADDRESS.toLowerCase(),
-          tokenSymbol: "USDC",
-          tokenDecimals: 6,
-        })
-        .onConflictDoNothing({
-          target: [payments.senderUserId, payments.networkMode, payments.idempotencyKey],
-        })
-        .returning({ id: payments.id });
-      if (!inserted[0]) {
-        if (spend.reserved) {
-          await releaseReservedSpend(db(), userId, amountUnits, spend.dayUtc, "mainnet").catch(() => {});
-        }
-        return apiError(409, "CONFLICT", "This vault action was already submitted.");
-      }
-      gateRowId = inserted[0].id;
-    } catch (gateErr) {
-      log.warn("vault idempotency gate insert skipped", {
-        error: gateErr instanceof Error ? gateErr.message.slice(0, 160) : String(gateErr),
-      });
-    }
-  }
+  const fingerprint = `vault:${data.action}:${recipient}:${amountUnits}`;
+  const gateRowId = await acquireVaultGate(
+    opIdempotencyKey,
+    (idempotencyKey) => db()
+      .insert(payments)
+      .values({
+        senderUserId: userId,
+        networkMode: "mainnet",
+        idempotencyKey,
+        requestFingerprint: fingerprint,
+        recipientPlatform: "x",
+        recipientAccountId: userId,
+        recipientHandle: "vault",
+        recipientUserId: userId,
+        route: "direct",
+        status: "pending",
+        amountUnits: amountUnits > 0n ? amountUnits : 1n,
+        feeUnits: 0n,
+        tokenAddress: BASE_USDC_ADDRESS.toLowerCase(),
+        tokenSymbol: "USDC",
+        tokenDecimals: 6,
+      })
+      .onConflictDoNothing({
+        target: [payments.senderUserId, payments.networkMode, payments.idempotencyKey],
+      })
+      .returning({ id: payments.id }),
+    async () => {
+      if (spend.reserved) await releaseReservedSpend(db(), userId, amountUnits, spend.dayUtc, "mainnet");
+    },
+  );
+  if (gateRowId instanceof Response) return gateRowId;
+
+  let approvalOnly = false;
+  const onUserOpHash: RecordOperation = async (hash, approval = false) => {
+    approvalOnly = approval;
+    await db().update(payments).set({ txHash: hash }).where(eq(payments.id, gateRowId));
+  };
 
   const releaseSpend = async (res: Response): Promise<Response> => {
     if (!res.ok) {
@@ -765,17 +765,22 @@ async function liveVaultAction(
       if (gateRowId) {
         await db().update(payments).set({ status: "failed" }).where(eq(payments.id, gateRowId)).catch(() => {});
       }
-    } else if (gateRowId && res.status !== 202) {
-      await db().update(payments).set({ status: "completed" }).where(eq(payments.id, gateRowId)).catch(() => {});
+    } else {
+      const body = await res.clone().json();
+      const update = res.status === 202
+        ? { txHash: body.userOpHash, requestFingerprint: pendingFingerprint(fingerprint, approvalOnly ? "approval" : "vault", spend, amountUnits) }
+        : { status: "completed" as const, txHash: body.txHash };
+      await db().update(payments).set(update).where(eq(payments.id, gateRowId))
+        .catch(() => log.error("vault gate settlement write failed", { gateRowId }));
     }
     return res;
   };
 
   if (data.action === "borrow") {
-    return releaseSpend(await executeLiveMorphoBorrow(userId, smartAccountAddress, data));
+    return releaseSpend(await executeLiveMorphoBorrow(userId, smartAccountAddress, data, onUserOpHash));
   }
   if (data.action === "repay") {
-    return releaseSpend(await executeLiveMorphoRepay(userId, smartAccountAddress, data));
+    return releaseSpend(await executeLiveMorphoRepay(userId, smartAccountAddress, data, onUserOpHash));
   }
 
   const vaultAddress = data.vaultId as Address;
@@ -810,7 +815,7 @@ async function liveVaultAction(
 
   let calls: VaultCall[];
   if (data.action === "deposit") {
-    return releaseSpend(await executeSequentialVaultDeposit(userId, vaultAddress, amountUnits, smartAccountAddress, decimalString(data.amount, 6), { gasRoute: preflight.route, gasFeeCalls }));
+    return releaseSpend(await executeSequentialVaultDeposit(userId, vaultAddress, amountUnits, smartAccountAddress, decimalString(data.amount, 6), onUserOpHash, { gasRoute: preflight.route, gasFeeCalls }));
   }
 
   const invalidVault = await assertUsdcVault(vaultAddress);
@@ -884,7 +889,6 @@ async function liveVaultAction(
       },
     ];
   } catch (err) {
-    if (err instanceof BaseConfirmationPending) return vaultActionError(err, "withdrawal");
     return releaseSpend(vaultActionError(err, "withdrawal"));
   }
 
@@ -907,6 +911,7 @@ async function liveVaultAction(
   try {
     const vaultReimbursementUnits = preflight.gasFeeTokenUnits ? BigInt(preflight.gasFeeTokenUnits) : 0n;
     const executed = await sendCdpSponsoredCalls({
+      onUserOpHash,
       userId,
       calls: [...calls, ...cappedGasFeeCalls],
       gasRoute: preflight.route,
@@ -930,9 +935,8 @@ async function liveVaultAction(
     }
     emitWalletBalanceEvent(userId);
     await emitVaultActionNotification(userId, "withdraw", executed.txHash, `${withdrawnLabel} withdrawn on Base`, { vaultId: vaultAddress, amount: withdrawnAmount });
-    return Response.json({ ok: true, txHash: executed.txHash, explorerUrl: `https://basescan.org/tx/${executed.txHash}` });
+    return releaseSpend(Response.json({ ok: true, txHash: executed.txHash, explorerUrl: `https://basescan.org/tx/${executed.txHash}` }));
   } catch (err) {
-    if (err instanceof BaseConfirmationPending) return vaultActionError(err, "withdrawal");
     return releaseSpend(vaultActionError(err, "withdrawal"));
   }
 }
@@ -943,6 +947,7 @@ async function executeSequentialVaultDeposit(
   amountUnits: bigint,
   smartAccountAddress: Address,
   amountLabel: string,
+  onUserOpHash: RecordOperation,
   gasCtx?: { gasRoute: "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH"; gasFeeCalls: VaultCall[] },
 ): Promise<Response> {
   const client = getBaseMainnetClient();
@@ -1031,6 +1036,7 @@ async function executeSequentialVaultDeposit(
       // MetaMorpho deposits are heavy enough that a batched approve+deposit user op can fail
       // estimation or execution, so the approve lands as its own confirmed op first.
       await sendCdpSponsoredCalls({
+        onUserOpHash: (hash) => onUserOpHash(hash, true),
         userId,
         calls: [{ to: BASE_USDC_ADDRESS as Address, data: encodeErc20Approve(vaultAddress, amountUnits) }],
         ...(gasCtx ? { gasRoute: gasCtx.gasRoute } : {}),
@@ -1057,6 +1063,7 @@ async function executeSequentialVaultDeposit(
     }
 
     const executed = await sendCdpSponsoredCalls({
+      onUserOpHash,
       userId,
       calls: [
         {
@@ -1105,6 +1112,7 @@ async function executeLiveMorphoBorrow(
   userId: string,
   smartAccountAddress: Address,
   data: Extract<VaultActionBody, { action: "borrow" }>,
+  onUserOpHash: RecordOperation,
 ): Promise<Response> {
   const seed = stockSeedForSymbol(data.market.symbol);
   if (!seed?.contractAddress) {
@@ -1180,6 +1188,7 @@ async function executeLiveMorphoBorrow(
     }).catch(() => 0n);
     if (allowance < collateralUnits) {
       await sendCdpSponsoredCalls({
+        onUserOpHash: (hash) => onUserOpHash(hash, true),
         userId,
         calls: [{ to: collateralToken, data: encodeErc20Approve(MORPHO_BLUE_ADDRESS, collateralUnits) }],
         gasRoute: preflight.route,
@@ -1187,6 +1196,7 @@ async function executeLiveMorphoBorrow(
       });
     }
     const executed = await sendCdpSponsoredCalls({
+      onUserOpHash,
       userId,
       gasRoute: preflight.route,
       trackAssetConfirmation: true,
@@ -1247,6 +1257,7 @@ async function executeLiveMorphoRepay(
   userId: string,
   smartAccountAddress: Address,
   data: Extract<VaultActionBody, { action: "repay" }>,
+  onUserOpHash: RecordOperation,
 ): Promise<Response> {
   const parsedPosition = parseRepayPosition(data.positionId);
   if (!parsedPosition) {
@@ -1317,6 +1328,7 @@ async function executeLiveMorphoRepay(
         ...gasFeeTransferCalls(preflight, collateralToken),
       ];
       const executed = await sendCdpSponsoredCalls({
+        onUserOpHash,
         userId,
         calls: withdrawCalls,
         gasRoute: preflight.route,
@@ -1406,6 +1418,7 @@ async function executeLiveMorphoRepay(
     }
     if (repayApprovalUnits > 0n && allowance < repayApprovalUnits) {
       await sendCdpSponsoredCalls({
+        onUserOpHash: (hash) => onUserOpHash(hash, true),
         userId,
         calls: [{ to: BASE_USDC_ADDRESS as Address, data: encodeErc20Approve(MORPHO_BLUE_ADDRESS, repayApprovalUnits) }],
         gasRoute: preflight.route,
@@ -1434,7 +1447,7 @@ async function executeLiveMorphoRepay(
       });
     }
     calls.push(...gasFeeTransferCalls(preflight, collateralToken));
-    const executed = await sendCdpSponsoredCalls({ userId, calls, gasRoute: preflight.route, trackAssetConfirmation: true });
+    const executed = await sendCdpSponsoredCalls({ onUserOpHash, userId, calls, gasRoute: preflight.route, trackAssetConfirmation: true });
     const repaidAmount = data.repayUsdc !== undefined ? data.repayUsdc : Number(exactDebtUnits) / 1e6;
     const repaidLabel = data.repayUsdc !== undefined ? `${decimalString(data.repayUsdc, 6)} USDC repaid on Base` : "Full borrow position repaid on Base";
     invalidateVaultStateCache(userId);

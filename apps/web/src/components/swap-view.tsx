@@ -1,8 +1,10 @@
 "use client";
 
+import { BaseSubmission, pendingBase, rememberBase, useBaseSubmission } from "@/components/base-submission";
+import { isConfirming } from "@/lib/submission";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, RotateCw, Search, X } from "lucide-react";
 import { FazerReceiptActions, FazerReceiptCard } from "@/components/fazer-receipt";
 import { WizardFooter } from "@/components/wizard-footer";
@@ -33,14 +35,18 @@ import { useOnAnotherSite } from "@/lib/on-another-site";
 import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { dispatchNotificationsChanged } from "@/lib/use-notifications";
 import { clearFlowState, readFlowState, useTxReceiptPoller, writeFlowState, type InFlightTxState } from "@/lib/flow-persistence";
-import { getActiveUserId } from "@/lib/active-user";
+import { getActiveUserId, onActiveUserChange } from "@/lib/active-user";
 import { scopedUserKey } from "@/lib/user-scoped-key";
 import { cn } from "@/lib/utils";
 
+function beginSwap(summary: string): InFlightTxState & { idempotencyKey: string } {
+  return { idempotencyKey: crypto.randomUUID(), status: "pending", actionType: "swap", summary, startedAt: Date.now() };
+}
+
 /** Per-user swap draft key: one account's in-flight swap can never hydrate another account. */
-function swapFlowKey(): string {
+function swapFlowKey(networkMode: string): string {
   const uid = getActiveUserId();
-  return uid ? scopedUserKey(uid, "flow-swap") : scopedUserKey("guest", "flow-swap");
+  return uid ? scopedUserKey(uid, `flow-swap:${networkMode}`) : scopedUserKey("guest", `flow-swap:${networkMode}`);
 }
 
 /** Silent quote refreshes allowed before an unresponsive user's loop auto-pauses (~150s at 15s each). */
@@ -114,8 +120,16 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
   );
 }
 
-export function SwapView({ active = true, onClose, onStepChange }: { active?: boolean; onClose?: () => void; onStepChange?: (step: SwapStep) => void }) {
+export function SwapView(props: { active?: boolean; onClose?: () => void; onStepChange?: (step: SwapStep) => void }) {
+  const [mode] = useNetworkMode();
+  const user = useSyncExternalStore(onActiveUserChange, getActiveUserId, () => null);
+  return <SwapSession key={`${user}:${mode}`} {...props} />;
+}
+
+function SwapSession({ active = true, onClose, onStepChange }: { active?: boolean; onClose?: () => void; onStepChange?: (step: SwapStep) => void }) {
   const [networkMode] = useNetworkMode();
+  const pendingKey = useBaseSubmission("swap");
+  const submitting = useRef(false);
   const { remote: liveWalletRemote, reload: reloadWallet } = useLiveWallet({ enabled: active, includeMultiChain: false, includeNotifications: false });
   const liveWallet = liveWalletRemote.status === "ready" ? liveWalletRemote.data.wallet : null;
   const { stocks, loading: stocksLoading, reload: reloadStocks } = useTokenizedStocks(active);
@@ -215,7 +229,7 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       step?: Step;
       inFlight?: InFlightTxState | null;
       result?: { txHash: string; explorerUrl?: string; sellAmount: string; buyAmount: string; sellToken: string; buyToken: string; provider?: string; routeDisplay?: string; networkFee?: string; fazerFee?: string } | null;
-    }>(swapFlowKey());
+    }>(swapFlowKey(networkMode));
     if (draft) {
       /* eslint-disable react-hooks/set-state-in-effect -- one-time draft restore on mount */
       if (draft.sellSymbol) setSellSymbol(draft.sellSymbol);
@@ -232,13 +246,13 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
 
     setDraftLoaded(true);
 
-  }, []);
+  }, [networkMode]);
 
   // Persist the draft whenever it meaningfully changes.
   useEffect(() => {
     if (!draftLoaded) return;
-    writeFlowState(swapFlowKey(), { sellSymbol, buySymbol, amount, step, inFlight, result });
-  }, [draftLoaded, sellSymbol, buySymbol, amount, step, inFlight, result]);
+    writeFlowState(swapFlowKey(networkMode), { sellSymbol, buySymbol, amount, step, inFlight, result });
+  }, [draftLoaded, sellSymbol, buySymbol, amount, step, inFlight, result, networkMode]);
 
   const sellAsset = assets.find((asset) => asset.symbol === sellSymbol) ?? null;
   const buyAsset = assets.find((asset) => asset.symbol === buySymbol) ?? null;
@@ -437,22 +451,33 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
     if (next) setStep("review");
   };
 
+  const reset = () => {
+    clearFlowState(swapFlowKey(networkMode));
+    setInFlight(null);
+    setRouteExpanded(false);
+    setSwapPhase("verifying");
+    setStep("entry");
+    setAmount("");
+    invalidateQuote();
+    setExecuteError(null);
+    setResult(null);
+    setSelector(null);
+    setCustomSlippageBps(null);
+  };
+
   const execute = async () => {
-    if (confirmBlocked || !quote) return;
+    const owner = getActiveUserId();
+    if (submitting.current || confirmBlocked || !quote || (networkMode === "mainnet" && (!owner || pendingBase("swap")))) return;
     setExecuteError(null);
     abortRef.current?.abort();
     setSwapPhase("verifying");
     setStep("swapping");
-    const pending: InFlightTxState = {
-      status: "pending",
-      actionType: "swap",
-      summary: `${amount} ${bareTickerOf(sellSymbol ?? "")} -> ${bareTickerOf(buySymbol ?? "")}`,
-      startedAt: Date.now(),
-    };
+    submitting.current = true;
+    const pending = beginSwap(`${amount} ${bareTickerOf(sellSymbol ?? "")} -> ${bareTickerOf(buySymbol ?? "")}`);
+    const { idempotencyKey } = pending;
     setInFlight(pending);
-    writeFlowState(swapFlowKey(), { sellSymbol, buySymbol, amount, step: "swapping", inFlight: pending, result: null });
+    writeFlowState(swapFlowKey(networkMode), { sellSymbol, buySymbol, amount, step: "swapping", inFlight: pending, result: null });
     try {
-      const idempotencyKey = crypto.randomUUID();
       const body = await swapApprover.run(
         {
           type: "transfer",
@@ -479,6 +504,9 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
           }, "swap", "Confirm Swap");
           const parsed = await res.json().catch(() => null) as {
             error?: { code?: string; message?: string };
+            status?: string;
+            userOpHash?: string;
+            stage?: string;
             txHash?: string;
             explorerUrl?: string;
             sellAmount?: string;
@@ -488,6 +516,11 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
             provider?: string;
             routeDisplay?: string;
           } | null;
+          if (res.ok && isConfirming(res.status, parsed)) {
+            rememberBase("swap", owner, { idempotencyKey, userOpHash: parsed?.userOpHash, stage: parsed?.stage });
+            return { ...parsed, status: "pending_confirmation" };
+          }
+          if (res.ok && parsed?.status === "partial") return parsed;
           if (!res.ok || !parsed?.txHash) {
             const code = (parsed?.error?.code ?? "INTERNAL") as ApiError["code"];
             throw new ApiError(res.status, code, parsed?.error?.message ?? "Swap couldn't be completed");
@@ -495,9 +528,18 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
           return parsed;
         },
       );
+      if (body?.status === "pending_confirmation") {
+        setStep("entry");
+        return;
+      }
+      if (body?.status === "partial") {
+        reset();
+        toast.info("Step 1 completed. Check your USDC balance. Step 2 was not submitted.");
+        return;
+      }
       if (!body?.txHash) throw new Error("Swap couldn't be completed");
       setInFlight({ ...pending, status: "confirmed", txHash: body.txHash });
-      clearFlowState(swapFlowKey());
+      clearFlowState(swapFlowKey(networkMode));
       setResult({
         txHash: body.txHash,
         explorerUrl: body.explorerUrl,
@@ -526,25 +568,13 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
       setQuotePaused(false);
       setStep("review");
       void fetchQuote(true);
+    } finally {
+      submitting.current = false;
     }
   };
 
-  const reset = () => {
-    clearFlowState(swapFlowKey());
-    setInFlight(null);
-    setRouteExpanded(false);
-    setSwapPhase("verifying");
-    setStep("entry");
-    setAmount("");
-    invalidateQuote();
-    setExecuteError(null);
-    setResult(null);
-    setSelector(null);
-    setCustomSlippageBps(null);
-  };
-
   const clearDraft = () => {
-    clearFlowState(swapFlowKey());
+    clearFlowState(swapFlowKey(networkMode));
     setSellSymbol(null);
     setBuySymbol(null);
     setAmount("");
@@ -561,6 +591,8 @@ export function SwapView({ active = true, onClose, onStepChange }: { active?: bo
   // "swapping" before the passkey ask fires, so rendering it only inside "review" left
   // the passkey prompt invisible. One element, included in every step's return.
   const approvalUi = <FloatingApprovalSheet approver={swapApprover} />;
+
+  if (pendingKey) return <BaseSubmission kind="swap" idempotencyKey={pendingKey} onClose={reset} />;
 
   if (inFlight?.status === "pending" && step !== "swapping") {
     return <><InFlightRecoveryCard inFlight={inFlight} onReset={reset} />{approvalUi}</>;

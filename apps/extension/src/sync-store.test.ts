@@ -91,7 +91,7 @@ test("mergeUnifiedState increments revision, preserves lock monotonicity, and wi
       theme: { mode: "dark", palette: "red" },
       wallets: {
         testnet: {
-          address: "0xabc",
+          userId: "user_1", address: "0xabc",
           totalUsdc: "125.5",
           defaultChain: "arc",
           balancesByChain: { arc: 125.5 },
@@ -187,7 +187,7 @@ test("mergeUnifiedState wipes wallets and etag when App Lock engages", () => {
     defaultUnifiedState(),
     {
       auth: { authenticated: true, userId: "u1" },
-      wallets: { mainnet: snap, testnet: snap },
+      wallets: { mainnet: { ...snap, userId: "u1", defaultChain: "base", balancesByChain: { base: 5 } }, testnet: { ...snap, userId: "u1" } },
       etag: "tag-1",
     },
     100,
@@ -235,18 +235,33 @@ test("asUnifiedState never rehydrates wallets or etag while locked", () => {
 });
 
 test("asUnifiedState defaults wallet defaultChain per slot when omitted", () => {
-  const snap = { totalUsdc: "10.5", balancesByChain: { base: 10.5 }, fetchedAt: 1 };
+  const snap = { userId: "u1", totalUsdc: "10.5", balancesByChain: { base: 10.5 }, fetchedAt: 1 };
   const state = asUnifiedState({
     auth: { authenticated: true, userId: "u1" },
     wallets: { mainnet: { ...snap }, testnet: { ...snap, balancesByChain: { arc: 10.5 } } },
   });
   assert.equal(state.wallets.mainnet?.defaultChain, "base");
   assert.equal(state.wallets.testnet?.defaultChain, "arc");
-  // An explicit defaultChain always wins over the slot fallback.
+  // Reject explicit cross-network chains.
   const explicit = asUnifiedState({
     auth: { authenticated: true, userId: "u1" },
     wallets: { mainnet: { ...snap, defaultChain: "polygon" }, testnet: { ...snap, defaultChain: "base" } },
   });
-  assert.equal(explicit.wallets.mainnet?.defaultChain, "polygon");
-  assert.equal(explicit.wallets.testnet?.defaultChain, "base");
+  assert.equal(explicit.wallets.mainnet, null);
+  assert.equal(explicit.wallets.testnet, null);
+});
+
+test("switching networks or users evicts stale balances and validators", () => {
+  const snap = { userId: "a", totalUsdc: "3", balancesByChain: { base: 3 }, fetchedAt: 5 };
+  const state = asUnifiedState({ auth: { authenticated: true, userId: "a" }, networkMode: "mainnet", wallets: { mainnet: snap }, etag: "etag" });
+  assert.equal(state.wallets.mainnet?.totalUsdc, "3");
+  assert.equal(mergeUnifiedState(state, { networkMode: "testnet" }).wallets.mainnet, null);
+  const switched = mergeUnifiedState(state, { auth: { userId: "b" }, wallets: state.wallets });
+  assert.equal(switched.wallets.mainnet, null);
+  assert.equal(switched.etag, null);
+  for (const bad of [{ blockchain: "ARC" }, { balancesByChain: { arc: 3 } }, { totalUsdc: "9" }, { userId: undefined }]) {
+    const parsed = asUnifiedState({ ...state, wallets: { mainnet: { ...snap, ...bad } } });
+    assert.equal(parsed.wallets.mainnet, null);
+    assert.equal(parsed.etag, null);
+  }
 });
