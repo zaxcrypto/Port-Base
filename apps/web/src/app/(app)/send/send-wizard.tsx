@@ -1898,76 +1898,78 @@ export function SendWizard({
       <Suspense fallback={null}>
         <SendPrefillWatcher onFazerPrefill={applyFazerPrefill} onSocialPrefill={applySocialPrefill} onCryptoPrefill={applyCryptoPrefill} />
       </Suspense>
-      {/* Top Header Bar: Consistent fixed height, zero layout shift on all steps */}
-      <SendHeaderBar
-        left={
-          // Left Side: Tactile Back button or spacer
-          step === "status" ? (
-            <FazerReceiptBrand />
-          ) : step !== "mode" && !(focusedPay && step === "amount" && !assetFirst) && !(focusedPay && step === "social-asset") ? (
-            <SendBackButton onClick={handleBack} />
-          ) : (
-            <SendHeaderSpacer />
-          )
-        }
-        center={
-          // Centered Step Title or Amount Recipient Pill
-          step === "amount" || step === "social-asset" ? (
-            selectedMode === "fazer" ? (
-              <button
-                type="button"
-                onClick={() => setIsFazerProfileDrawerOpen(true)}
-                className="inline-flex items-center gap-1.5 h-7 pl-1 pr-2.5 rounded-full bg-slate-100/90 dark:bg-slate-800/70 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 border border-border/70 text-[12px] font-medium text-foreground max-w-[210px] truncate shadow-2xs cursor-pointer active:scale-95 transition-all group"
-              >
-                <div className="size-4.5 rounded-full overflow-hidden shrink-0 border border-border/70">
-                  {selectedFazerUser?.avatar ? (
-                    <Image
-                      src={selectedFazerUser.avatar}
-                      alt=""
-                      width={18}
-                      height={18}
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <div className="size-full bg-muted flex items-center justify-center text-[8px] font-bold">
-                      {selectedFazerUser?.name?.[0] || "F"}
-                    </div>
-                  )}
-                </div>
-                <span className="truncate">
-                  {selectedFazerUser?.handle || "@user"}
-                </span>
-                <ChevronRight className="size-3 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0" />
-              </button>
+      {/* Top Header Bar: hidden on standalone /send mode step where all three slots are empty */}
+      {inDrawer || onDone || focusedPay || step !== "mode" ? (
+        <SendHeaderBar
+          left={
+            // Left Side: Tactile Back button or spacer
+            step === "status" ? (
+              <FazerReceiptBrand />
+            ) : step !== "mode" && !(focusedPay && step === "amount" && !assetFirst) && !(focusedPay && step === "social-asset") ? (
+              <SendBackButton onClick={handleBack} />
             ) : (
-              <SendRecipientPill
-                icon={
-                  selectedMode === "social"
-                    ? SOCIAL_PLATFORMS.find((p) => p.id === selectedPlatform)?.icon || "/brand/x.svg"
-                    : selectedCryptoChain === "solana"
-                      ? "/brand/solana.svg"
-                      : EVM_CHAINS.find((c) => c.id === selectedCryptoChain)?.icon || "/brand/ethereum.svg"
-                }
-              >
-                Paying{" "}
-                {selectedMode === "social"
-                  ? socialRecipientDisplay
-                  : evmStatus.status === "valid" && evmStatus.ensName
-                    ? evmStatus.ensName
-                    : `${resolvedCryptoAddress.slice(0, 6)}...${resolvedCryptoAddress.slice(-4)}`}
-              </SendRecipientPill>
+              <SendHeaderSpacer />
             )
-          ) : step !== "mode" && step !== "status" ? (
-            <SendStepTitle>{stepTitle}</SendStepTitle>
-          ) : inDrawer && step === "mode" ? (
-            <SendStepTitle>Send</SendStepTitle>
-          ) : null
-        }
-        right={
-          // Right Spacer or Close Button
-          onDone ? <SendCloseButton onClick={onDone} /> : <SendHeaderSpacer />
-        }
-      />
+          }
+          center={
+            // Centered Step Title or Amount Recipient Pill
+            step === "amount" || step === "social-asset" ? (
+              selectedMode === "fazer" ? (
+                <button
+                  type="button"
+                  onClick={() => setIsFazerProfileDrawerOpen(true)}
+                  className="inline-flex items-center gap-1.5 h-7 pl-1 pr-2.5 rounded-full bg-slate-100/90 dark:bg-slate-800/70 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 border border-border/70 text-[12px] font-medium text-foreground max-w-[210px] truncate shadow-2xs cursor-pointer active:scale-95 transition-all group"
+                >
+                  <div className="size-4.5 rounded-full overflow-hidden shrink-0 border border-border/70">
+                    {selectedFazerUser?.avatar ? (
+                      <Image
+                        src={selectedFazerUser.avatar}
+                        alt=""
+                        width={18}
+                        height={18}
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <div className="size-full bg-muted flex items-center justify-center text-[8px] font-bold">
+                        {selectedFazerUser?.name?.[0] || "F"}
+                      </div>
+                    )}
+                  </div>
+                  <span className="truncate">
+                    {selectedFazerUser?.handle || "@user"}
+                  </span>
+                  <ChevronRight className="size-3 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all shrink-0" />
+                </button>
+              ) : (
+                <SendRecipientPill
+                  icon={
+                    selectedMode === "social"
+                      ? SOCIAL_PLATFORMS.find((p) => p.id === selectedPlatform)?.icon || "/brand/x.svg"
+                      : selectedCryptoChain === "solana"
+                        ? "/brand/solana.svg"
+                        : EVM_CHAINS.find((c) => c.id === selectedCryptoChain)?.icon || "/brand/ethereum.svg"
+                  }
+                >
+                  Paying{" "}
+                  {selectedMode === "social"
+                    ? socialRecipientDisplay
+                    : evmStatus.status === "valid" && evmStatus.ensName
+                      ? evmStatus.ensName
+                      : `${resolvedCryptoAddress.slice(0, 6)}...${resolvedCryptoAddress.slice(-4)}`}
+                </SendRecipientPill>
+              )
+            ) : step !== "mode" && step !== "status" ? (
+              <SendStepTitle>{stepTitle}</SendStepTitle>
+            ) : inDrawer && step === "mode" ? (
+              <SendStepTitle>Send</SendStepTitle>
+            ) : null
+          }
+          right={
+            // Right Spacer or Close Button
+            onDone ? <SendCloseButton onClick={onDone} /> : <SendHeaderSpacer />
+          }
+        />
+      ) : null}
 
       {/* Main Step Body with Smooth Transitions */}
       <div className={sendBodyClass(step === "amount", inDrawer || onAnotherSite || focusedPay)}>
@@ -1985,7 +1987,7 @@ export function SendWizard({
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -8 }}
               transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-              className="space-y-3 pt-1 flex flex-col flex-1 min-h-0"
+              className="space-y-3 flex flex-col flex-1 min-h-0"
             >
               {disabledPlatformNotice ? (
                 <div className="flex items-start gap-2 rounded-2xl border border-border bg-muted/60 px-3.5 py-3 text-left text-[13px] text-foreground">
@@ -2196,7 +2198,7 @@ export function SendWizard({
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -8 }}
               transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-              className="space-y-3 pt-1 flex flex-col flex-1 min-h-0"
+              className="space-y-3 flex flex-col flex-1 min-h-0"
             >
               <div className="text-[12px] font-medium text-muted-foreground px-1">
                 Select settlement network for payment

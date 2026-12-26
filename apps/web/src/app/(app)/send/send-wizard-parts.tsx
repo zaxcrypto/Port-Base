@@ -193,7 +193,7 @@ export function SendWizardButton({
 
 /** Balanced three-up grid for the recipient mode tiles. */
 export function SendModeGrid({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-3 items-start gap-2.5 sm:gap-3 pt-1.5">{children}</div>;
+  return <div className="grid grid-cols-3 items-start gap-2.5 sm:gap-3 py-2">{children}</div>;
 }
 
 /** One curved glass recipient-mode tile with its label directly beneath. */
