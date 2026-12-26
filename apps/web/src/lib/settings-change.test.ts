@@ -21,7 +21,7 @@ const draft = (over: Partial<SettingsDraft> = {}): SettingsDraft => ({
 
 describe("checkDraft", () => {
   it("accepts a valid draft and tidies the amounts", () => {
-    expect(checkDraft(draft({ dailyLimit: "1,000", passkeyThreshold: "25.", xReplies: true }))).toEqual({
+    expect(checkDraft(draft({ dailyLimit: "1 000", passkeyThreshold: "25.", xReplies: true }))).toEqual({
       ok: true,
       next: {
         dailyLimit: "1000",
