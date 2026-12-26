@@ -4,6 +4,7 @@ import type { Database } from "@/db/client";
 import { rateLimits } from "@/db/schema";
 import { apiError } from "./http";
 import { log } from "./log";
+import { mockMode } from "./mock-mode";
 
 let lastFallbackWarnMs = 0;
 
@@ -91,7 +92,18 @@ export function rateLimited(retryAfterSeconds: number): Response {
  *   const limited = await limitRequest(`send:${user.id}`, 20);
  *   if (limited) return limited;
  */
-export async function limitRequest(key: string, limit: number, windowMs = 60_000): Promise<Response | null> {
+export async function limitRequest(
+  key: string,
+  limit: number,
+  windowMs = 60_000,
+  opts?: { storage?: "db" | "memory" },
+): Promise<Response | null> {
+  if (opts?.storage === "memory" || mockMode()) {
+    const nowMs = Date.now();
+    const windowStartMs = Math.floor(nowMs / windowMs) * windowMs;
+    const result = memoryWindow(key, limit, nowMs, windowStartMs, windowMs);
+    return result.ok ? null : rateLimited(result.retryAfterSeconds);
+  }
   const { db } = await import("@/db/client");
   const result = await rateLimit(db(), key, { limit, windowMs });
   return result.ok ? null : rateLimited(result.retryAfterSeconds);

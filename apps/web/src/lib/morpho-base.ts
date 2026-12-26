@@ -895,24 +895,53 @@ export async function readBaseMorphoDeletionExposure(userAddress: Address): Prom
 
 const DELETION_CHECK_TIMEOUT_MS = 6_000;
 
-export async function fetchMorphoBaseMarkets(): Promise<MorphoBaseMarkets> {
+const MORPHO_MARKETS_TTL_MS = 30_000;
+let assembledMarketsCache: { at: number; value: MorphoBaseMarkets } | null = null;
+let assembledMarketsInFlight: Promise<MorphoBaseMarkets> | null = null;
+
+async function computeLiveMorphoBaseMarkets(): Promise<MorphoBaseMarkets> {
   try {
     const data = await morphoBaseSnapshot();
     const borrowMarkets = await buildBorrowMarkets(data.markets).catch(() => []);
     if (mockMode()) {
       return { vaults: FALLBACK_BASE_VAULTS, borrowMarkets, source: "mock" };
     }
-    return {
+    const result: MorphoBaseMarkets = {
       vaults: await attachVaultDepositCaps(data.vaults.map(mapLiveVault)),
       borrowMarkets: strictlyLiveBorrowMarkets(borrowMarkets),
       source: "live",
     };
+    assembledMarketsCache = { at: Date.now(), value: result };
+    return result;
   } catch {
     if (mockMode()) {
       return { vaults: FALLBACK_BASE_VAULTS, borrowMarkets: await buildBorrowMarkets([]), source: "mock" };
     }
     return { vaults: [], borrowMarkets: [], source: "unavailable" };
   }
+}
+
+export async function fetchMorphoBaseMarkets(): Promise<MorphoBaseMarkets> {
+  if (mockMode()) return computeLiveMorphoBaseMarkets();
+  if (assembledMarketsCache && Date.now() - assembledMarketsCache.at < MORPHO_MARKETS_TTL_MS) {
+    return assembledMarketsCache.value;
+  }
+  if (assembledMarketsCache) {
+    // Stale-while-revalidate: serve the last good assembled snapshot immediately while one
+    // coalesced background refresh updates deposit caps and borrow markets.
+    if (!assembledMarketsInFlight) {
+      assembledMarketsInFlight = computeLiveMorphoBaseMarkets().finally(() => {
+        assembledMarketsInFlight = null;
+      });
+    }
+    return assembledMarketsCache.value;
+  }
+  if (!assembledMarketsInFlight) {
+    assembledMarketsInFlight = computeLiveMorphoBaseMarkets().finally(() => {
+      assembledMarketsInFlight = null;
+    });
+  }
+  return assembledMarketsInFlight;
 }
 
 /**
