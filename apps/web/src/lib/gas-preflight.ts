@@ -1,7 +1,7 @@
 import { freshEthUsdPriceUsd, freshTokenizedStockMarketPriceUsd } from "./tokenized-stock-feed";
 import { formatUnits, parseUnits, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { getBaseMainnetClient } from "@/lib/cdp";
+import { getBaseMainnetClient, isRelayerGasTopUpEligible, RELAYER_TOP_UP_MIN_BALANCE_ETH } from "@/lib/cdp";
 import { parseHexPrivateKey } from "./hot-keys";
 import { readBasePortfolioBalances } from "@/lib/base-balances";
 import { log } from "@/lib/log";
@@ -198,7 +198,14 @@ export function resolveGasPreflight(input: {
   if (!ethSpentNatively && input.paymasterAvailable && input.paymasterEthBalance >= estimatedGasEth * 2 && input.treasuryAddress) {
     if (input.spentTokenPriceUsd > 0) {
       const gasFeeInToken = (usdNumber * 1.03) / input.spentTokenPriceUsd;
-      if (input.spentTokenBalance >= input.actionAmount + gasFeeInToken) {
+      const fitsOnTop = input.spentTokenBalance >= input.actionAmount + gasFeeInToken;
+      // Direct sends support `deducted_from_amount`, so a 100% Max USDC withdrawal with 0 ETH
+      // deducts gas from the transfer amount instead of blocking the user with INSUFFICIENT_GAS.
+      const fitsDeductedSend =
+        input.actionType === "send" &&
+        input.spentTokenBalance >= input.actionAmount &&
+        input.actionAmount > gasFeeInToken;
+      if (fitsOnTop || fitsDeductedSend) {
         const compact = compactTokenAmount(gasFeeInToken);
         let gasFeeTokenUnits: string;
         try {
@@ -379,6 +386,7 @@ export async function computeLiveGasPreflight(input: {
   spentTokenSymbol: string;
   amount: string;
   walletAddress: Address;
+  userId?: string;
 }): Promise<GasPreflightResult> {
   const symbol = input.spentTokenSymbol.trim().toUpperCase();
   const meta = swapAssetMeta(symbol);
@@ -391,7 +399,7 @@ export async function computeLiveGasPreflight(input: {
   // price means no sponsored deduction in that token - the user can still pay their own gas.
   const stockContract = !isEth && symbol !== "USDC" ? (meta?.address ?? null) : null;
 
-  const [portfolio, ethPriceUsd, managedPaymasterLive, relayerEthBalance, estimatedGasEth, stockPriceUsd] = await Promise.all([
+  const [portfolio, ethPriceUsd, managedPaymasterLive, relayerEthBalance, relayerCapOk, estimatedGasEth, stockPriceUsd] = await Promise.all([
     readBasePortfolioBalances(input.walletAddress).catch((error) => {
       log.warn("gas preflight portfolio read failed", { error: error instanceof Error ? error.message.slice(0, 160) : String(error) });
       return null;
@@ -402,6 +410,7 @@ export async function computeLiveGasPreflight(input: {
     freshEthUsdPriceUsd().catch(() => null),
     isPaymasterSponsorshipLive().catch(() => false),
     readBackendRelayerEthBalance().catch(() => 0),
+    isRelayerGasTopUpEligible({ userId: input.userId, smartAccountAddress: input.walletAddress }).catch(() => false),
     estimateActionGasCostEth(input.actionType).catch(() => FALLBACK_GAS_ETH[input.actionType]),
     stockContract ? freshTokenizedStockMarketPriceUsd(stockContract).catch(() => null) : Promise.resolve(null),
   ]);
@@ -430,9 +439,9 @@ export async function computeLiveGasPreflight(input: {
     usdcBalance: portfolio?.usdcNumber ?? 0,
     ethPriceUsd: freshEth ?? 0,
     // Sponsorship is live when either the managed CDP paymaster answers cleanly or the backend
-    // relayer EOA holds enough ETH to keep topping up smart accounts (the batch atomically
-    // reimburses gas in the spent token, so the user experience is identical either way).
-    paymasterAvailable: pricingLive && (managedPaymasterLive || relayerEthBalance >= 0.00005),
+    // relayer EOA holds enough ETH above its 0.00506 ETH reserve floor AND the user/account is
+    // still under the 3/day and 10 lifetime top-up caps enforced in cdp.ts.
+    paymasterAvailable: pricingLive && (managedPaymasterLive || (relayerEthBalance >= RELAYER_TOP_UP_MIN_BALANCE_ETH && relayerCapOk)),
     paymasterEthBalance: managedPaymasterLive ? 1 : relayerEthBalance,
     treasuryAddress: treasuryAddressFromEnv(),
     estimatedGasEth,

@@ -852,7 +852,7 @@ export function SendWizard({
   // Deterministic gas pre-flight on the mainnet review step: confirm stays disabled until it
   // answers, so a Base transfer can never fail onchain for want of gas.
   const [sendPreflightNonce, setSendPreflightNonce] = useState(0);
-  const sendGasRequired = isMainnetSend && (selectedMode === "fazer" || selectedMode === "crypto");
+  const sendGasRequired = isMainnetSend && (selectedMode === "fazer" || selectedMode === "crypto" || selectedMode === "social");
   const sendGasPreflight = useGasPreflight("send", selectedToken, amount, sendGasRequired && step === "review", sendPreflightNonce);
   const usdcAssetBalance = (selectedCryptoChain === primaryChain || selectedMode === "fazer")
     ? (multiChainBalances[primaryChain]?.usdc ?? (wallet ? Number(wallet.balance) : cachedBootstrapUsdc ?? 0))

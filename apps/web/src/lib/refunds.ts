@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { formatUnits, parseAbiItem, type Address, type Hex } from "viem";
 import type { Database } from "@/db/client";
-import { identities, payments, profiles } from "@/db/schema";
+import { escrowEvents, identities, payments, profiles } from "@/db/schema";
 import { chainForMode, commaDecimal, formatUsdcCommas, publicClientForMode } from "./chain";
 import { getEscrowEnvironmentConfig } from "./env";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
@@ -14,22 +14,48 @@ import { PLATFORM_INFO, type Platform } from "./platforms";
 import { notifySenderRefunded } from "./telegram-claim";
 import { invalidateXProfilePublicCacheSafe } from "./x-profile-cache";
 
-const CLAIMED_EVENT = parseAbiItem("event Claimed(uint256 indexed depositId, address indexed to, uint256 netAmount)");
-const REFUNDED_EVENT = parseAbiItem("event Refunded(uint256 indexed depositId, address indexed sender, uint256 amount)");
+// Must match contracts/src/FazerMultiEscrow.sol & DotsPayEscrow.sol (2-arg events; see escrow.ts).
+export const CLAIMED_EVENT = parseAbiItem("event Claimed(uint256 indexed depositId, address indexed to)");
+export const REFUNDED_EVENT = parseAbiItem("event Refunded(uint256 indexed depositId, address indexed sender)");
+const SETTLEMENT_LOG_LOOKBACK_BLOCKS = 50_000n;
 
 async function lookupSettlementTxHash(
+  db: Database,
   client: ReturnType<typeof publicClientForMode>,
+  mode: NetworkMode,
   escrowAddress: Address,
   depositId: bigint,
   kind: "claimed" | "refunded",
 ): Promise<Hex | null> {
+  const eventName = kind === "refunded" ? "Refunded" : "Claimed";
+  try {
+    const [indexed] = await db
+      .select({ txHash: escrowEvents.txHash })
+      .from(escrowEvents)
+      .where(
+        and(
+          eq(escrowEvents.networkMode, mode),
+          eq(escrowEvents.depositId, depositId),
+          eq(escrowEvents.event, eventName),
+        ),
+      )
+      .orderBy(desc(escrowEvents.blockNumber))
+      .limit(1);
+    if (indexed?.txHash && /^0x[0-9a-fA-F]{64}$/.test(indexed.txHash)) {
+      return indexed.txHash.toLowerCase() as Hex;
+    }
+  } catch {
+    // Fall through to bounded RPC log lookup.
+  }
   if (typeof client.getLogs !== "function") return null;
   try {
+    const latest = typeof client.getBlockNumber === "function" ? await client.getBlockNumber().catch(() => null) : null;
+    const fromBlock = latest != null && latest > SETTLEMENT_LOG_LOOKBACK_BLOCKS ? latest - SETTLEMENT_LOG_LOOKBACK_BLOCKS : 0n;
     const logs = await client.getLogs({
       address: escrowAddress,
       event: kind === "refunded" ? REFUNDED_EVENT : CLAIMED_EVENT,
       args: { depositId },
-      fromBlock: "earliest",
+      fromBlock,
       toBlock: "latest",
     });
     const hash = logs.at(-1)?.transactionHash;
@@ -203,7 +229,7 @@ async function verifyHeldDeposits(
           (async () => {
             const txHash =
               row.escrowDepositId != null
-                ? await lookupSettlementTxHash(client, escrowOf(row, escrows), row.escrowDepositId, targetStatus)
+                ? await lookupSettlementTxHash(db, client, mode, escrowOf(row, escrows), row.escrowDepositId, targetStatus)
                 : null;
             const updatePatch =
               txHash !== null

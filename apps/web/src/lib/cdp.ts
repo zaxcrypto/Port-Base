@@ -68,10 +68,89 @@ const RELAYER_GAS_TOP_UP_WEI = 60_000_000_000_000n; // 0.00006 ETH, enough for a
  * fund an account. Without these caps a user can cycle sponsored actions and sweep the topped-up
  * ETH out through legitimate sends, draining the relayer a few cents at a time forever.
  */
-const RELAYER_TOP_UP_DAILY_USER_CAP = 3;
-const RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP = 10;
+export const RELAYER_TOP_UP_DAILY_USER_CAP = 3;
+export const RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP = 10;
 const RELAYER_TOP_UP_MIN_RESERVE_WEI = 5_000_000_000_000_000n; // 0.005 ETH floor reserved for refunds/claims
+export const RELAYER_TOP_UP_MIN_BALANCE_ETH =
+  Number(RELAYER_TOP_UP_MIN_RESERVE_WEI + RELAYER_GAS_TOP_UP_WEI) / 1e18; // 0.00506 ETH
 const RELAYER_TOP_UP_INFLIGHT_LOCK_MS = 30_000;
+
+/**
+ * Checks whether a user / smart account is still under the relayer top-up caps (3/day, 10 lifetime).
+ * Fails closed on DB error so preflight never promises a top-up that execution would refuse.
+ */
+export async function isRelayerGasTopUpEligible(params: {
+  userId?: string;
+  smartAccountAddress: Address;
+}): Promise<boolean> {
+  try {
+    const { db } = await import("@/db/client");
+    const { smartAccountGasTopups } = await import("@/db/schema");
+    const { and, eq, gte, sql } = await import("drizzle-orm");
+    const database = db();
+    if (params.userId) {
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const [dailyRow] = await database
+        .select({ count: sql<number>`count(*)::int` })
+        .from(smartAccountGasTopups)
+        .where(and(eq(smartAccountGasTopups.userId, params.userId), gte(smartAccountGasTopups.createdAt, since)));
+      if ((dailyRow?.count ?? 0) >= RELAYER_TOP_UP_DAILY_USER_CAP) return false;
+    }
+    const [lifetimeRow] = await database
+      .select({ count: sql<number>`count(*)::int` })
+      .from(smartAccountGasTopups)
+      .where(eq(smartAccountGasTopups.smartAccountAddress, params.smartAccountAddress.toLowerCase()));
+    if ((lifetimeRow?.count ?? 0) >= RELAYER_TOP_UP_LIFETIME_ACCOUNT_CAP) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Serializes all Base Mainnet EOA transactions signed by `RELAYER_PRIVATE_KEY` (escrow claims,
+ * escrow refunds, and smart-account gas top-ups) under a Postgres transaction advisory lock with
+ * an explicit `pending` nonce read and 1-retry nonce backoff so concurrent relays never collide.
+ */
+export async function sendSerializedBaseRelayerTx(
+  run: (ctx: {
+    account: ReturnType<typeof privateKeyToAccount>;
+    publicClient: PublicClient;
+    walletClient: ReturnType<typeof createWalletClient>;
+    nonce: number;
+  }) => Promise<Hex>,
+): Promise<Hex> {
+  const raw = envValue("RELAYER_PRIVATE_KEY")?.trim();
+  if (!raw) throw new Error("RELAYER_PRIVATE_KEY is not configured");
+  const account = privateKeyToAccount(parseHexPrivateKey(raw, "RELAYER_PRIVATE_KEY"));
+  const publicClient = getBaseMainnetClient();
+  const rpcUrl = envValue("BASE_RPC_URL") ?? "https://mainnet.base.org";
+  const walletClient = createWalletClient({ account, chain: base, transport: http(rpcUrl, { timeout: 10_000 }) });
+  const lockKey = `fazer-relayer:base:${account.address.toLowerCase()}`;
+
+  const { db } = await import("@/db/client");
+  const { sql } = await import("drizzle-orm");
+  return db().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
+    const submitOnce = async () => {
+      const nonce = await publicClient.getTransactionCount({ address: account.address, blockTag: "pending" });
+      return run({ account, publicClient, walletClient, nonce });
+    };
+    try {
+      return await submitOnce();
+    } catch (err) {
+      const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+      if (msg.includes("nonce too low") || msg.includes("replacement transaction underpriced") || msg.includes("already known")) {
+        log.warn("base relayer nonce collision, retrying with fresh pending nonce", {
+          relayer: account.address,
+          error: msg.slice(0, 140),
+        });
+        return submitOnce();
+      }
+      throw err;
+    }
+  });
+}
 
 /**
  * Tops up a smart account from the relayer EOA, but only when the economics close:
@@ -144,14 +223,15 @@ export async function sponsorSmartAccountGasFromRelayer(params: {
       log.warn("cdp relayer gas sponsorship skipped: relayer below reserve floor", { smartAccountAddress });
       return false;
     }
-    const rpcUrl = envValue("BASE_RPC_URL") ?? "https://mainnet.base.org";
-    const walletClient = createWalletClient({ account, chain: base, transport: http(rpcUrl, { timeout: 10_000 }) });
-    const hash = await walletClient.sendTransaction({
-      account,
-      chain: base,
-      to: smartAccountAddress,
-      value: topUpWei,
-    });
+    const hash = await sendSerializedBaseRelayerTx(({ account: relayerAccount, walletClient, nonce }) =>
+      walletClient.sendTransaction({
+        account: relayerAccount,
+        chain: base,
+        to: smartAccountAddress,
+        value: topUpWei,
+        nonce,
+      }),
+    );
     log.info("cdp relayer gas sponsorship top-up", { smartAccountAddress, topUpWei: topUpWei.toString() });
     await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 25_000 });
     try {
@@ -194,6 +274,14 @@ export async function sendCdpSponsoredCalls(params: {
    * gas back is never topped up, it simply fails.
    */
   reimbursementUnits?: bigint;
+  /**
+   * Optional hook invoked immediately after `sendUserOperation` returns a `userOpHash`, BEFORE
+   * waiting for on-chain confirmation. Callers use this to persist the hash to Postgres so a
+   * Vercel timeout or dropped connection never loses track of a broadcasted UserOp.
+   */
+  onUserOpHash?: (userOpHash: Hex) => Promise<void> | void;
+  /** Max seconds to wait for UserOp confirmation before timing out (defaults to 25s inside Vercel's 60s limit). */
+  waitTimeoutSeconds?: number;
 }): Promise<{ userOpHash: Hex; txHash: Hex; sponsored: boolean }> {
   const cdp = await getCdpClient();
   const paymasterUrl = envValue("CDP_PAYMASTER_URL");
@@ -288,10 +376,20 @@ export async function sendCdpSponsoredCalls(params: {
   }
 
   const userOpHash = sent.userOpHash;
+  if (params.onUserOpHash) {
+    try {
+      await params.onUserOpHash(userOpHash);
+    } catch (persistErr) {
+      log.warn("cdp onUserOpHash persistence callback failed", {
+        userOpHash,
+        error: persistErr instanceof Error ? persistErr.message.slice(0, 160) : String(persistErr),
+      });
+    }
+  }
   const wait = () => cdp.evm.waitForUserOperation({
     smartAccountAddress: smartAccount.address,
     userOpHash,
-    waitOptions: { timeoutSeconds: 60 },
+    waitOptions: { timeoutSeconds: params.waitTimeoutSeconds ?? 25 },
   });
   if (params.trackAssetConfirmation) {
     const txHash = await confirmBaseOperation(userOpHash, smartAccount.address, wait,

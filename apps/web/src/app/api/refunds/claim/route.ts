@@ -60,10 +60,17 @@ async function handlePost(request: NextRequest) {
     );
   }
 
-  await submitAndSettleRefund(database, row.id);
+  const refundResult = await submitAndSettleRefund(database, row.id);
   emitWalletBalanceEvent(user.id);
 
   const updated = (await visiblePayment(database, user.id, parsed.data.paymentId, mode)) ?? row;
+  if (updated.status === "held" && !updated.refundCircleTxId) {
+    return apiError(
+      503,
+      "UPSTREAM",
+      refundResult.error ? "Refund could not be submitted right now. Please try again." : "Refund submission is temporarily unavailable. Please try again.",
+    );
+  }
   notifyMainnetRefundExecuted(database, user.id, updated);
   return Response.json({ payment: toPaymentResponse(updated, paymentView(user.id)) } satisfies PaymentResponse);
 }

@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import { cryptoTransfers, type SendFeeMode } from "@/db/schema";
+import { BaseConfirmationPending } from "./base-confirmation";
 import { log } from "./log";
 import { parseNetworkMode, type NetworkMode } from "./network-mode";
 import type { OutboundSpendResult } from "./outbound-spend";
@@ -104,6 +105,8 @@ export type CryptoSendOutcome =
   | { kind: "conflict" }
   /** Fresh send completed; txHash is the chain transaction. */
   | { kind: "sent"; txHash: string }
+  /** UserOp was accepted on Base and persisted; confirmation is still pending on-chain. */
+  | { kind: "pending_confirmation"; userOpHash: string }
   /** A retry of an already-completed send: same txHash, nothing moved again. */
   | { kind: "replay"; txHash: string; feeMode: SendFeeMode; gasFeeUnits: bigint }
   /** A row for this key is mid-flight, the caller answers 409. */
@@ -124,7 +127,7 @@ export async function runCryptoSend(
   deps: {
     reserve(): Promise<OutboundSpendResult>;
     release(dayUtc: string): Promise<void>;
-    send(): Promise<string | { txHash: string; sponsoredGasCents?: number }>;
+    send(transferRowId: string): Promise<string | { txHash: string; sponsoredGasCents?: number }>;
   },
 ): Promise<CryptoSendOutcome> {
   const existing = await findCryptoTransfer(db, p.userId, p.idempotencyKey, p.networkMode);
@@ -162,7 +165,7 @@ export async function runCryptoSend(
   let txHash: string;
   let sponsoredGasCents: number | undefined;
   try {
-    const sent = await deps.send();
+    const sent = await deps.send(inserted.id);
     if (typeof sent === "string") {
       txHash = sent;
     } else {
@@ -170,6 +173,11 @@ export async function runCryptoSend(
       sponsoredGasCents = sent.sponsoredGasCents;
     }
   } catch (err) {
+    if (err instanceof BaseConfirmationPending) {
+      // The UserOp is already on-chain/in the bundler: keep the row pending and keep spend reserved
+      // so retries cannot double-send while confirmation finishes.
+      return { kind: "pending_confirmation", userOpHash: err.userOpHash };
+    }
     if (spend.reserved) await deps.release(spend.dayUtc).catch(() => {});
     await markCryptoTransferFailed(db, inserted.id, err instanceof Error ? err.message : String(err)).catch(
       () => {},

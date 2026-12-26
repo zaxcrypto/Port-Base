@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
 import { isAddress, zeroAddress, type Address } from "viem";
 import { z } from "zod";
+import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
+import { cryptoTransfers } from "@/db/schema";
 import { releaseArcDailySlot, reserveArcDailySlot } from "@/lib/arc-quota";
 import { authEnv } from "@/lib/auth";
 import { encodeErc20Transfer, sendCdpSponsoredCalls } from "@/lib/cdp";
@@ -330,10 +332,11 @@ idempotencyKey: opIdempotencyKey,
               await releaseArc();
             }
           },
-          send: async () => {
+          send: async (transferRowId) => {
             if (networkMode === "mainnet") {
               const res = await sendCdpSponsoredCalls({
                 userId: user.id,
+                trackAssetConfirmation: true,
                 calls: [
                   { to: BASE_MAINNET_USDC_ADDRESS, data: encodeErc20Transfer(to as Address, recipientUnits) },
                   ...(totalFeeUnits > 0n && quote.treasuryAddress
@@ -341,6 +344,13 @@ idempotencyKey: opIdempotencyKey,
                     : []),
                 ],
                 reimbursementUnits: totalFeeUnits > 0n && quote.treasuryAddress ? totalFeeUnits : 0n,
+                onUserOpHash: async (userOpHash) => {
+                  broadcasted = true;
+                  await db()
+                    .update(cryptoTransfers)
+                    .set({ txHash: userOpHash })
+                    .where(eq(cryptoTransfers.id, transferRowId));
+                },
               });
               broadcasted = true;
               await consumeRelayerGas(gasRes.reservationId, { actualWei: estimatedRelayerWei }).catch(() => {});
@@ -409,6 +419,29 @@ networkMode,
       await releaseRelayerGas(gasRes.reservationId).catch(() => {});
       await releaseArc();
       return spendFailureResponse(outcome.spend);
+    }
+    if (outcome.kind === "pending_confirmation") {
+      await consumeRelayerGas(gasRes.reservationId, { actualWei: estimatedRelayerWei }).catch(() => {});
+      return Response.json(
+        {
+          status: "pending_confirmation",
+          userOpHash: outcome.userOpHash,
+          txHash: outcome.userOpHash,
+          chain,
+          to,
+          amount,
+          feeMode: quote.feeMode,
+          walletDebitUsdc: quote.walletDebitUsdc,
+          recipientReceiveUsdc: quote.recipientReceiveUsdc,
+          totalFeeUsdc: quote.totalFeeUsdc,
+          sourceGasFeeUsdc: quote.sourceGasFeeUsdc,
+          platformFeeUsdc: quote.platformFeeUsdc,
+          platformFeeBps: quote.platformFeeBps,
+          sourceGasFeeUnits: quote.sourceGasFeeUnits,
+          message: "Transfer submitted on Base and still confirming on-chain. Check Activity before retrying.",
+        },
+        { status: 202 },
+      );
     }
     if (outcome.kind === "pending") {
       await releaseRelayerGas(gasRes.reservationId).catch(() => {});

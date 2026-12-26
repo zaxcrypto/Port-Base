@@ -1,13 +1,23 @@
 import { cookies } from "next/headers";
+import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
+import { approvalPasswords } from "@/db/schema";
 import { passwordProblem } from "@/lib/password-rules";
 import { passwordSetRequest } from "@/lib/api/contract";
 import { mockMode, mockSetPassword } from "@/lib/api/mocks";
 import { approvalErrorResponse } from "@/lib/approval-errors";
 import { approvalsBody, setPassword } from "@/lib/approvals";
+import { RESET_SIGN_IN_MS } from "@/lib/approval-password";
 import { authEnv } from "@/lib/auth";
 import { apiError, badRequest, guarded, mockResponse } from "@/lib/http";
-import { requireAppLockReadAccess } from "@/lib/app-lock";
+import {
+  appLockCookieHeader,
+  appLockHintCookieHeader,
+  getAppLockPreferences,
+  recordAppLockUnlock,
+  requireAppLockReadAccess,
+  signAppLockCookie,
+} from "@/lib/app-lock";
 import { requireSignIn } from "@/lib/session";
 import { stepUpRp } from "@/lib/step-up";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
@@ -36,15 +46,26 @@ async function handlePut(request: Request) {
   }
   const signedIn = mocked ? null : await requireSignIn();
   if (signedIn instanceof Response) return signedIn;
+  let bypassedLockForRecovery = false;
   if (signedIn) {
     const ipLimit = await limitRequest(`password-ip:${clientIp(request.headers)}`, 20);
     if (ipLimit) return ipLimit;
     const limited = await limitRequest(`password:${signedIn.user.id}`, 10);
     if (limited) return limited;
-    // The password approves payments on its own, so setting or changing it is exactly as
-    // sensitive as the reads the lock already guards: a locked session must not touch it.
+    // A locked session may only complete a matured 24h recovery reset (backed by a fresh
+    // non-Telegram sign-in <= 15m) so App Lock cannot permanently deadlock password recovery.
     const lockBlock = await requireAppLockReadAccess(db(), request, signedIn.user.id);
-    if (lockBlock) return lockBlock;
+    if (lockBlock) {
+      const [row] = await db()
+        .select({ resetAfter: approvalPasswords.resetAfter })
+        .from(approvalPasswords)
+        .where(eq(approvalPasswords.userId, signedIn.user.id))
+        .limit(1);
+      const resetReady = Boolean(row?.resetAfter && row.resetAfter.getTime() <= Date.now());
+      const freshSignIn = Date.now() - signedIn.signedInAt.getTime() <= RESET_SIGN_IN_MS;
+      if (!resetReady || !freshSignIn) return lockBlock;
+      bypassedLockForRecovery = true;
+    }
   }
 
   const parsed = passwordSetRequest.safeParse(await request.json().catch(() => null));
@@ -58,7 +79,22 @@ async function handlePut(request: Request) {
     signedInAt: signedIn.signedInAt,
     rp: stepUpRp(authEnv().BETTER_AUTH_URL),
   });
-  if (result.ok) return Response.json(approvalsBody(result.status));
+  if (result.ok) {
+    if (bypassedLockForRecovery) {
+      const now = new Date();
+      const [prefs] = await Promise.all([
+        getAppLockPreferences(db(), signedIn.user.id),
+        recordAppLockUnlock(db(), signedIn.user.id, now),
+      ]);
+      const expiresAtMs = now.getTime() + prefs.timeoutMinutes * 60_000;
+      const cookie = signAppLockCookie(signedIn.user.id, expiresAtMs, now.getTime());
+      const headers = new Headers();
+      headers.append("set-cookie", appLockCookieHeader(cookie, expiresAtMs));
+      headers.append("set-cookie", appLockHintCookieHeader(expiresAtMs));
+      return Response.json(approvalsBody(result.status), { headers });
+    }
+    return Response.json(approvalsBody(result.status));
+  }
   switch (result.reason) {
     case "weak":
       return apiError(400, "PASSWORD_TOO_WEAK", result.message);

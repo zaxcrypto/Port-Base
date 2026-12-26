@@ -76,7 +76,7 @@ type LockState =
   | { kind: "unlocked"; methods: AppLockMethods }
   | { kind: "locked"; methods: AppLockMethods };
 
-type GateView = "checking" | "choose" | "create-pin" | "migrate-pin" | AppLockView;
+type GateView = "checking" | "choose" | "create-pin" | "migrate-pin" | "forgot-pin" | AppLockView;
 
 /**
  * The one lock-view selection rule. "create-pin" is reserved for methodless accounts (nothing to
@@ -195,6 +195,11 @@ export function AppLockGate({
 
   const [pin, setPin] = useState("");
   const [totp, setTotp] = useState("");
+  const [resetOtp, setResetOtp] = useState("");
+  const [resetStep, setResetStep] = useState<"otp" | "enter" | "confirm">("otp");
+  const [resetDraftPin, setResetDraftPin] = useState("");
+  const [resetNeedsFreshSignIn, setResetNeedsFreshSignIn] = useState(false);
+  const [resetOtpSent, setResetOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1112,6 +1117,99 @@ export function AppLockGate({
     }
   }
 
+  async function startForgotPin(resend = false) {
+    if (busy) return;
+    if (!resend) {
+      setView("forgot-pin");
+      setResetStep("otp");
+      setResetOtp("");
+      setResetDraftPin("");
+      setPin("");
+      setResetNeedsFreshSignIn(false);
+      setResetOtpSent(false);
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await extensionFetch("/api/pin/reset", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "send-otp" }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+        if (body?.error?.code === "FRESH_SIGN_IN_REQUIRED") {
+          setResetNeedsFreshSignIn(true);
+          setError(body.error.message ?? "Sign in again to reset your Payment PIN.");
+          return;
+        }
+        setError(body?.error?.message ?? "Could not send verification code.");
+        return;
+      }
+      setResetOtpSent(true);
+    } catch {
+      setError("Could not send verification code. Check your connection.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleForgotPinEntry(entered: string) {
+    if (state.kind !== "locked" || busy) return;
+    if (resetStep === "enter") {
+      const problem = pinProblem(entered);
+      if (problem) {
+        setError(problem);
+        setPin("");
+        setShakeKey((k) => k + 1);
+        return;
+      }
+      setResetDraftPin(entered);
+      setResetStep("confirm");
+      setPin("");
+      setError(null);
+      return;
+    }
+    if (entered !== resetDraftPin) {
+      setError("PINs do not match.");
+      setPin("");
+      setShakeKey((k) => k + 1);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await extensionFetch("/api/pin/reset", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "complete", otp: resetOtp.trim(), newPin: entered }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+        if (body?.error?.code === "FRESH_SIGN_IN_REQUIRED") {
+          setResetNeedsFreshSignIn(true);
+          setError(body.error.message ?? "Sign in again to reset your Payment PIN.");
+          return;
+        }
+        setError(body?.error?.message ?? "Could not reset Payment PIN.");
+        setPin("");
+        setResetStep("otp");
+        setShakeKey((k) => k + 1);
+        return;
+      }
+      markUnlocked(state.methods);
+    } catch {
+      setError("Could not reset Payment PIN. Check your connection.");
+      setPin("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSignOut() {
     if (signingOut) return;
     setSigningOut(true);
@@ -1171,11 +1269,23 @@ export function AppLockGate({
 
   const hasAlternatives = available.length > 1;
   const backTarget: GateView | null =
-    effectiveView !== "choose" && effectiveView !== "create-pin" && hasAlternatives ? "choose" : null;
+    effectiveView === "forgot-pin"
+      ? "pin"
+      : effectiveView !== "choose" && effectiveView !== "create-pin" && hasAlternatives
+        ? "choose"
+        : null;
 
   // The per-state prompt is the sheet's primary heading - there is no separate title line.
   const heading =
-    effectiveView === "passkey"
+    effectiveView === "forgot-pin"
+      ? resetNeedsFreshSignIn
+        ? "Sign in again to reset PIN"
+        : resetStep === "otp"
+          ? "Enter your email reset code"
+          : resetStep === "confirm"
+            ? "Confirm your new Payment PIN"
+            : "Create your new Payment PIN"
+      : effectiveView === "passkey"
       ? "Use your passkey to confirm it's you"
       : effectiveView === "migrate-pin" && !migratePasswordDone
         ? "Enter your Security Password"
@@ -1189,7 +1299,7 @@ export function AppLockGate({
             ? "Enter your 6-digit authenticator code"
             : null;
 
-  if (isCompactLockSurface) {
+  if (isCompactLockSurface && effectiveView !== "forgot-pin") {
     return (
       <div data-testid="app-lock-gate">
         <MobileExtensionFullScreenLock
@@ -1224,6 +1334,7 @@ export function AppLockGate({
             setPin("");
             setError(null);
           }}
+          onForgotPin={!methods.passkey ? () => void startForgotPin(false) : undefined}
           onSignOut={() => void handleSignOut()}
         />
       </div>
@@ -1401,6 +1512,110 @@ export function AppLockGate({
                   </div>
                 ) : null}
               </div>
+            ) : effectiveView === "forgot-pin" ? (
+              <div className="p-5 sm:p-6 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4 overflow-y-auto">
+                {resetNeedsFreshSignIn ? (
+                  <div className="space-y-3">
+                    {error ? (
+                      <p role="alert" className="text-center text-[13px] font-medium text-destructive">
+                        {error}
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={signingOut}
+                      onClick={() => void handleSignOut()}
+                      className="h-11 w-full rounded-full bg-theme-btn text-white text-[14px] font-semibold tracking-tight shadow-sm hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-45"
+                    >
+                      {signingOut ? "Signing out..." : "Sign in again"}
+                    </button>
+                  </div>
+                ) : resetStep === "otp" ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (resetOtp.length === 6) {
+                        setError(null);
+                        setPin("");
+                        setResetStep("enter");
+                      }
+                    }}
+                    className="space-y-3.5"
+                  >
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      autoFocus
+                      maxLength={6}
+                      placeholder="000000"
+                      value={resetOtp}
+                      disabled={busy}
+                      onChange={(e) => {
+                        setResetOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
+                        setError(null);
+                      }}
+                      aria-label="6-digit email reset code"
+                      className="h-12 w-full rounded-2xl border border-input bg-muted/40 px-4 text-center font-mono text-[20px] font-semibold tracking-[0.35em] text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                    {error ? (
+                      <p role="alert" className="text-center text-[13px] font-medium text-destructive">
+                        {error}
+                      </p>
+                    ) : null}
+                    <button
+                      type="submit"
+                      disabled={busy || resetOtp.length !== 6}
+                      className="h-11 w-full rounded-full bg-theme-btn text-white text-[14px] font-semibold tracking-tight shadow-sm hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-45"
+                    >
+                      {busy ? "Sending..." : "Continue"}
+                    </button>
+                    <div className="flex justify-center pt-0.5 text-[13px] font-medium text-muted-foreground">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void startForgotPin(true)}
+                        className="hover:text-foreground transition-colors cursor-pointer disabled:opacity-45"
+                      >
+                        {resetOtpSent ? "Resend code" : "Send code"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-3">
+                    <div key={shakeKey}>
+                      <PinPad
+                        value={pin}
+                        onChange={(val) => {
+                          setPin(val);
+                          if (val.length > 0) setError(null);
+                        }}
+                        onComplete={(entered) => void handleForgotPinEntry(entered)}
+                        error={error}
+                        disabled={busy}
+                        compact
+                      />
+                    </div>
+                    {resetStep === "confirm" ? (
+                      <div className="flex justify-center pt-1 text-[13px] font-medium text-muted-foreground">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setResetStep("enter");
+                            setResetDraftPin("");
+                            setPin("");
+                            setError(null);
+                          }}
+                          className="hover:text-foreground transition-colors cursor-pointer"
+                        >
+                          Start over
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+              </div>
             ) : effectiveView === "pin" ? (
               <div className="p-5 sm:p-6 pb-[max(24px,env(safe-area-inset-bottom))] space-y-3 overflow-y-auto">
                 <div key={shakeKey}>
@@ -1417,6 +1632,16 @@ export function AppLockGate({
                   />
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-1 text-[13px] font-medium text-muted-foreground">
+                  {!methods.passkey ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void startForgotPin(false)}
+                      className="hover:text-foreground transition-colors cursor-pointer"
+                    >
+                      Forgot PIN?
+                    </button>
+                  ) : null}
                   {hasAlternatives ? (
                     <button
                       type="button"
