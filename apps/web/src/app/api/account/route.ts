@@ -20,21 +20,29 @@ import {
   BalanceVerificationUnavailableError,
   checkAccountBalanceForDeletion,
 } from "@/lib/account-balance-check";
-import { checkPassword } from "@/lib/approval-password";
+import { checkPassword, getActiveOutboundCooldown } from "@/lib/approval-password";
+import { requireAppLockReadAccess } from "@/lib/app-lock";
+import { authEnv } from "@/lib/auth";
 import { dissociateDeletedUserCircleWallets } from "@/lib/circle";
+import { renderFazerEmailLayout } from "@/lib/email-templates";
 import { apiError, badRequest, guarded } from "@/lib/http";
 import { log } from "@/lib/log";
 import { sendLockKey } from "@/lib/payments";
 import { limitRequest } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/session";
+import { stepUpRp, verifyStepUp } from "@/lib/step-up";
+import { sendFazerEmail } from "@/lib/transactional-emails";
 
 const bodySchema = z
   .object({
     confirmation: z.literal("Delete My Account"),
     password: z.string().min(1).optional(),
     pin: z.string().regex(/^\d{6}$/).optional(),
+    passkeyAssertion: z.string().min(1).optional(),
   })
-  .refine((d) => Boolean(d.pin || d.password), { message: "PIN or password is required" });
+  .refine((d) => Boolean(d.pin || d.password || d.passkeyAssertion), {
+    message: "Passkey, PIN, or password is required",
+  });
 
 export async function DELETE(request: Request) {
   return guarded("account/delete", async () => {
@@ -45,38 +53,62 @@ export async function DELETE(request: Request) {
     const limited = await limitRequest(`account-delete:${user.id}`, 10);
     if (limited) return limited;
 
+    const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
+    if (lockBlock) return lockBlock;
+
+    const cooldownUntil = await getActiveOutboundCooldown(db(), user.id);
+    if (cooldownUntil) {
+      return apiError(
+        403,
+        "OUTBOUND_COOLDOWN",
+        `Account deletion is paused during the 24-hour security cooldown (until ${cooldownUntil.toISOString()}).`,
+      );
+    }
+
     const raw = await request.json().catch(() => null);
     const parsed = bodySchema.safeParse(raw);
     if (!parsed.success) return badRequest(parsed.error);
 
-    // Strictly verify Payment PIN or legacy password (uses scrypt + 5-guess lockout in approval-password.ts)
-    const secret = parsed.data.pin ?? parsed.data.password ?? "";
-    const pwResult = await checkPassword(db(), {
-      userId: user.id,
-      password: secret,
-    });
+    if (parsed.data.passkeyAssertion) {
+      const verified = await verifyStepUp(db(), {
+        userId: user.id,
+        action: { type: "password" },
+        assertion: parsed.data.passkeyAssertion,
+        rp: stepUpRp(authEnv().BETTER_AUTH_URL),
+      });
+      if (!verified.ok) {
+        return apiError(403, "UNAUTHORIZED", "Passkey verification failed. Please try again.");
+      }
+    } else {
+      // Strictly verify Payment PIN or legacy password (uses scrypt + 5-guess lockout in approval-password.ts)
+      const secret = parsed.data.pin ?? parsed.data.password ?? "";
+      const pwResult = await checkPassword(db(), {
+        userId: user.id,
+        password: secret,
+      });
 
-    if (!pwResult.ok) {
-      const label = parsed.data.pin ? "Payment PIN" : "password";
-      if (pwResult.reason === "password_not_set") {
+      if (!pwResult.ok) {
+        const label = parsed.data.pin ? "Payment PIN" : "password";
+        if (pwResult.reason === "password_not_set") {
+          return apiError(
+            400,
+            "BAD_REQUEST",
+            "Set a 6-digit Payment PIN in Security Settings before deleting your account.",
+          );
+        }
+        if (pwResult.reason === "password_locked") {
+          return apiError(
+            429,
+            "RATE_LIMITED",
+            `Too many wrong ${label} attempts. Try again after ${pwResult.lockedUntil.toLocaleTimeString()}.`,
+          );
+        }
         return apiError(
-          400,
-          "BAD_REQUEST",
-          "Set a 6-digit Payment PIN in Security Settings before deleting your account.",
+          403,
+          "UNAUTHORIZED",
+          `Incorrect ${label} (${pwResult.attemptsLeft} ${pwResult.attemptsLeft === 1 ? "attempt" : "attempts"} left).`,
         );
       }
-      if (pwResult.reason === "password_locked") {
-        return apiError(
-          429,
-          "RATE_LIMITED",
-          `Too many wrong ${label} attempts. Try again after ${pwResult.lockedUntil.toLocaleTimeString()}.`,
-        );
-      }
-      return apiError(
-        403,
-        "UNAUTHORIZED",
-        `Incorrect ${label} (${pwResult.attemptsLeft} ${pwResult.attemptsLeft === 1 ? "attempt" : "attempts"} left).`,
-      );
     }
 
     // Safety guard: refuse deletion if user still holds > 1 USDC across chains/Gateway or has active escrow deposits
@@ -287,6 +319,24 @@ export async function DELETE(request: Request) {
     });
 
     log.info("user account permanently deleted", { userId: user.id });
+
+    const recipientEmail = user.email?.trim();
+    if (recipientEmail && !recipientEmail.includes("placeholder")) {
+      const html = renderFazerEmailLayout({
+        preheader: "Your Fazer account has been permanently deleted.",
+        heading: "Account deleted",
+        bodyHtml:
+          "<p style=\"margin:0;font-size:14px;line-height:22px;color:#475569;\">Your Fazer account was permanently deleted. If you did not authorize this action, contact Fazer support immediately.</p>",
+      });
+      void sendFazerEmail({
+        to: recipientEmail,
+        rendered: {
+          subject: "Your Fazer account was deleted",
+          html,
+          text: "Your Fazer account was permanently deleted. If you did not authorize this action, contact Fazer support immediately.",
+        },
+      }).catch(() => {});
+    }
 
     const res = Response.json({ deleted: true });
     res.headers.append(

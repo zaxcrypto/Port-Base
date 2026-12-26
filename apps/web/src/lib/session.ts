@@ -14,11 +14,15 @@ import { mockMode } from "./mock-mode";
 export type SessionRecord = NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>;
 export type SessionUser = SessionRecord["user"];
 
-/** Renews Better Auth freshness after a successful server-side credential or step-up verification. */
+/**
+ * Renews Better Auth session activity after a successful server-side credential or step-up check.
+ * Intentionally updates only `updatedAt` and never overwrites `createdAt`, because `requireSignIn()`
+ * relies on `sessions.createdAt` as the true original sign-in timestamp for fresh-login checks.
+ */
 export async function refreshSessionFreshness(database: Database, sessionId: string, now: Date = new Date()): Promise<void> {
   await database
     .update(sessions)
-    .set({ createdAt: now, updatedAt: now })
+    .set({ updatedAt: now })
     .where(eq(sessions.id, sessionId));
 }
 

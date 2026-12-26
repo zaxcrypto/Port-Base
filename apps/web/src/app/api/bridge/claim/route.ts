@@ -240,8 +240,9 @@ async function handlePost(request: Request) {
       }
 
       return Response.json({
-        circleTxId: txHash || "already-minted",
-        txHash: txHash || "already-minted",
+        circleTxId: txHash || null,
+        txHash: txHash || null,
+        alreadyMinted: !txHash,
         destChain,
         explorerUrl: txHash ? explorerTxUrl(destChain, txHash, mode) : undefined,
       });
@@ -276,8 +277,9 @@ async function handlePost(request: Request) {
     }
 
     return Response.json({
-      circleTxId: txHash || "already-minted",
-      txHash: txHash || "already-minted",
+      circleTxId: txHash || null,
+      txHash: txHash || null,
+      alreadyMinted: !txHash,
       destChain,
       explorerUrl: txHash ? explorerTxUrl(destChain, txHash, mode) : undefined,
     });

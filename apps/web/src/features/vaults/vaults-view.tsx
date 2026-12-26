@@ -173,6 +173,13 @@ export function VaultsView({ inDrawer = false }: { inDrawer?: boolean } = {}) {
     >
       {/* Top Segmented Navigation Tabs: Frozen in place */}
       <div className="shrink-0 z-20 pt-0 pb-0">
+        {!isMainnet ? (
+          <div className="mb-2 flex justify-center">
+            <span className="inline-flex items-center rounded-full border border-border/80 bg-white dark:bg-card px-3 py-1 text-[11.5px] font-medium text-muted-foreground shadow-2xs">
+              Testnet simulation - balances are simulated
+            </span>
+          </div>
+        ) : null}
         <VaultsTabsNav activeTab={activeTab} onTabChange={setActiveTab} />
       </div>
 

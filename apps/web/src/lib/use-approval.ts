@@ -47,6 +47,7 @@ const cancelledApproval = () => new ApprovalStopped("cancelled", "Nothing was ap
 export function useApproval({ passwordLabel = "Your Payment PIN", passkeyOnly: framed = false }: { passwordLabel?: string; passkeyOnly?: boolean } = {}) {
   const [phase, setPhase] = useState<"idle" | "preparing" | "passkey" | "password" | "verifying">("idle");
   const [ask, setAsk] = useState<PasswordAsk | null>(null);
+  const [activeAction, setActiveAction] = useState<StepUpRequest | null>(null);
   const [canUsePassword, setCanUsePassword] = useState(false);
   const pending = useRef<Pending | null>(null);
   const generationRef = useRef(0);
@@ -68,12 +69,14 @@ export function useApproval({ passwordLabel = "Your Payment PIN", passkeyOnly: f
     const open = pending.current;
     pending.current = null;
     setAsk(null);
+    setActiveAction(null);
     setPhase("idle");
     return open;
   }
 
   async function approve(action: StepUpRequest, error: ApiError, generation: number): Promise<Approval> {
     const isCurrent = () => generationRef.current === generation;
+    setActiveAction(action);
     if (error.code === "PASSWORD_INVALID" && !framed) return waitForPassword(action, error.message);
     const passkeyOnly = framed || error.code === "PASSKEY_REQUIRED";
     // The passkey sheet is the feedback while the approval methods load.
@@ -157,6 +160,7 @@ export function useApproval({ passwordLabel = "Your Payment PIN", passkeyOnly: f
   return {
     phase,
     ask,
+    activeAction,
     /** True when the PIN/password fallback may be offered (never under passkey-only or a lockout). */
     canUsePassword,
     /** True when the fallback secret is the 6-digit Payment PIN, false for the legacy password. */

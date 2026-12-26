@@ -484,6 +484,11 @@ export async function claimTelegramWebhookUpdate(database: Database, updateId: b
   return Boolean(inserted);
 }
 
+/** Releases a claimed update_id when downstream processing fails so a retry is not dropped. */
+export async function releaseTelegramWebhookUpdate(database: Database, updateId: bigint): Promise<void> {
+  await database.delete(telegramWebhookUpdates).where(eq(telegramWebhookUpdates.updateId, updateId));
+}
+
 /** Pre-checks whether a non-Arc CCTP V2 claim amount covers the 0.05% Fazer fee + Circle Forwarding/Fast fee. */
 export async function checkCrossChainClaimFeasibility(
   destChain: ClaimChain,
@@ -630,16 +635,35 @@ export function isActionableTelegramUpdate(update: TelegramUpdate, botUsername: 
 
 export async function handleTelegramWebhookUpdate(rt: TelegramBotRuntime, update: TelegramUpdate): Promise<void> {
   const now = rt.now?.() ?? new Date();
-  const send = rt.sendMessage ?? telegramSendMessage;
 
   // With group privacy off Telegram delivers EVERY group message. Chatter that is not one of our commands is
   // dropped before it costs a dedupe write: only callbacks, private chats and group commands are actionable.
   if (!isActionableTelegramUpdate(update, rt.botUsername)) return;
 
+  let claimedUpdateId: bigint | null = null;
   if (typeof update.update_id === "number" && Number.isSafeInteger(update.update_id)) {
-    const fresh = await claimTelegramWebhookUpdate(rt.db, BigInt(update.update_id));
+    const id = BigInt(update.update_id);
+    const fresh = await claimTelegramWebhookUpdate(rt.db, id);
     if (!fresh) return;
+    claimedUpdateId = id;
   }
+
+  try {
+    await processClaimedTelegramUpdate(rt, update, now);
+  } catch (err) {
+    if (claimedUpdateId !== null) {
+      await releaseTelegramWebhookUpdate(rt.db, claimedUpdateId).catch(() => {});
+    }
+    throw err;
+  }
+}
+
+async function processClaimedTelegramUpdate(
+  rt: TelegramBotRuntime,
+  update: TelegramUpdate,
+  now: Date,
+): Promise<void> {
+  const send = rt.sendMessage ?? telegramSendMessage;
 
   if (update.callback_query) {
     await handleCallbackQuery(rt, update.callback_query, now);

@@ -1,4 +1,7 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { eq } from "drizzle-orm";
+import type { Database } from "@/db/client";
+import { verifications } from "@/db/schema";
 
 const MAX_SIGNATURE_AGE_SECONDS = 5 * 60;
 
@@ -120,6 +123,52 @@ export function markDeliveryProcessed(signatureHeader: string, nowMs = Date.now(
     }
   }
   seenDeliveries.set(signatureHeader, nowMs);
+}
+
+function cdpDeliveryRowId(signatureHeader: string): string {
+  const digest = createHash("sha256").update(signatureHeader, "utf8").digest("hex");
+  return `cdp-wh:${digest.slice(0, 32)}`;
+}
+
+/**
+ * Cross-instance DB-backed replay protection for CDP webhooks using the `verifications` table.
+ * Returns `true` if this delivery is fresh and claimed; `false` if already seen on any instance.
+ * Falls back to in-memory replay protection if the DB insert fails unexpectedly.
+ */
+export async function claimCdpDeliveryDb(
+  database: Database,
+  signatureHeader: string,
+  nowMs = Date.now(),
+): Promise<boolean> {
+  if (isReplayedDelivery(signatureHeader, nowMs)) return false;
+  const id = cdpDeliveryRowId(signatureHeader);
+  try {
+    const [inserted] = await database
+      .insert(verifications)
+      .values({
+        id,
+        identifier: "cdp-webhook-delivery",
+        value: id,
+        expiresAt: new Date(nowMs + DELIVERY_TTL_MS),
+        createdAt: new Date(nowMs),
+        updatedAt: new Date(nowMs),
+      })
+      .onConflictDoNothing({ target: verifications.id })
+      .returning({ id: verifications.id });
+    if (!inserted) {
+      markDeliveryProcessed(signatureHeader, nowMs);
+      return false;
+    }
+    return true;
+  } catch {
+    return !isReplayedDelivery(signatureHeader, nowMs);
+  }
+}
+
+/** Releases a DB-claimed CDP delivery on handler error so CDP retries are not dropped. */
+export async function releaseCdpDeliveryDb(database: Database, signatureHeader: string): Promise<void> {
+  seenDeliveries.delete(signatureHeader);
+  await database.delete(verifications).where(eq(verifications.id, cdpDeliveryRowId(signatureHeader))).catch(() => {});
 }
 
 // CDP delivers at least once, so a retried event must not email the user twice (per-instance memory).

@@ -2,6 +2,7 @@
 
 import { LogOut, RefreshCw } from "lucide-react";
 import { useEffect } from "react";
+import { sanitizeErrorPathname } from "@/lib/error-log";
 
 /**
  * Root error boundary: a render failure anywhere in the app must never leave a blank white
@@ -21,7 +22,7 @@ export default function ErrorBoundary({ error, reset }: { error: Error & { diges
         message: String(error && error.message || error).slice(0, 300),
         digest: error && error.digest || null,
         stack: String(error && error.stack || "").slice(0, 600),
-        path: location.pathname,
+        path: sanitizeErrorPathname(location.pathname),
       });
       localStorage.setItem(key, JSON.stringify(prior.slice(-8)));
     } catch {

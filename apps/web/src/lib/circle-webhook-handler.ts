@@ -92,6 +92,13 @@ async function claimWebhookDelivery(mode: NetworkMode, notificationId: string, k
   return inserted.length > 0;
 }
 
+async function releaseWebhookDelivery(mode: NetworkMode, notificationId: string): Promise<void> {
+  await db()
+    .delete(circleWebhookEvents)
+    .where(and(eq(circleWebhookEvents.networkMode, mode), eq(circleWebhookEvents.notificationId, notificationId)))
+    .catch(() => {});
+}
+
 /**
  * Handles one verified Circle notification in exactly one network environment. The webhook payload is
  * never trusted as financial state: after signature, mode-chain and replay validation, the original
@@ -131,6 +138,20 @@ export async function handleCircleWebhookPost(
   const firstDelivery = await claimWebhookDelivery(mode, notificationId, kind);
   if (!firstDelivery) return new Response(null, { status: 200 });
 
+  try {
+    return await processClaimedCircleWebhook(mode, kind, body);
+  } catch (err) {
+    // Roll back the seen marker so Circle's retry is not dropped as a duplicate after a transient failure.
+    await releaseWebhookDelivery(mode, notificationId);
+    throw err;
+  }
+}
+
+async function processClaimedCircleWebhook(
+  mode: NetworkMode,
+  kind: CircleWebhookKind,
+  body: CircleWebhookBody,
+): Promise<Response> {
   const notificationType = typeof body.notificationType === "string" ? body.notificationType : "";
   const txId = body.notification?.id;
   if (kind === "wallets" && notificationType.startsWith("transactions.") && typeof txId === "string") {
@@ -236,6 +257,8 @@ export async function handleCircleWebhookPost(
       }
     }
   } else if (kind === "gateway" && notificationType === "gateway.deposit.finalized") {
+    // Re-verify against Circle Gateway's authoritative state instead of blindly trusting the webhook payload.
+    await sweepPendingGatewayRows(db(), mode);
     const txHash =
       typeof body.notification?.txHash === "string"
         ? body.notification.txHash
@@ -244,26 +267,30 @@ export async function handleCircleWebhookPost(
           : null;
     if (txHash) {
       const [dep] = await db()
-        .update(gatewayDeposits)
-        .set({ status: "finalized", finalizedAt: new Date() })
+        .select()
+        .from(gatewayDeposits)
         .where(and(eq(gatewayDeposits.txHash, txHash), eq(gatewayDeposits.networkMode, mode)))
-        .returning();
+        .limit(1);
       if (dep?.userId) {
         await emitWalletBalanceEvent(dep.userId);
-        await notifySafe(db(), {
-          userId: dep.userId,
-          networkMode: mode,
-          type: "payment",
-          title: "Gateway Deposit Indexed",
-          body: `${formatUsdc(dep.amountUnits)} ${dep.token} is now available in your Unified Gateway balance.`,
-          dedupeKey: `gateway-deposit:${dep.id}`,
-        });
+        if (dep.status === "finalized") {
+          await notifySafe(db(), {
+            userId: dep.userId,
+            networkMode: mode,
+            type: "payment",
+            title: "Gateway Deposit Indexed",
+            body: `${formatUsdc(dep.amountUnits)} ${dep.token} is now available in your Unified Gateway balance.`,
+            dedupeKey: `gateway-deposit:${dep.id}`,
+          });
+        }
       }
     }
   } else if (
     kind === "gateway" &&
     (notificationType === "gateway.mint.finalized" || notificationType === "gateway.mint.forwarded")
   ) {
+    // Re-verify against Circle Gateway / destination chain rather than trusting raw webhook status alone.
+    await sweepPendingGatewayRows(db(), mode);
     const transferId = typeof body.notification?.transferId === "string" ? body.notification.transferId : null;
     const txHash =
       typeof body.notification?.txHash === "string"
@@ -276,25 +303,23 @@ export async function handleCircleWebhookPost(
         ? eq(gatewayMints.transferId, transferId)
         : eq(gatewayMints.mintTxHash, txHash!);
       const [mint] = await db()
-        .update(gatewayMints)
-        .set({
-          status: "finalized",
-          ...(txHash ? { mintTxHash: txHash } : {}),
-          finalizedAt: new Date(),
-        })
+        .select()
+        .from(gatewayMints)
         .where(and(condition, eq(gatewayMints.networkMode, mode)))
-        .returning();
+        .limit(1);
       if (mint?.userId) {
         await emitWalletBalanceEvent(mint.userId);
-        const destName = cctpChainsForMode(mode)[mint.destChain as CctpChainId]?.name ?? mint.destChain;
-        await notifySafe(db(), {
-          userId: mint.userId,
-          networkMode: mode,
-          type: "payment",
-          title: "Gateway Mint Completed",
-          body: `Minted ${formatUsdc(mint.receiveUnits)} ${mint.token} on ${destName}.`,
-          dedupeKey: `gateway-mint:${mint.id}`,
-        });
+        if (mint.status === "finalized") {
+          const destName = cctpChainsForMode(mode)[mint.destChain as CctpChainId]?.name ?? mint.destChain;
+          await notifySafe(db(), {
+            userId: mint.userId,
+            networkMode: mode,
+            type: "payment",
+            title: "Gateway Mint Completed",
+            body: `Minted ${formatUsdc(mint.receiveUnits)} ${mint.token} on ${destName}.`,
+            dedupeKey: `gateway-mint:${mint.id}`,
+          });
+        }
       }
     }
   }

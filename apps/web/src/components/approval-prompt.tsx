@@ -9,7 +9,31 @@ import { FazerMark3D } from "@/components/wordmark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Approver, PasswordAsk } from "@/lib/use-approval";
+import type { StepUpRequest } from "@/lib/api/contract";
 import { cn } from "@/lib/utils";
+
+function shortRecipient(value: string): string {
+  const trimmed = value.trim();
+  if (/^0x[0-9a-fA-F]{40}$/.test(trimmed)) {
+    return `${trimmed.slice(0, 6)}...${trimmed.slice(-4)}`;
+  }
+  if (trimmed.length > 26) return `${trimmed.slice(0, 12)}...${trimmed.slice(-6)}`;
+  return trimmed;
+}
+
+export function formatApprovalSummary(action: StepUpRequest | null | undefined): string | null {
+  if (!action) return null;
+  if (action.type === "payment") {
+    const token = action.token?.trim() || "USDC";
+    const handle = action.handle.replace(/^@/, "");
+    return `${action.amount} ${token} to @${handle}`;
+  }
+  if (action.type === "transfer") {
+    const token = action.token?.trim() || "USDC";
+    return `${action.amount} ${token} to ${shortRecipient(action.recipient)}`;
+  }
+  return null;
+}
 
 /**
  * The passkey approval sheet: same bottom-anchored sliding shell as the PIN sheet, centered.
@@ -19,6 +43,7 @@ import { cn } from "@/lib/utils";
 export function PasskeyApprovalSheet({ approver }: { approver: Approver }) {
   const { phase } = approver;
   const open = !approver.ask && (phase === "preparing" || phase === "passkey" || phase === "verifying");
+  const summary = formatApprovalSummary(approver.activeAction);
   const status =
     phase === "preparing"
       ? "Getting things ready..."
@@ -44,6 +69,11 @@ export function PasskeyApprovalSheet({ approver }: { approver: Approver }) {
             Confirm with Passkey
           </h2>
         </div>
+        {summary ? (
+          <p className="mt-2 text-center text-[13px] font-medium text-muted-foreground fazer-num truncate">
+            {summary}
+          </p>
+        ) : null}
 
         <div className="flex flex-col items-center pt-6 text-center">
           <span className="grid size-16 place-items-center rounded-full bg-muted/70 text-muted-foreground">
@@ -135,6 +165,11 @@ export function ApprovalPrompt({ approver, className }: { approver: Approver; cl
             Enter Your Fazer PIN
           </h2>
         </div>
+        {formatApprovalSummary(approver.activeAction) ? (
+          <p className="mt-2 text-center text-[13px] font-medium text-muted-foreground fazer-num truncate">
+            {formatApprovalSummary(approver.activeAction)}
+          </p>
+        ) : null}
 
         <div className="mt-4">
           <PinPad
