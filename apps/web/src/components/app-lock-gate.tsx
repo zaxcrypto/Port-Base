@@ -1230,7 +1230,11 @@ export function AppLockGate({
         readyAt?: string | null;
       } | null;
       if (!body || typeof body.active !== "boolean") return null;
-      const next = { active: body.active, ready: Boolean(body.ready), readyAt: body.readyAt ?? null };
+      const next = { active: body.active, ready: body.active && body.ready === true, readyAt: body.readyAt ?? null };
+      if (!next.active) {
+        setPkRecoveryDraftPin("");
+        setPin("");
+      }
       setPkRecovery(next);
       return next;
     } catch {
@@ -1535,7 +1539,9 @@ export function AppLockGate({
     effectiveView === "passkey-recovery"
       ? pkRecoveryNeedsFreshSignIn
         ? "Sign in again for recovery"
-        : pkRecoveryStep === "status"
+        : pkRecoveryStep !== "otp" && !pkRecovery?.active
+          ? "Passkey recovery"
+          : pkRecoveryStep === "status"
           ? pkRecovery?.ready
             ? "Passkey recovery ready"
             : "Passkey recovery in progress"
