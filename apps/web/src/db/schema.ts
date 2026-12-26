@@ -1912,6 +1912,16 @@ export const bridgeRelayerClaims = pgTable(
  * per smart account) are enforced against this ledger before any new top-up is signed, so a
  * user cannot drain the relayer by cycling sponsored actions and sweeping the ETH out.
  */
+// One durable dispatch slot per EVM chain, signer and nonce. Never expose signed payloads to clients.
+export const relayerDispatches = pgTable("relayer_dispatches", {
+  signer: text("signer").notNull(),
+  operationId: uuid("operation_id").primaryKey(),
+  nonce: bigint("nonce", { mode: "number" }).notNull(),
+  txHash: text("tx_hash").notNull(),
+  signedTx: text("signed_tx"),
+  updatedAt: updatedAt(),
+}, t => [uniqueIndex("relayer_dispatches_signer_nonce").on(t.signer,t.nonce)]).enableRLS();
+
 export const smartAccountGasTopups = pgTable(
   "smart_account_gas_topups",
   {

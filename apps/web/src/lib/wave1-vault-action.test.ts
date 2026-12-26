@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describeDb, freshDatabase } from "@/db/testing";
+import { users, payments } from "@/db/schema";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Wave 1 - vault drain regression locks (C-1): every live vault action requires a fresh
@@ -20,7 +22,8 @@ vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 const insertGate = vi.fn();
 const setGate = vi.fn(() => ({ where: async () => {} }));
 const gateValues = vi.fn(() => ({ onConflictDoNothing: () => ({ returning: insertGate }) }));
-vi.mock("@/db/client", () => ({ db: () => ({
+let live: Awaited<ReturnType<typeof freshDatabase>> | undefined;
+vi.mock("@/db/client", async original => ({ ...await original<typeof import("@/db/client")>(), db: () => live?.db ?? ({
   insert: () => ({ values: gateValues }), update: () => ({ set: setGate }),
 }), ensureDbWarm: vi.fn(async () => {}) }));
 vi.mock("@/lib/session", () => ({ requireUser: vi.fn(async () => ({ id: "user-1" })) }));
@@ -91,6 +94,40 @@ describe("POST /api/vaults/action approval enforcement (Wave 1 C-1)", () => {
   const key = "15a45180-5a50-4599-b756-53d80ac9c8e1";
   const deposit = { action: "deposit", vaultId: LISTED_VAULT, vaultName: "x", apy: 4, amount: 10, idempotencyKey: key };
   const reserved = { ok: true, reserved: true, dayUtc: "2026-12-26" };
+
+  describeDb("PostgreSQL vault handler gate", () => {
+    beforeAll(async () => {
+      live = await freshDatabase();
+      await live.db.insert(users).values({id:"user-1",email:"test@example.com",name:"Vault"});
+    });
+    afterAll(async () => {await live?.drop(); live=undefined;});
+    it("admits exactly one concurrent request and releases only the duplicate",async()=>{
+      const { POST } = await import("@/app/api/vaults/action/route");
+      const { BaseConfirmationPending } = await import("./base-confirmation");
+      authorizeMock.mockResolvedValue(reserved);
+      const hash = ("0x"+"ab".repeat(32)) as `0x${string}`;
+      sendCallsMock.mockImplementationOnce(async ({onUserOpHash})=>{
+        await onUserOpHash(hash);
+        throw new BaseConfirmationPending(hash);
+      });
+      const responses=await Promise.all([POST(post(deposit)),POST(post(deposit))]);
+      expect(responses.map(r=>r.status).sort()).toEqual([202,409]);
+      expect(sendCallsMock).toHaveBeenCalledOnce();
+      expect(releaseMock).toHaveBeenCalledOnce();
+      const rows=await live!.db.select().from(payments);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({idempotencyKey:key,txHash:hash,status:"pending"});
+    });
+    it("fails closed on real PostgreSQL constraint failure",async()=>{
+      const { POST } = await import("@/app/api/vaults/action/route");
+      authorizeMock.mockResolvedValue(reserved);
+      await live!.pool.query("alter table payments add constraint fail_gate check(false) not valid");
+      const response=await POST(post({...deposit,idempotencyKey:crypto.randomUUID()}));
+      expect(response.status).toBe(503);
+      expect(releaseMock).toHaveBeenCalledOnce();
+      expect(sendCallsMock).not.toHaveBeenCalled();
+    });
+  });
 
   it.each([409, 503])("releases spend and stops before broadcast for gate error %i", async (status) => {
     const { POST } = await import("@/app/api/vaults/action/route");

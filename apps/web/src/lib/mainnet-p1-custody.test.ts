@@ -11,8 +11,6 @@ import {
   type MintBroadcastStatus,
 } from "./gateway-reconcile";
 import {
-  classifyRelayerNonceError,
-  executeSerializedBaseRelayerOperation,
   broadcastTopUpOnce,
 } from "./cdp";
 import { keccak256 } from "viem";
@@ -450,95 +448,13 @@ describe("#182 (F-06) & #183 (F-07): gateway reconciliation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// #185 (F-09): Base relayer nonce error classes never duplicate ETH top-ups
-// ---------------------------------------------------------------------------
-describe("#185 (F-09): Base relayer nonce retry safety", () => {
-  const HASH_1 = `0x${"a".repeat(64)}` as Hex;
-  const HASH_2 = `0x${"b".repeat(64)}` as Hex;
-
-  it("classifies already_known, nonce_too_low, and replacement_underpriced accurately", () => {
-    expect(classifyRelayerNonceError(new Error("already known"))).toBe("already_known");
-    expect(classifyRelayerNonceError(new Error("nonce too low: next nonce 12"))).toBe("nonce_too_low");
-    expect(classifyRelayerNonceError(new Error("replacement transaction underpriced"))).toBe("replacement_underpriced");
-    expect(classifyRelayerNonceError(new Error("insufficient funds"))).toBeNull();
-  });
-
-  it("does NOT duplicate a value transfer on `already known` and returns the reconciled hash", async () => {
-    let calls = 0;
-    const hash = await executeSerializedBaseRelayerOperation({
-      getPendingNonce: async () => 7,
-      submitWithNonce: async () => {
-        calls += 1;
-        throw new Error("already known");
-      },
-      allowBlindNonceRetry: false,
-      reconcileAmbiguous: async ({ errorKind }) => {
-        expect(errorKind).toBe("already_known");
-        return { resolvedHash: HASH_1 };
-      },
-    });
-    expect(hash).toBe(HASH_1);
-    expect(calls).toBe(1);
-  });
-
-  it("does NOT allocate a new nonce on `replacement transaction underpriced` for value transfers", async () => {
-    let calls = 0;
-    await expect(
-      executeSerializedBaseRelayerOperation({
-        getPendingNonce: async () => 7,
-        submitWithNonce: async () => {
-          calls += 1;
-          throw new Error("replacement transaction underpriced");
-        },
-        allowBlindNonceRetry: false,
-        reconcileAmbiguous: async ({ errorKind }) => {
-          expect(errorKind).toBe("replacement_underpriced");
-          return { canRetryWithFreshNonce: false };
-        },
-      }),
-    ).rejects.toThrow("replacement transaction underpriced");
-    expect(calls).toBe(1);
-  });
-
-  it("does NOT duplicate when original broadcast landed with lost response and advancing pending nonce", async () => {
-    let pendingNonce = 7;
-    let calls = 0;
-    const hash = await executeSerializedBaseRelayerOperation({
-      getPendingNonce: async () => pendingNonce,
-      submitWithNonce: async () => {
-        calls += 1;
-        pendingNonce = 8; // Original broadcast actually landed on-chain!
-        throw new Error("nonce too low");
-      },
-      allowBlindNonceRetry: false,
-      reconcileAmbiguous: async ({ attemptedNonce, errorKind }) => {
-        expect(attemptedNonce).toBe(7);
-        expect(errorKind).toBe("nonce_too_low");
-        return { resolvedHash: HASH_1 };
-      },
-    });
-    expect(hash).toBe(HASH_1);
-    expect(calls).toBe(1);
-  });
-
-  it("retries once with fresh pending nonce ONLY when reconciliation proves our transfer did not land", async () => {
-    let pendingNonce = 7;
-    const seenNonces: number[] = [];
-    const hash = await executeSerializedBaseRelayerOperation({
-      getPendingNonce: async () => pendingNonce,
-      submitWithNonce: async (nonce) => {
-        seenNonces.push(nonce);
-        if (seenNonces.length === 1) {
-          pendingNonce = 8;
-          throw new Error("nonce too low");
-        }
-        return { txHash: HASH_2 };
-      },
-      allowBlindNonceRetry: false,
-      reconcileAmbiguous: async () => ({ canRetryWithFreshNonce: true }),
-    });
-    expect(hash).toBe(HASH_2);
-    expect(seenNonces).toEqual([7, 8]);
-  });
+it("bounds an unresponsive relayer RPC without retrying a value transfer",async()=>{
+  const {boundedRpc}=await import("./relayer-dispatch");
+  vi.useFakeTimers();
+  try {
+    const check=expect(boundedRpc(new Promise(()=>{}),500)).rejects.toThrow("deadline exceeded");
+    await vi.advanceTimersByTimeAsync(501);
+    await check;
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {vi.useRealTimers();}
 });

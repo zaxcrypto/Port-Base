@@ -6,6 +6,10 @@ import { describeDb, freshDatabase } from "@/db/testing";
 import type { Database } from "@/db/client";
 
 let testDb: Database;
+const session = vi.hoisted(() => ({id:""}));
+vi.mock("@/lib/session", () => ({ requireUser: async () => session }));
+vi.mock("@/lib/app-lock", () => ({ requireAppLockReadAccess: async () => null }));
+vi.mock("@/lib/rate-limit", () => ({ limitRequest: async () => null }));
 
 const iris = vi.hoisted(() => ({
   fetchIrisV2Message: vi.fn(),
@@ -105,6 +109,39 @@ describeDb("bridge sweeper, forwarded rows", () => {
     attestation: `0x${ "aa".repeat(100)}`,
     eventNonce: "1",
   };
+
+  it.each(["accepted","rejected","timeout"])("defers old burns on %s and then mints once", async outcome => {
+    const now = Date.now();
+    vi.useFakeTimers({toFake:["Date"]});
+    try {
+      vi.setSystemTime(now);
+      const row = await insertForwarded({createdAt:new Date(now - 25 * 3600000)});
+      iris.fetchIrisV2Message.mockResolvedValue({status:"pending",eventNonce:"123"});
+      if (outcome === "timeout") iris.reattestCctpV2Attestation.mockRejectedValueOnce(Error("private provider payload"));
+      else iris.reattestCctpV2Attestation.mockResolvedValueOnce(outcome === "accepted");
+      session.id = row.userId;
+      const { POST } = await import("@/app/api/bridge/history/mint/route");
+      const response = await POST(new Request("http://localhost/api/bridge/history/mint",{
+        method:"POST",headers:{"x-fazer-network-mode":row.networkMode,"content-type":"application/json"},
+        body:JSON.stringify({burnTxHash:row.burnTxHash})
+      }));
+      expect(await response.json()).toMatchObject({status:"pending",accepted:outcome === "accepted",
+        message:outcome === "accepted" ? "Circle attestation is being refreshed. Try again in a few moments." : "Circle refresh unavailable. Try again shortly."});
+      if (outcome === "timeout") iris.reattestCctpV2Attestation.mockRejectedValueOnce(Error("provider timeout"));
+      else iris.reattestCctpV2Attestation.mockResolvedValueOnce(outcome === "accepted");
+      expect((await sweepPendingBridgeMints(row.networkMode)).pending).toBe(1);
+      const [pending] = await testDb.select().from(bridgeTransfers).where(eq(bridgeTransfers.id,row.id));
+      const delay = outcome === "accepted" ? 600000 : 120000;
+      expect(pending.nextAttemptAt?.getTime()).toBe(now + delay);
+      expect(pending.errorMessage).toBe(outcome === "accepted" ? null : "Circle refresh unavailable. Try again shortly.");
+      vi.setSystemTime(now + delay - 1);
+      expect((await sweepPendingBridgeMints(row.networkMode)).checked).toBe(0);
+      vi.setSystemTime(now + delay);
+      iris.fetchIrisV2Message.mockResolvedValue({...completeMsg,destinationMintTxHash:"0x"+"aa".repeat(32)});
+      expect((await sweepPendingBridgeMints(row.networkMode)).minted).toBe(1);
+      expect((await sweepPendingBridgeMints(row.networkMode)).checked).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
 
   it("marks a forwarded row minted when Iris reports a forward mint hash", async () => {
     const row = await insertForwarded();

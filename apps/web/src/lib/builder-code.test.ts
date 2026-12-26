@@ -7,6 +7,7 @@ import {
   BASE_BUILDER_CODE_SUFFIX,
   baseBuilderCodeSuffix,
   builderCodeDataSuffix,
+  relayerCalldata,
   withBuilderCode,
 } from "./builder-code";
 
@@ -81,13 +82,12 @@ describe("send-path attribution guards", () => {
   });
 
   test("relayer-engine.ts attributes only Base mainnet calldata, never Arc", () => {
-    const source = readFileSync(new URL("./relayer-engine.ts", import.meta.url), "utf8");
-    assert.ok(source.includes('params.chainId === "base" && mode === "mainnet"'), "gated on Base mainnet");
-    assert.ok(source.includes("withBuilderCode(params.data)"), "suffix appended to calldata");
-    assert.ok(source.includes("data !== params.data ? params.gas + 3_000n"), "explicit gas limit gets the buffer");
-    const arcGated = /withBuilderCode[\s\S]{0,200}chainId === "arc"/.test(source) || /chainId === "arc"[\s\S]{0,200}withBuilderCode/.test(source);
-    assert.ok(!arcGated, "no builder-code path touches the Arc branch");
-    assert.ok(!source.includes('chainId === "arc" && mode'), "no inverted attribution on Arc");
+    const input = {chainId:"base", data:"0x1234" as Hex, gas:21000n};
+    const unchanged = {data:input.data, gas:input.gas};
+    assert.deepEqual(relayerCalldata(input,"mainnet"),{data:withBuilderCode(input.data),gas:24000n});
+    assert.deepEqual(relayerCalldata(input,"testnet"),unchanged);
+    assert.deepEqual(relayerCalldata({...input,chainId:"arc"},"testnet"),unchanged);
+    assert.deepEqual(relayerCalldata({...input,chainId:"arc"},"mainnet"),unchanged);
   });
 
   test("circle.ts and the relayer gas top-up carry no suffix", () => {

@@ -1,15 +1,15 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { circleRelayRailForMode } from "./circle";
 import { eq } from "drizzle-orm";
 import { describeDb, freshDatabase } from "@/db/testing";
 import { sponsorSmartAccountGasFromRelayer } from "./cdp";
 import { keccak256, parseTransaction, type Hex } from "viem";
-import { smartAccountGasTopups, users, passkeys, verifications, bridgeTransfers } from "@/db/schema";
+import { gatewayMints, relayerDispatches, smartAccountGasTopups, users, passkeys, verifications, bridgeTransfers } from "@/db/schema";
 import { completePasskeyRecovery, cancelPasskeyRecovery, getPasskeyRecoveryStatus } from "./passkey-recovery";
 import { sweepPendingBridgeMints } from "./bridge-sweeper";
 
 let t: Awaited<ReturnType<typeof freshDatabase>>;
-vi.mock("@/db/client", async original => ({ ...await original<typeof import("@/db/client")>(), db: () => t.db }));
 vi.mock("@/lib/notifications", () => ({ notifySafe: vi.fn() }));
 vi.mock("@/lib/wallet-events", () => ({ emitWalletBalanceEvent: vi.fn() }));
 const rpc = vi.hoisted(() => ({
@@ -18,8 +18,8 @@ const rpc = vi.hoisted(() => ({
 vi.mock("@/lib/chain", async original => ({ ...await original<typeof import("./chain")>(), publicClientForMode: () => rpc }));
 vi.mock("@/lib/rate-limit", () => ({ rateLimit: async () => ({ok:true}) }));
 vi.mock("viem", async original => ({ ...await original<typeof import("viem")>(), createWalletClient: () => ({
-  prepareTransactionRequest: async ({ to, value, nonce }: {to: Hex; value: bigint; nonce:number}) =>
-    ({ chainId:8453, type:"eip1559", to, value, nonce, maxFeePerGas:100000000n, maxPriorityFeePerGas:10000n, gas:21000n }),
+  prepareTransactionRequest: async ({ to, data, value, nonce }: {to: Hex; data?:Hex; value: bigint; nonce:number}) =>
+    ({ chainId:8453, type:"eip1559", to, data, value, nonce, maxFeePerGas:100000000n, maxPriorityFeePerGas:10000n, gas:21000n }),
   sendRawTransaction: rpc.sendRawTransaction,
 }) }));
 const iris = vi.hoisted(() => vi.fn());
@@ -28,8 +28,15 @@ vi.mock("@/lib/cctp", async importOriginal => ({
 }));
 
 describeDb("P1 recovery and bridge serialization", () => {
-  beforeAll(async () => { t = await freshDatabase(); });
-  afterAll(async () => { await t?.drop(); });
+  beforeAll(async () => {
+    t = await freshDatabase(2);
+    // Route concurrent dynamic imports and static consumers through the same real db() singleton.
+    vi.stubGlobal("__fazerDb", { db: t.db, pool: t.pool });
+  });
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+    await t?.drop();
+  });
   async function seed() {
     const userId = randomUUID();
     await t.db.insert(users).values({ id: userId, name: "Test", email: userId + "@example.com" });
@@ -60,7 +67,7 @@ describeDb("P1 recovery and bridge serialization", () => {
     const { userId } = await seed();
     const smartAccountAddress = ("0x" + randomUUID().replaceAll("-","") + "12345678") as Hex;
     const args = { userId, smartAccountAddress, reimbursementUnits:1n };
-    vi.stubEnv("RELAYER_PRIVATE_KEY","0x" + "12".repeat(32));
+    vi.stubEnv("RELAYER_PRIVATE_KEY","0x" + randomBytes(32).toString("hex"));
     let nonce = 7;
     let credited = false;
     rpc.getTransactionCount.mockImplementation(async () => nonce);
@@ -82,6 +89,125 @@ describeDb("P1 recovery and bridge serialization", () => {
       expect((await rows()).map(r=>r.txHash)).toEqual([keccak256(raw)]);
     } finally { vi.unstubAllEnvs(); }
   });
+  async function scenario() {
+    const {userId}=await seed();
+    const target=("0x"+randomBytes(20).toString("hex")) as Hex;
+    const args={userId,smartAccountAddress:target,reimbursementUnits:1n};
+    const state={credited:false,nonce:42,nonces:[] as number[]};
+    vi.stubEnv("RELAYER_PRIVATE_KEY","0x"+randomBytes(32).toString("hex"));
+    rpc.getBalance.mockImplementation(async ({address})=> address===target && !state.credited ? 0n : 10n**18n);
+    rpc.getTransactionCount.mockClear().mockImplementation(async()=>state.nonce);
+    rpc.sendRawTransaction.mockClear().mockImplementation(async ({serializedTransaction})=>{
+      await new Promise(resolve => setTimeout(resolve,35));
+      state.nonces.push(parseTransaction(serializedTransaction).nonce!);
+      state.nonce++;
+      return keccak256(serializedTransaction);
+    });
+    rpc.waitForTransactionReceipt.mockImplementation(async ({hash})=>{state.credited=true;return {transactionHash:hash,status:"success"};});
+    return {state,userId,target,topup:()=>sponsorSmartAccountGasFromRelayer(args),
+      rows:()=>t.db.select().from(smartAccountGasTopups).where(eq(smartAccountGasTopups.userId,userId))};
+  }
+
+  it("serializes claim, refund and top-ups across a rate window with a two-connection pool", async () => {
+    const {topup,target,state,rows}=await scenario();
+    const rail=circleRelayRailForMode("mainnet");
+    let release!:()=>void;
+    const stalled=new Promise<void>(resolve=>{release=resolve;});
+    rpc.getTransactionCount.mockImplementation(async()=>{await stalled;return state.nonce;});
+    rpc.waitForTransactionReceipt.mockRejectedValue(Error("lost receipt"));
+    const acquired=new Map<object,number>();
+    let maxHoldMs=0;
+    const take=(c:object)=>{acquired.set(c,performance.now());};
+    const give=(_error:unknown,c:object)=>{
+      const start=acquired.get(c);
+      if(start!==undefined)maxHoldMs=Math.max(maxHoldMs,performance.now()-start);
+      acquired.delete(c);
+    };
+    t.pool.on("acquire",take);
+    t.pool.on("release",give);
+    const clock=vi.spyOn(Date,"now");
+    const boundary=Math.ceil(new Date().getTime()/30000)*30000;
+    try {
+      clock.mockReturnValue(boundary-1);
+      const first=topup();
+      await vi.waitFor(()=>expect(rpc.getTransactionCount).toHaveBeenCalled());
+      clock.mockReturnValue(boundary+1);
+      const jobs=Promise.all([first,topup(),
+        rail.claim({escrow:target,depositId:1n,recipient:("0x"+"33".repeat(32)) as Hex,to:target,deadline:123456n,signature:"0x1234",idempotencyKey:randomUUID()}),
+        rail.refund({escrow:target,depositId:2n,idempotencyKey:randomUUID()})]);
+      await vi.waitFor(()=>expect(rpc.getTransactionCount.mock.calls.length).toBeGreaterThanOrEqual(4));
+      const start=performance.now();
+      const client=await t.pool.connect();
+      const wait=performance.now()-start;
+      const locks=await client.query("select count(*)::int n from pg_locks where locktype='advisory' and database=(select oid from pg_database where datname=current_database())");
+      client.release();
+      const latency=performance.now()-start;
+      expect(locks.rows[0].n).toBe(0);
+      expect(latency).toBeLessThan(1000);
+      release();
+      await jobs;
+      expect(state.nonces).toEqual([42,43,44]);
+      expect(await rows()).toHaveLength(1);
+      expect((await rows())[0].txHash).toMatch(/^pending:/);
+      expect(t.pool.waitingCount).toBe(0);
+      expect(t.pool.idleCount).toBe(t.pool.totalCount);
+      expect(maxHoldMs).toBeLessThan(1000);
+      console.info("Small pool timings",{poolWaitMs:wait,unrelatedQueryMs:latency,locksDuringRpc:locks.rows[0].n,lockUpperBoundMs:maxHoldMs});
+    } finally {t.pool.off("acquire",take);t.pool.off("release",give);release();clock.mockRestore();vi.unstubAllEnvs();}
+  });
+
+  it("recovers a lost broadcast with the same signed bytes and reservation", async()=>{
+    const {topup,rows}=await scenario();
+    try {
+      rpc.sendRawTransaction.mockRejectedValueOnce(Error("lost broadcast"));
+      rpc.waitForTransactionReceipt.mockRejectedValueOnce(Error("no receipt"));
+      expect(await topup()).toBe(false);
+      const [pending]=await rows();
+      await t.db.update(relayerDispatches).set({updatedAt:new Date(Date.now()-60000)})
+        .where(eq(relayerDispatches.operationId,pending.id));
+      expect(await topup()).toBe(true);
+      expect(rpc.sendRawTransaction.mock.calls[1][0]).toEqual(rpc.sendRawTransaction.mock.calls[0][0]);
+      expect((await rows()).map(r=>r.id)).toEqual([pending.id]);
+    } finally {vi.unstubAllEnvs();}
+  });
+
+  it("rolls back failed reservations and repairs confirmation writes at the cap",async()=>{
+    const {userId,target,rows,topup,state}=await scenario();
+    try {
+      await t.db.insert(smartAccountGasTopups).values([1,2].map(i=>({userId,smartAccountAddress:target,amountWei:"1",txHash:"tx"+i,createdAt:new Date(Date.now()-60000)})));
+      const before=await t.db.select().from(relayerDispatches);
+      await t.pool.query("alter table smart_account_gas_topups add constraint fail_insert check(tx_hash not like 'pending:%') not valid");
+      expect(await topup()).toBe(false);
+      expect(rpc.sendRawTransaction).not.toHaveBeenCalled();
+      expect(await t.db.select().from(relayerDispatches)).toHaveLength(before.length);
+      await t.pool.query("alter table smart_account_gas_topups drop constraint fail_insert, add constraint fail_write check(tx_hash like 'pending:%') not valid");
+      expect(await topup()).toBe(false);
+      expect(await rows()).toHaveLength(3);
+      await t.pool.query("alter table smart_account_gas_topups drop constraint fail_write");
+      expect(await topup()).toBe(true);
+      state.credited=false;
+      expect(await topup()).toBe(false);
+      expect(rpc.sendRawTransaction).toHaveBeenCalledOnce();
+      expect((await rows()).some(r=>r.txHash?.startsWith("pending:"))).toBe(false);
+    } finally {vi.unstubAllEnvs();}
+  });
+
+  it("finalizes the Gateway row once across concurrent confirmed sweeps",async()=>{
+    const {sweepPendingGatewayRows}=await import("./gateway-reconcile");
+    const {userId}=await seed();
+    const hash="0x"+"dd".repeat(32);
+    await t.db.insert(gatewayMints).values({userId,sourceChain:"optimism",sourceDomain:2,destChain:"base",destDomain:6,
+      networkMode:"mainnet",depositor:"sender",recipient:"recipient",amountUnits:100n,receiveUnits:90n,
+      mintTxHash:hash,status:"attested",attestation:"0xab",attestationSig:"0xcd"});
+    const relayEvm=vi.fn();
+    const sweep=(state:"pending"|"confirmed")=>sweepPendingGatewayRows(t.db,"mainnet",{verifyBroadcast:async()=>state,relayEvm});
+    expect((await sweep("pending")).finalizedMints).toBe(0);
+    const results=await Promise.all([sweep("confirmed"),sweep("confirmed")]);
+    expect(results[0].finalizedMints+results[1].finalizedMints).toBe(1);
+    expect(relayEvm).not.toHaveBeenCalled();
+    expect((await t.db.select().from(gatewayMints))[0]).toMatchObject({status:"finalized",mintTxHash:hash});
+  });
+
   it("rotates delayed burns past placeholders and revisits them after deferral", async () => {
     const { userId } = await seed();
     const rows = Array.from({length: 24}, (_, i) => ({
