@@ -361,6 +361,8 @@ async function executeSingleHopSwap(params: {
   platformFeeCall?: SponsoredCall | null;
   /** Exact gas-reimbursement units for relayer top-up accounting (excludes platform fee). */
   reimbursementUnits?: bigint;
+  /** Invoked immediately after `sendUserOperation` returns a `userOpHash`, before waiting for confirmation. */
+  onUserOpHash?: (userOpHash: Hex) => Promise<void> | void;
 }): Promise<{ txHash: Hex; buyAmount: string; provider: string; routeDisplay?: string }> {
   const client = getBaseMainnetClient();
   let lastVenueTool: string | undefined;
@@ -469,6 +471,7 @@ async function executeSingleHopSwap(params: {
       gasRoute: params.gasRoute,
       reimbursementUnits: gasReimbursementUnits,
       trackAssetConfirmation: true,
+      onUserOpHash: params.onUserOpHash,
     });
     return { txHash: executed.txHash, buyAmount: venue.buyAmount, provider: venue.provider, routeDisplay: venue.routeDisplay };
   };
@@ -921,6 +924,10 @@ export async function POST(request: Request) {
           feeTransferCall: buildTreasuryTransfer(true),
           platformFeeCall: separatePlatformFeeCall,
           reimbursementUnits: feeUnits,
+          onUserOpHash: async (userOpHash) => {
+            if (!gateRowId) return;
+            await db().update(payments).set({ txHash: userOpHash }).where(eq(payments.id, gateRowId));
+          },
         });
         executedTxHash = direct.txHash;
         fundsMoved = true;
@@ -968,6 +975,10 @@ export async function POST(request: Request) {
           slippageBps: quote.slippageBps,
           gasRoute: preflight.route,
           feeTransferCall: buildTreasuryTransfer(preflight.gasFeeTokenSymbol !== "USDC"),
+          onUserOpHash: async (userOpHash) => {
+            if (!gateRowId) return;
+            await db().update(payments).set({ txHash: userOpHash }).where(eq(payments.id, gateRowId));
+          },
           platformFeeCall: separatePlatformFeeCall,
           reimbursementUnits: preflight.gasFeeTokenSymbol === "USDC" ? 0n : feeUnits,
         });
@@ -1032,6 +1043,10 @@ export async function POST(request: Request) {
           slippageBps: quote.slippageBps,
           gasRoute: preflight.route,
           feeTransferCall: leg2FeeTransferCall,
+          onUserOpHash: async (userOpHash) => {
+            if (!gateRowId) return;
+            await db().update(payments).set({ txHash: userOpHash }).where(eq(payments.id, gateRowId));
+          },
         });
         executedTxHash = leg2.txHash;
         fundsMoved = true;
@@ -1070,6 +1085,10 @@ export async function POST(request: Request) {
           feeTransferCall: buildTreasuryTransfer(true),
           platformFeeCall: separatePlatformFeeCall,
           reimbursementUnits: feeUnits,
+          onUserOpHash: async (userOpHash) => {
+            if (!gateRowId) return;
+            await db().update(payments).set({ txHash: userOpHash }).where(eq(payments.id, gateRowId));
+          },
         });
         executedTxHash = executed.txHash;
         fundsMoved = true;

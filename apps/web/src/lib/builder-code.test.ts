@@ -94,6 +94,9 @@ describe("send-path attribution guards", () => {
     const circle = readFileSync(new URL("./circle.ts", import.meta.url), "utf8");
     assert.ok(!circle.includes("builder-code") && !circle.includes(ERC8021_MARKER), "circle.ts untouched");
     const cdp = readFileSync(new URL("./cdp.ts", import.meta.url), "utf8");
-    assert.equal(cdp.split("sendUserOperation").length - 1, 1, "only the sponsored-calls funnel submits user ops");
+    assert.equal((cdp.match(/cdp\.evm\.sendUserOperation\(/g) ?? []).length, 1, "only the sponsored-calls funnel submits user ops");
+    const relayerHelper = cdp.indexOf("export async function sendSerializedBaseRelayerTx");
+    const relayerHelperEnd = cdp.indexOf("\n}", relayerHelper);
+    assert.ok(relayerHelper > 0 && !cdp.slice(relayerHelper, relayerHelperEnd).includes("dataSuffix"), "serialized Base relayer helper stays un-attributed");
   });
 });

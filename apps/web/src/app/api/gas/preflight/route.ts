@@ -66,6 +66,7 @@ export async function POST(request: Request) {
       spentTokenSymbol: parsed.data.spentToken,
       amount: parsed.data.amount,
       walletAddress,
+      userId: user.id,
     });
     return Response.json(preflight);
   });

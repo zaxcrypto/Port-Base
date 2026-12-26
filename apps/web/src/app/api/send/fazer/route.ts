@@ -7,6 +7,7 @@ import { db } from "@/db/client";
 import { fazerTransfers } from "@/db/schema";
 import { releaseArcDailySlot, reserveArcDailySlot } from "@/lib/arc-quota";
 import { authEnv } from "@/lib/auth";
+import { BaseConfirmationPending } from "@/lib/base-confirmation";
 import { encodeErc20Transfer, sendCdpSponsoredCalls } from "@/lib/cdp";
 import { BASE_MAINNET_USDC_ADDRESS, formatUsdc, parseUsdc } from "@/lib/chain";
 import {
@@ -365,6 +366,7 @@ export async function POST(request: Request) {
       if (networkMode === "mainnet") {
         const res = await sendCdpSponsoredCalls({
           userId: user.id,
+          trackAssetConfirmation: true,
           calls: [
             { to: BASE_MAINNET_USDC_ADDRESS, data: encodeErc20Transfer(destWallet.address as Address, recipientUnits) },
             ...(totalFeeUnits > 0n && quote.treasuryAddress
@@ -372,6 +374,14 @@ export async function POST(request: Request) {
               : []),
           ],
           reimbursementUnits: totalFeeUnits > 0n && quote.treasuryAddress ? totalFeeUnits : 0n,
+          onUserOpHash: async (userOpHash) => {
+            broadcasted = true;
+            txHash = userOpHash;
+            await db()
+              .update(fazerTransfers)
+              .set({ txHash: userOpHash })
+              .where(eq(fazerTransfers.id, transferRowId));
+          },
         });
         txHash = res.txHash;
         broadcasted = true;
@@ -426,6 +436,24 @@ export async function POST(request: Request) {
         .set({ status: "completed", txHash })
         .where(eq(fazerTransfers.id, transferRowId));
     } catch (err) {
+      if (err instanceof BaseConfirmationPending) {
+        await consumeRelayerGas(gasRes.reservationId, { actualWei: estimatedRelayerWei }).catch(() => {});
+        return Response.json(
+          {
+            status: "pending_confirmation",
+            userOpHash: err.userOpHash,
+            txHash: err.userOpHash,
+            chain,
+            amount,
+            feeMode: quote.feeMode,
+            walletDebitUsdc: quote.walletDebitUsdc,
+            recipientReceiveUsdc: quote.recipientReceiveUsdc,
+            totalFeeUsdc: quote.totalFeeUsdc,
+            message: "Transfer submitted on Base and still confirming on-chain. Check Activity before retrying.",
+          },
+          { status: 202 },
+        );
+      }
       const friendly = sanitizeUserFacingTxError(err, cfg.shortName);
       if (!broadcasted) {
         if (spend.reserved) {

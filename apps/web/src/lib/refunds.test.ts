@@ -141,9 +141,8 @@ describe("loadRefunds", () => {
   });
 
   it("self-heals a stale held row when the chain reports Refunded and shows it as refunded", async () => {
-    // The refunded SELECT runs after healing, so the freshly settled row comes back
-    // in the refunded window - mimic that post-heal read with an already-refunded row.
-    const db = fakeDb([[heldRow()], [refundedRow("pay_1")], [{ count: 1 }], []]);
+    // Select order: 1) held rows, 2) escrowEvents lookup during heal, 3) refunded rows, 4) refunded COUNT, 5) identities.
+    const db = fakeDb([[heldRow()], [], [refundedRow("pay_1")], [{ count: 1 }], []]);
     multicallMock.mockResolvedValueOnce([deposit(3, past())]);
 
     const res = await loadRefunds(db as never, "user_1", { escrows, status: "all" });
@@ -157,7 +156,7 @@ describe("loadRefunds", () => {
   });
 
   it("self-heals a stale held row when the chain reports Claimed and drops it from refunds", async () => {
-    const db = fakeDb([[heldRow()], [], [{ count: 0 }], []]);
+    const db = fakeDb([[heldRow()], [], [], [{ count: 0 }], []]);
     multicallMock.mockResolvedValueOnce([deposit(2, past())]);
 
     const res = await loadRefunds(db as never, "user_1", { escrows, status: "all" });

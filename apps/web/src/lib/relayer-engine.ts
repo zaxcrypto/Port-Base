@@ -510,6 +510,9 @@ export function sanitizeUserFacingTxError(err: unknown, chainName?: string): str
   const raw = axiosMsg || (err instanceof Error ? err.message : String(err ?? "Transaction failed"));
   const suffix = chainName ? ` on ${chainName}` : "";
 
+  if (/AA21|didn't pay prefund|insufficient balance to perform useroperation|prefund/i.test(raw)) {
+    return `Insufficient ETH for gas${suffix}. Receive a small amount of Base ETH to continue`;
+  }
   if (/transfer amount exceeds balance|ERC20InsufficientBalance|insufficient funds for transfer|Error: insufficient funds|custom program error: 0x1\b/i.test(raw)) {
     return `Insufficient USDC balance${suffix}`;
   }

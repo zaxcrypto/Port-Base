@@ -2,12 +2,20 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { approvalsBody } from "@/lib/approvals";
+import { RESET_SIGN_IN_MS } from "@/lib/approval-password";
 import { authEnv } from "@/lib/auth";
 import { apiError, badRequest, guarded } from "@/lib/http";
-import { requireAppLockReadAccess } from "@/lib/app-lock";
+import {
+  appLockCookieHeader,
+  appLockHintCookieHeader,
+  getAppLockPreferences,
+  recordAppLockUnlock,
+  requireAppLockReadAccess,
+  signAppLockCookie,
+} from "@/lib/app-lock";
 import { completePinReset, sendPinResetOtpEmail, userHasPasskey } from "@/lib/payment-pin";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
-import { requireUser } from "@/lib/session";
+import { requireSignIn } from "@/lib/session";
 import { stepUpRp } from "@/lib/step-up";
 
 const bodySchema = z.discriminatedUnion("action", [
@@ -30,14 +38,21 @@ export async function POST(request: Request) {
     await connection();
     const ipLimit = await limitRequest(`pin-reset-ip:${clientIp(request.headers)}`, 20, 15 * 60 * 1000);
     if (ipLimit) return ipLimit;
-    const user = await requireUser();
-    if (user instanceof Response) return user;
+    const signedIn = await requireSignIn();
+    if (signedIn instanceof Response) return signedIn;
+    const { user, signedInAt } = signedIn;
 
-    // Resetting the Payment PIN rewrites the credential every outbound approval depends on,
-    // and the flow is only reachable from inside the gated settings UI: a locked session must
-    // not drive it directly either.
+    // A locked session may still recover a forgotten PIN (so App Lock never permanently deadlocks
+    // PIN-only accounts), provided the caller proved a fresh non-Telegram sign-in within
+    // RESET_SIGN_IN_MS (15m). Passkey-enrolled accounts stay blocked from Email OTP below, and
+    // Email-OTP reset still enforces the 24h outbound cooldown + security alert email.
     const lockBlock = await requireAppLockReadAccess(db(), request, user.id);
-    if (lockBlock) return lockBlock;
+    if (lockBlock) {
+      const freshSignIn = Date.now() - signedInAt.getTime() <= RESET_SIGN_IN_MS;
+      if (!freshSignIn) {
+        return apiError(403, "FRESH_SIGN_IN_REQUIRED", "Sign in again to reset your Payment PIN.");
+      }
+    }
 
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return badRequest(parsed.error);
@@ -67,7 +82,22 @@ export async function POST(request: Request) {
       passkeyAssertion: parsed.data.passkeyAssertion,
       rp: stepUpRp(authEnv().BETTER_AUTH_URL),
     });
-    if (result.ok) return Response.json(approvalsBody(result.status));
+    if (result.ok) {
+      if (lockBlock) {
+        const now = new Date();
+        const [prefs] = await Promise.all([
+          getAppLockPreferences(db(), user.id),
+          recordAppLockUnlock(db(), user.id, now),
+        ]);
+        const expiresAtMs = now.getTime() + prefs.timeoutMinutes * 60_000;
+        const cookie = signAppLockCookie(user.id, expiresAtMs, now.getTime());
+        const headers = new Headers();
+        headers.append("set-cookie", appLockCookieHeader(cookie, expiresAtMs));
+        headers.append("set-cookie", appLockHintCookieHeader(expiresAtMs));
+        return Response.json(approvalsBody(result.status), { headers });
+      }
+      return Response.json(approvalsBody(result.status));
+    }
 
     switch (result.reason) {
       case "weak_pin":

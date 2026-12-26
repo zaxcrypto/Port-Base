@@ -409,7 +409,7 @@ export async function submitAndSettleRefund(
   database: Database,
   paymentId?: string,
   opts?: { confirmWaitMs?: number },
-): Promise<void> {
+): Promise<{ ok: boolean; error?: string }> {
   try {
     const modes = paymentId
       ? await database
@@ -426,6 +426,17 @@ export async function submitAndSettleRefund(
         escrow: env.address as Address,
         previousEscrow: env.previousAddress as Address | undefined,
       };
+      // Clear any stale/failed claim relay on this payment before submitting the refund so
+      // `submitRefunds`'s `isNull(payments.claimCircleTxId)` guard does not skip it.
+      if (paymentId) {
+        const [pre] = await database
+          .select({ status: payments.status, claimCircleTxId: payments.claimCircleTxId })
+          .from(payments)
+          .where(eq(payments.id, paymentId));
+        if (pre?.status === "held" && pre.claimCircleTxId) {
+          await syncRelays(database, trackingDeps(mode), mode, { paymentId });
+        }
+      }
       await submitRefunds(
         database,
         circleRelayRailForMode(mode),
@@ -446,10 +457,13 @@ export async function submitAndSettleRefund(
 
       await syncRelays(database, trackingDeps(mode), mode, paymentId ? { paymentId } : undefined);
     }
+    return { ok: true };
   } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
     log.error("submitAndSettleRefund failed", {
       paymentId,
-      error: err instanceof Error ? err.message : String(err),
+      error: message,
     });
+    return { ok: false, error: message };
   }
 }

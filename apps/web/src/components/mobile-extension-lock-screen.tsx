@@ -84,6 +84,7 @@ export function MobileExtensionFullScreenLock({
   verifyTotp,
   handleCreatePin,
   resetCreatePin,
+  onForgotPin,
   onSignOut,
   palette,
   extensionSurface,
@@ -114,6 +115,7 @@ export function MobileExtensionFullScreenLock({
   verifyTotp: (codeOverride?: string) => void;
   handleCreatePin: (code: string) => void;
   resetCreatePin: () => void;
+  onForgotPin?: () => void;
   onSignOut: () => void;
   migratePassword: string;
   setMigratePassword: (value: string) => void;
@@ -253,11 +255,13 @@ export function MobileExtensionFullScreenLock({
               />
               {error ? <p role="alert" className="mt-3 max-w-[260px] text-center text-[12px] font-medium text-destructive">{error}</p> : null}
               {(creatingPin && createPinStep === "confirm") ||
+              (effectiveView === "pin" && onForgotPin) ||
               (methods.passkey && webAuthnOk) ||
               (methods.pin && effectiveView === "totp") ||
               (methods.totp && effectiveView === "pin") ? (
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11.5px] font-medium text-muted-foreground">
                   {creatingPin && createPinStep === "confirm" ? <button type="button" onClick={resetCreatePin} className="cursor-pointer hover:text-foreground">Start over</button> : null}
+                  {effectiveView === "pin" && onForgotPin ? <button type="button" onClick={onForgotPin} className="cursor-pointer hover:text-foreground">Forgot PIN?</button> : null}
                   {methods.passkey && webAuthnOk ? <button type="button" onClick={() => setView("passkey")} className="cursor-pointer hover:text-foreground">Back to Passkey</button> : null}
                   {methods.pin && effectiveView === "totp" ? <button type="button" onClick={secondaryPin} className="cursor-pointer hover:text-foreground">Use 6-Digit PIN</button> : null}
                   {methods.totp && effectiveView === "pin" ? <button type="button" onClick={secondaryTotp} className="cursor-pointer hover:text-foreground">Use Authenticator App</button> : null}

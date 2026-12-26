@@ -5,7 +5,6 @@ import {
 } from "@circle-fin/developer-controlled-wallets";
 import { eq } from "drizzle-orm";
 import {
-  createWalletClient,
   encodeFunctionData,
   erc20Abi,
   formatEther,
@@ -18,12 +17,18 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { parseHexPrivateKey } from "./hot-keys";
 import { publicClientForViemChain } from "./cctp";
-import { encodeErc20Approve, encodeErc20Transfer, getBaseMainnetClient, getOrCreateCdpSmartAccount, sendCdpSponsoredCalls } from "./cdp";
+import {
+  encodeErc20Approve,
+  encodeErc20Transfer,
+  getBaseMainnetClient,
+  getOrCreateCdpSmartAccount,
+  sendCdpSponsoredCalls,
+  sendSerializedBaseRelayerTx,
+} from "./cdp";
 import { escrowTokenAllowed } from "./escrow-allowlist";
 import { mainnetTreasuryAddress } from "./treasury";
-import { baseMainnetRpcEndpoints, chainForMode, circleBlockchainForMode, USDC_ADDRESS, usdcAddressForMode } from "./chain";
+import { chainForMode, circleBlockchainForMode, USDC_ADDRESS, usdcAddressForMode } from "./chain";
 import { escrowAbi } from "./escrow";
-import { evmFallbackTransport } from "./rpc";
 import { EnvironmentConfigError, getCircleEnvironmentConfig, getEscrowEnvironmentConfig, relayerWalletIdForMode } from "./env";
 import { assertCircleBlockchainAllowed, circleBlockchainsForMode, NETWORK_MODES, parseNetworkMode, type NetworkMode } from "./network-mode";
 import type { PaymentRail } from "./payments";
@@ -645,7 +650,11 @@ export async function payThroughEscrow(p: {
         calls.push({ to: p.to, value: recipientUnits });
         if (treasury) calls.push({ to: treasury, value: p.feeUnits });
       }
-      const { txHash } = await sendCdpSponsoredCalls({ userId, calls });
+      const { txHash } = await sendCdpSponsoredCalls({
+        userId,
+        calls,
+        ...(nonNative && p.feeUnits > 0n ? { reimbursementUnits: p.feeUnits } : {}),
+      });
       return txHash;
     }
     const { calls, gasRoute } = await escrowAssetCalls({
@@ -655,7 +664,12 @@ export async function payThroughEscrow(p: {
       totalUnits: p.totalUnits,
       calldata: encodeFunctionData({ abi: escrowAbi, functionName: "pay", args: [token, p.to, p.totalUnits, p.feeUnits] }),
     });
-    const { txHash } = await sendCdpSponsoredCalls({ userId, calls, ...(gasRoute ? { gasRoute } : {}) });
+    const { txHash } = await sendCdpSponsoredCalls({
+      userId,
+      calls,
+      ...(gasRoute ? { gasRoute } : {}),
+      ...(p.feeUnits > 0n ? { reimbursementUnits: p.feeUnits } : {}),
+    });
     return txHash;
   }
   const { assertEscrowIntentBinding, computeEscrowPayIntentNonce } = await import("./usdc-auth");
@@ -738,7 +752,12 @@ export async function depositToEscrow(p: {
         args: [token, p.totalUnits, p.feeUnits, p.recipient, p.refundDelay],
       }),
     });
-    const { txHash } = await sendCdpSponsoredCalls({ userId, calls, ...(gasRoute ? { gasRoute } : {}) });
+    const { txHash } = await sendCdpSponsoredCalls({
+      userId,
+      calls,
+      ...(gasRoute ? { gasRoute } : {}),
+      ...(p.feeUnits > 0n ? { reimbursementUnits: p.feeUnits } : {}),
+    });
     return txHash;
   }
   const { assertEscrowIntentBinding, computeEscrowDepositIntentNonce } = await import("./usdc-auth");
@@ -893,14 +912,6 @@ function relayerAccount() {
   return privateKeyToAccount(parseHexPrivateKey(key, "RELAYER_PRIVATE_KEY"));
 }
 
-function relayerBaseWalletClient() {
-  return createWalletClient({
-    account: relayerAccount(),
-    chain: chainForMode("mainnet"),
-    transport: evmFallbackTransport(baseMainnetRpcEndpoints()),
-  });
-}
-
 /** Returns the 0x address of Fazer's relayer for exactly one isolated environment. */
 export async function getRelayerArcAddress(input: unknown = "mainnet"): Promise<Address> {
   const mode = parseNetworkMode(input);
@@ -950,22 +961,30 @@ export function circleRelayRailForMode(input: unknown = "mainnet"): RelayRail {
   if (mode === "mainnet") {
     return {
       async claim(p) {
-        const client = relayerBaseWalletClient();
-        return client.writeContract({
-          address: p.escrow,
-          abi: escrowAbi,
-          functionName: "claim",
-          args: [p.depositId, p.recipient, p.to, p.deadline, p.signature],
-        });
+        return sendSerializedBaseRelayerTx(({ account, walletClient, nonce }) =>
+          walletClient.writeContract({
+            account,
+            chain: walletClient.chain,
+            address: p.escrow,
+            abi: escrowAbi,
+            functionName: "claim",
+            args: [p.depositId, p.recipient, p.to, p.deadline, p.signature],
+            nonce,
+          }),
+        );
       },
       async refund(p) {
-        const client = relayerBaseWalletClient();
-        return client.writeContract({
-          address: p.escrow,
-          abi: escrowAbi,
-          functionName: "refund",
-          args: [p.depositId],
-        });
+        return sendSerializedBaseRelayerTx(({ account, walletClient, nonce }) =>
+          walletClient.writeContract({
+            account,
+            chain: walletClient.chain,
+            address: p.escrow,
+            abi: escrowAbi,
+            functionName: "refund",
+            args: [p.depositId],
+            nonce,
+          }),
+        );
       },
     };
   }
