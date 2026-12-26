@@ -1,11 +1,12 @@
-import { and, asc, eq, inArray, lt } from "drizzle-orm";
-import { Connection } from "@solana/web3.js";
+import { and, asc, eq, inArray, lt, or, isNotNull, isNull } from "drizzle-orm";
+import { solanaConnection, solanaUsdcMintForMode } from "@/lib/solana-cctp";
 import type { Hex } from "viem";
 import { db } from "@/db/client";
 import { gatewayDeposits, gatewayMints } from "@/db/schema";
 import { formatUsdc } from "@/lib/chain";
 import { cctpChainsForMode, publicClientForViemChain, type CctpChainId } from "@/lib/cctp";
 import {
+  gatewayMinterAddressForMode, solanaGatewayMinterProgramIdForMode,
   fetchGatewayBalances,
   relayGatewayMintOnDestination,
   relayGatewayMintOnSolana,
@@ -18,12 +19,10 @@ import { parseNetworkMode, type NetworkMode } from "@/lib/network-mode";
 import { isValidTxHash } from "@/lib/tx-verification";
 
 export const MAX_GATEWAY_MINT_RETRIES = 12;
-const EVM_DROPPED_TX_GRACE_MS = 5 * 60_000;
-const SOLANA_DROPPED_TX_GRACE_MS = 2 * 60_000;
-
 export interface PersistedGatewayBundle {
   __fazerBundleVersion: 2;
   items: GatewayTransferSignedItem[];
+  feeRecipientSolanaOwner?: string | null;
   enableForwarder: boolean;
   networkMode: NetworkMode;
 }
@@ -48,7 +47,8 @@ export function extractPersistedGatewayBundle(
     return { ok: false, reason: "Missing signed mint bundle; requires manual reconciliation" };
   }
   const rec = obj as Record<string, unknown>;
-  if (rec.__fazerBundleVersion !== 2 || !Array.isArray(rec.items) || rec.items.length === 0) {
+  if (typeof rec.enableForwarder !== "boolean" || (rec.networkMode !== "mainnet" && rec.networkMode !== "testnet") ||
+    (rec.feeRecipientSolanaOwner != null && typeof rec.feeRecipientSolanaOwner !== "string") || rec.__fazerBundleVersion !== 2 || !Array.isArray(rec.items) || rec.items.length === 0) {
     return { ok: false, reason: "Legacy incomplete signed mint bundle; requires manual reconciliation" };
   }
   const items: GatewayTransferSignedItem[] = [];
@@ -57,7 +57,7 @@ export function extractPersistedGatewayBundle(
       return { ok: false, reason: "Corrupt item in signed mint bundle; requires manual reconciliation" };
     }
     const entry = item as Record<string, unknown>;
-    if (!entry.burnIntent || typeof entry.burnIntent !== "object" || typeof entry.signature !== "string" || !entry.signature.startsWith("0x")) {
+    if (!entry.burnIntent || typeof entry.burnIntent !== "object" || typeof entry.signature !== "string" || !/^0x[0-9a-f]{130}$/i.test(entry.signature) || !("spec" in entry.burnIntent)) {
       return { ok: false, reason: "Incomplete signed mint item; requires manual reconciliation" };
     }
     items.push({
@@ -70,7 +70,8 @@ export function extractPersistedGatewayBundle(
     bundle: {
       __fazerBundleVersion: 2,
       items,
-      enableForwarder: Boolean(rec.enableForwarder),
+      enableForwarder: rec.enableForwarder,
+      feeRecipientSolanaOwner: rec.feeRecipientSolanaOwner as string | null,
       networkMode: parseNetworkMode(rec.networkMode),
     },
   };
@@ -82,6 +83,8 @@ export interface GatewayReconcileDeps {
   verifyBroadcast?: (p: {
     destChain: CctpChainId;
     txHash: string;
+    recipient: string;
+    receiveUnits: bigint;
     createdAt: Date;
     mode: NetworkMode;
   }) => Promise<MintBroadcastStatus>;
@@ -91,69 +94,44 @@ export interface GatewayReconcileDeps {
   fetchBalances?: typeof fetchGatewayBalances;
 }
 
-/**
- * Verifies a previously broadcast destination mint hash on-chain before any sweep is allowed to
- * finalize or retry it:
- * - `"confirmed"`: on-chain receipt/signature confirmed with zero error -> safe to finalize.
- * - `"failed"`: reverted receipt or expired/dropped tx past grace window -> safe to clear hash & retry.
- * - `"pending"`: still in mempool / confirming or RPC inconclusive -> keep attested, do NOT finalize or double-mint.
- */
-export async function verifyGatewayMintBroadcast(p: {
-  destChain: CctpChainId;
-  txHash: string;
-  createdAt: Date;
-  mode: NetworkMode;
-}): Promise<MintBroadcastStatus> {
-  const chains = cctpChainsForMode(p.mode);
-  const cfg = chains[p.destChain];
-  if (!cfg) return "pending";
-
-  if (cfg.isSolana) {
-    try {
-      const rpcUrl =
-        p.mode === "mainnet"
-          ? process.env.SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com"
-          : process.env.SOLANA_DEVNET_RPC_URL?.trim() || "https://api.devnet.solana.com";
-      const conn = new Connection(rpcUrl, "confirmed");
-      const { value } = await conn.getSignatureStatuses([p.txHash], { searchTransactionHistory: true });
-      const status = value[0];
-      if (!status) {
-        return Date.now() - p.createdAt.getTime() > SOLANA_DROPPED_TX_GRACE_MS ? "failed" : "pending";
-      }
-      if (status.err) return "failed";
-      if (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized") {
-        return "confirmed";
-      }
-      return "pending";
-    } catch {
-      return "pending";
-    }
-  }
-
-  if (!cfg.chain) return "pending";
+// Missing receipts, even for old rows, do not prove that a broadcast was dropped.
+export async function verifyGatewayMintBroadcast(
+  p: Parameters<NonNullable<GatewayReconcileDeps["verifyBroadcast"]>>[0],
+): Promise<MintBroadcastStatus> {
+  const cfg = cctpChainsForMode(p.mode)[p.destChain];
+  if (!cfg || !isValidTxHash(p.txHash) || p.receiveUnits <= 0n) return "pending";
   try {
-    const client = publicClientForViemChain(cfg.chain, undefined, p.mode);
-    const receipt = await client.getTransactionReceipt({ hash: p.txHash as Hex }).catch(() => null);
-    if (receipt) {
-      return receipt.status === "success" ? "confirmed" : "failed";
+    if (cfg.isSolana) {
+      const tx = await solanaConnection(p.mode).getParsedTransaction(p.txHash, {
+        commitment: "confirmed", maxSupportedTransactionVersion: 0,
+      });
+      if (!tx?.meta || tx.transaction.signatures[0] !== p.txHash) return "pending";
+      if (tx.meta.err) return "failed";
+      if (!tx.transaction.message.instructions.some(i => i.programId.equals(solanaGatewayMinterProgramIdForMode(p.mode)))) return "pending";
+      const mint = solanaUsdcMintForMode(p.mode).toBase58();
+      const { preTokenBalances, postTokenBalances } = tx.meta;
+      if (!preTokenBalances || !postTokenBalances) return "pending";
+      const total = (rows: typeof preTokenBalances) => rows.filter(b => b.owner === p.recipient && b.mint === mint)
+        .reduce((sum, b) => sum + BigInt(b.uiTokenAmount.amount), 0n);
+      return total(postTokenBalances) - total(preTokenBalances) >= p.receiveUnits ? "confirmed" : "pending";
     }
-    const pendingTx = await client.getTransaction({ hash: p.txHash as Hex }).catch(() => null);
-    if (pendingTx) return "pending";
-    return Date.now() - p.createdAt.getTime() > EVM_DROPPED_TX_GRACE_MS ? "failed" : "pending";
+    if (!cfg.chain) return "pending";
+    const receipt = await publicClientForViemChain(cfg.chain, undefined, p.mode).getTransactionReceipt({ hash: p.txHash as Hex });
+    if (receipt.transactionHash.toLowerCase() !== p.txHash.toLowerCase()) return "pending";
+    if (receipt.status === "reverted") return "failed";
+    if (receipt.status !== "success" || receipt.to?.toLowerCase() !== gatewayMinterAddressForMode(p.mode).toLowerCase()) return "pending";
+    const recipient = "0x" + p.recipient.slice(2).toLowerCase().padStart(64, "0");
+    let delta = 0n;
+    for (const log of receipt.logs) {
+      if (log.address.toLowerCase() !== cfg.usdcAddress.toLowerCase() ||
+        log.topics[0] !== "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef") continue;
+      if (log.topics[2]?.toLowerCase() === recipient) delta += BigInt(log.data);
+      if (log.topics[1]?.toLowerCase() === recipient) delta -= BigInt(log.data);
+    }
+    return delta >= p.receiveUnits ? "confirmed" : "pending";
   } catch {
     return "pending";
   }
-}
-
-function isAttestationAlreadyUsedError(msg: string): boolean {
-  const lower = msg.toLowerCase();
-  return (
-    lower.includes("already used") ||
-    lower.includes("already minted") ||
-    lower.includes("used_transfer_spec_hash") ||
-    lower.includes("transfer spec hash already") ||
-    lower.includes("account already in use")
-  );
 }
 
 /**
@@ -224,20 +202,19 @@ export async function sweepPendingGatewayRows(
       and(
         eq(gatewayMints.networkMode, mode),
         eq(gatewayMints.status, "signed"),
-        lt(gatewayMints.createdAt, signedCutoff),
+        lt(gatewayMints.updatedAt, signedCutoff),
         lt(gatewayMints.retryCount, MAX_GATEWAY_MINT_RETRIES),
       ),
     )
-    .orderBy(asc(gatewayMints.createdAt))
+    .orderBy(asc(gatewayMints.updatedAt))
     .limit(10);
 
   for (const mint of staleSignedMints) {
-    if (!mint.burnIntentJson) continue;
     const extracted = extractPersistedGatewayBundle(mint.burnIntentJson);
-    if (!extracted.ok) {
+    if (!extracted.ok || extracted.bundle.networkMode !== mode || extracted.bundle.enableForwarder !== mint.useForwarder) {
       await database
         .update(gatewayMints)
-        .set({ errorMessage: extracted.reason })
+        .set({ retryCount: MAX_GATEWAY_MINT_RETRIES, errorMessage: extracted.ok ? "Bundle mismatch; requires manual reconciliation" : extracted.reason })
         .where(and(eq(gatewayMints.id, mint.id), eq(gatewayMints.status, "signed")));
       continue;
     }
@@ -268,9 +245,9 @@ export async function sweepPendingGatewayRows(
           attestationSig: res.signature,
           errorMessage: null,
         })
-        .where(eq(gatewayMints.id, mint.id));
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Signed mint reconciliation failed";
+        .where(and(eq(gatewayMints.id, mint.id), eq(gatewayMints.status, "signed"), eq(gatewayMints.retryCount, mint.retryCount + 1)));
+    } catch {
+      const msg = "Signed mint reconciliation failed";
       await database
         .update(gatewayMints)
         .set({ errorMessage: msg })
@@ -287,10 +264,10 @@ export async function sweepPendingGatewayRows(
         eq(gatewayMints.networkMode, mode),
         eq(gatewayMints.status, "attested"),
         eq(gatewayMints.useForwarder, false),
-        lt(gatewayMints.retryCount, MAX_GATEWAY_MINT_RETRIES),
+        or(isNotNull(gatewayMints.mintTxHash), and(lt(gatewayMints.updatedAt, signedCutoff), lt(gatewayMints.retryCount, MAX_GATEWAY_MINT_RETRIES))),
       ),
     )
-    .orderBy(asc(gatewayMints.createdAt))
+    .orderBy(asc(gatewayMints.updatedAt))
     .limit(10);
 
   for (const mint of pendingMints) {
@@ -299,18 +276,19 @@ export async function sweepPendingGatewayRows(
     // Never treat a broadcast hash as confirmed settlement: verify the destination receipt or
     // Solana signature status first. Pending stays attested; reverted/dropped clears the stale
     // hash for a safe retry; only verified success finalizes the row and notifies the user.
-    if (mint.mintTxHash && isValidTxHash(mint.mintTxHash)) {
+    if (mint.mintTxHash) {
       const broadcastState = await verifyBroadcast({
         destChain,
-        txHash: mint.mintTxHash,
+        txHash: mint.mintTxHash, recipient: mint.recipient, receiveUnits: mint.receiveUnits,
         createdAt: mint.createdAt,
         mode,
       });
       if (broadcastState === "confirmed") {
-        await database
+        const [won] = await database
           .update(gatewayMints)
           .set({ status: "finalized", finalizedAt: new Date(), errorMessage: null })
-          .where(and(eq(gatewayMints.id, mint.id), eq(gatewayMints.status, "attested")));
+          .where(and(eq(gatewayMints.id, mint.id), eq(gatewayMints.status, "attested"), eq(gatewayMints.mintTxHash, mint.mintTxHash))).returning({id: gatewayMints.id});
+        if (!won) continue;
         emitWalletBalanceEvent(mint.userId);
         const destName = chains[destChain]?.name ?? mint.destChain;
         await notifySafe(database, {
@@ -325,14 +303,15 @@ export async function sweepPendingGatewayRows(
         continue;
       }
       if (broadcastState === "pending") {
-        // Still in flight on the destination chain - do not finalize and do not double-relay.
+        await database.update(gatewayMints).set({ updatedAt: new Date() }).where(eq(gatewayMints.id, mint.id));
         continue;
       }
       // Verified reverted or dropped: clear the stale broadcast hash before retrying below.
       await database
         .update(gatewayMints)
         .set({ mintTxHash: null, errorMessage: "Previous mint transaction reverted or dropped; retrying" })
-        .where(and(eq(gatewayMints.id, mint.id), eq(gatewayMints.status, "attested")));
+        .where(and(eq(gatewayMints.id, mint.id), eq(gatewayMints.status, "attested"), eq(gatewayMints.mintTxHash, mint.mintTxHash)));
+      if (mint.retryCount >= MAX_GATEWAY_MINT_RETRIES) continue;
     }
     // Atomically claim this retry slot so concurrent history/cron sweeps cannot double-relay.
     const [claimed] = await database
@@ -341,7 +320,7 @@ export async function sweepPendingGatewayRows(
       .where(
         and(
           eq(gatewayMints.id, mint.id),
-          eq(gatewayMints.status, "attested"),
+          eq(gatewayMints.status, "attested"), isNull(gatewayMints.mintTxHash),
           eq(gatewayMints.retryCount, mint.retryCount),
         ),
       )
@@ -349,17 +328,16 @@ export async function sweepPendingGatewayRows(
     if (!claimed) continue;
 
     retriedMints++;
-    const persistBroadcastHash = (mintTxHash: string) => {
-      void database
-        .update(gatewayMints)
-        .set({ mintTxHash })
-        .where(eq(gatewayMints.id, mint.id))
-        .catch(() => {});
+    const persistBroadcastHash = async (mintTxHash: string) => {
+      await database.update(gatewayMints).set({ mintTxHash })
+        .where(and(eq(gatewayMints.id, mint.id), eq(gatewayMints.status, "attested"), eq(gatewayMints.retryCount, mint.retryCount + 1)));
     };
+    const saved = extractPersistedGatewayBundle(mint.burnIntentJson);
     try {
       const { txHash } = chains[destChain]?.isSolana
         ? await relaySolanaFn({
             recipientSolanaOwner: mint.recipient,
+            feeRecipientSolanaOwner: saved.ok ? saved.bundle.feeRecipientSolanaOwner : null,
             attestation: mint.attestation as Hex,
             attestationSig: mint.attestationSig as Hex,
             onTxHash: persistBroadcastHash,
@@ -372,7 +350,9 @@ export async function sweepPendingGatewayRows(
             onTxHash: persistBroadcastHash,
             networkMode: mode,
           });
-      await database
+      await persistBroadcastHash(txHash);
+      if (await verifyBroadcast({ destChain, txHash, recipient: mint.recipient, receiveUnits: mint.receiveUnits, mode, createdAt: mint.createdAt }) !== "confirmed") continue;
+      const [won] = await database
         .update(gatewayMints)
         .set({
           status: "finalized",
@@ -380,7 +360,8 @@ export async function sweepPendingGatewayRows(
           finalizedAt: new Date(),
           errorMessage: null,
         })
-        .where(eq(gatewayMints.id, mint.id));
+        .where(and(eq(gatewayMints.id, mint.id), eq(gatewayMints.status, "attested"), eq(gatewayMints.mintTxHash, txHash))).returning({id:gatewayMints.id});
+      if (!won) continue;
       emitWalletBalanceEvent(mint.userId);
       const destName = chains[mint.destChain as CctpChainId]?.name ?? mint.destChain;
       await notifySafe(database, {
@@ -392,25 +373,8 @@ export async function sweepPendingGatewayRows(
         networkMode: mode,
       });
       finalizedMints++;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Sweeper mint retry failed";
-      if (isAttestationAlreadyUsedError(msg)) {
-        // The prior broadcast landed on-chain before a crash; finalize so the row is never stranded.
-        await database
-          .update(gatewayMints)
-          .set({
-            status: "finalized",
-            finalizedAt: new Date(),
-            errorMessage: null,
-          })
-          .where(eq(gatewayMints.id, mint.id));
-        emitWalletBalanceEvent(mint.userId);
-        finalizedMints++;
-        continue;
-      }
-      await database
-        .update(gatewayMints)
-        .set({ errorMessage: msg })
+    } catch {
+      await database.update(gatewayMints).set({ errorMessage: "Mint confirmation unavailable" })
         .where(eq(gatewayMints.id, mint.id));
     }
   }

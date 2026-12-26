@@ -278,7 +278,7 @@ export { isProxyableApiPath } from "./extension-proxy-allowlist";
 
 function isAppLockAuthPath(path: string): boolean {
   const pathname = path.split("?")[0] ?? "";
-  return pathname.startsWith("/api/security/app-lock/") || pathname === "/api/auth/2fa/verify/passkey/options";
+  return pathname === "/api/passkey/recovery" || pathname.startsWith("/api/security/app-lock/") || pathname === "/api/auth/2fa/verify/passkey/options";
 }
 
 /** Idempotent reads that several effects request at once during unlock, boot and navigation. */

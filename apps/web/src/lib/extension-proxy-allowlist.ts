@@ -5,6 +5,7 @@
  * (extension-bridge.ts) and the edge proxy (proxy.ts) share one source of truth.
  */
 const ALLOWED_PROXY_GET_EXACT = new Set([
+  "/api/passkey/recovery",
   "/api/me",
   "/api/wallet",
   "/api/security/app-lock/status",
@@ -39,6 +40,7 @@ const ALLOWED_PROXY_PUT_EXACT = new Set([
 ]);
 
 const ALLOWED_PROXY_POST_EXACT = new Set([
+  "/api/passkey/recovery",
   "/api/send/quote",
   "/api/security/app-lock/verify",
   "/api/security/app-lock/lock",
@@ -58,7 +60,7 @@ const ALLOWED_PROXY_POST_PATTERNS = [
   /^\/api\/payments\/[^/]+\/refund$/,
 ];
 
-const ALLOWED_PROXY_DELETE_EXACT = new Set(["/api/notifications"]);
+const ALLOWED_PROXY_DELETE_EXACT = new Set(["/api/notifications", "/api/passkey/recovery"]);
 
 /** Strict allowlist of Fazer API endpoints the extension worker may proxy. */
 export function isProxyableApiPath(path: string, method = "GET"): boolean {

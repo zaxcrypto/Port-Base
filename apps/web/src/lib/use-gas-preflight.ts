@@ -25,10 +25,10 @@ export function useGasPreflight(
   spentToken: string,
   amount: string,
   active: boolean,
-  refreshKey = 0,
+  refreshKey: number | string = 0,
 ): GasPreflightSnapshot | null {
   const [networkMode] = useNetworkMode();
-  const key = active && amount && Number(amount) > 0 ? `${networkMode}:${actionType}:${spentToken}:${amount}` : null;
+  const key = active && amount && Number(amount) > 0 ? `${networkMode}:${refreshKey}:${actionType}:${spentToken}:${amount}` : null;
   const [state, setState] = useState<GasPreflightSnapshot | null>(null);
   useEffect(() => {
     if (!key) return;
@@ -38,7 +38,7 @@ export function useGasPreflight(
       credentials: "include",
       cache: "no-store",
       signal: controller.signal,
-      headers: networkModeHeaders({ "content-type": "application/json" }),
+      headers: networkModeHeaders({ "content-type": "application/json" }, networkMode),
       body: JSON.stringify({ actionType, spentToken, amount }),
     })
       .then(async (res) => {
@@ -61,11 +61,12 @@ export function useGasPreflight(
           });
           return;
         }
-        if (!body) return;
+        if (!body || !body.route || !["USER_NATIVE_ETH", "PAYMASTER_TOKEN_DEDUCT", "INSUFFICIENT_GAS"].includes(body.route) ||
+            typeof body.canExecute !== "boolean") throw new Error("Invalid preflight response");
         setState({
           key,
           route: body.route ?? "INSUFFICIENT_GAS",
-          canExecute: Boolean(body.canExecute),
+          canExecute: body.canExecute && body.route !== "INSUFFICIENT_GAS",
           message: body.message ?? null,
           displayFee: body.displayFee ?? null,
         });

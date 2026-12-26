@@ -59,7 +59,7 @@ export async function POST(request: Request) {
 
     let walletAddress: `0x${string}` | null;
     try {
-      walletAddress = await resolveUserBaseAddress(user.id);
+      walletAddress = await resolveUserBaseAddress(user.id, { readOnly: true });
     } catch {
       return apiError(503, "SERVICE_UNAVAILABLE", "Could not verify Base gas right now. Please retry.");
     }
@@ -83,7 +83,8 @@ export async function POST(request: Request) {
       amount: parsed.data.amount,
       walletAddress,
       userId: user.id,
-    });
+    }).catch(() => null);
+    if (!preflight) return apiError(503, "SERVICE_UNAVAILABLE", "Could not verify Base gas right now. Please retry.");
     return Response.json(preflight);
   });
 }

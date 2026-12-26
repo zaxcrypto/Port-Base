@@ -104,7 +104,10 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
       const destChain = transfer.destChain as CctpChainId;
       const sourceCfg = chains[sourceChain];
       const destCfg = chains[destChain];
-      if (!sourceCfg || !destCfg) continue;
+      if (!sourceCfg || !destCfg) {
+        await deferMintAttempt(transfer.burnTxHash, UNRESOLVED_RETRY_DELAY_MS, mode);
+        continue;
+      }
 
       const msg = await fetchIrisV2Message(sourceCfg.domainId, transfer.burnTxHash, mode).catch(
         () => null,
@@ -258,6 +261,9 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
         });
         emitWalletBalanceEvent(transfer.userId);
         minted += 1;
+      } else {
+        await deferMintAttempt(transfer.burnTxHash, UNRESOLVED_RETRY_DELAY_MS, mode);
+        pending += 1;
       }
     } catch (err) {
       failed += 1;
@@ -270,7 +276,7 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
           mode,
         ).catch(() => null);
         if (old?.eventNonce) {
-          await reattestCctpV2Attestation(old.eventNonce, mode);
+          await reattestCctpV2Attestation(old.eventNonce, mode).catch(() => {});
         }
         await deferMintAttempt(transfer.burnTxHash, 10 * 60_000, mode);
         continue;
@@ -292,6 +298,8 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
       and(
         eq(bridgeTransfers.networkMode, mode),
         eq(bridgeTransfers.status, "failed"),
+        notLike(bridgeTransfers.burnTxHash, "pending:%"),
+        eq(bridgeTransfers.isManualClaim, false),
         gte(bridgeTransfers.createdAt, new Date(Date.now() - 7 * 24 * 60 * 60_000)),
       ),
     )

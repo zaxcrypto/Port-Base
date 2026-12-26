@@ -416,7 +416,7 @@ export async function computeLiveGasPreflight(input: {
   ]);
 
   const spentTokenBalance = (() => {
-    if (!portfolio) return 0;
+    if (!portfolio) throw new Error("Base portfolio unavailable");
     if (symbol === "USDC") return portfolio.usdcNumber;
     if (isEth) return portfolio.ethNumber;
     return portfolio.stocks[symbol] ?? 0;

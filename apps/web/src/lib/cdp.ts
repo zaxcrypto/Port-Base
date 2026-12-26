@@ -191,10 +191,23 @@ export async function executeSerializedBaseRelayerOperation(p: {
  * an explicit `pending` nonce read. Contract calls (`claim`/`refund`) are idempotent on-chain;
  * value transfers (`sponsorSmartAccountGasFromRelayer`) pass `reconcileAmbiguous` and never blind-retry.
  */
+export async function broadcastTopUpOnce(raw: Hex, send: (raw: Hex) => Promise<Hex>): Promise<Hex> {
+  const expected = keccak256(raw);
+  try {
+    const reported = await send(raw);
+    if (reported.toLowerCase() !== expected) log.warn("Unexpected relayer transaction hash");
+  } catch {
+    // Lost response and nonce errors are indistinguishable from an accepted transaction.
+    // Only the precommitted hash can settle this reservation.
+  }
+  return expected;
+}
+
 export async function sendSerializedBaseRelayerTx(
   run: (ctx: {
     account: ReturnType<typeof privateKeyToAccount>;
     publicClient: PublicClient;
+    tx: import("@/db/client").Database;
     walletClient: ReturnType<typeof createWalletClient>;
     nonce: number;
   }) => Promise<Hex>,
@@ -224,7 +237,7 @@ export async function sendSerializedBaseRelayerTx(
     return executeSerializedBaseRelayerOperation({
       getPendingNonce: () => publicClient.getTransactionCount({ address: account.address, blockTag: "pending" }),
       submitWithNonce: async (nonce) => {
-        const txHash = await run({ account, publicClient, walletClient, nonce });
+        const txHash = await run({ account, publicClient, walletClient, nonce, tx });
         return { txHash };
       },
       allowBlindNonceRetry: opts?.allowBlindNonceRetry ?? true,
@@ -306,66 +319,56 @@ export async function sponsorSmartAccountGasFromRelayer(params: {
       log.warn("cdp relayer gas sponsorship skipped: relayer below reserve floor", { smartAccountAddress });
       return false;
     }
-    let lastSignedHash: Hex | undefined;
-    const hash = await sendSerializedBaseRelayerTx(
-      async ({ account: relayerAccount, walletClient, nonce }) => {
-        // Pre-sign locally so we know the exact deterministic txHash before broadcast. If the RPC
-        // replies `already known` or drops the response, we reconcile against `lastSignedHash`
-        // instead of blindly allocating a new nonce and duplicating the ETH transfer.
-        const req = await walletClient.prepareTransactionRequest({
-          account: relayerAccount,
-          chain: base,
-          to: smartAccountAddress,
-          value: topUpWei,
-          nonce,
-        });
-        const signedRaw = await relayerAccount.signTransaction(req as Parameters<typeof relayerAccount.signTransaction>[0]);
-        lastSignedHash = keccak256(signedRaw);
-        return walletClient.sendRawTransaction({ serializedTransaction: signedRaw });
-      },
-      {
-        allowBlindNonceRetry: false,
-        reconcileAmbiguous: async ({ publicClient: pc, errorKind }) => {
-          if (errorKind === "already_known" && lastSignedHash) {
-            return { resolvedHash: lastSignedHash };
-          }
-          if (lastSignedHash) {
-            const receipt = await pc.getTransactionReceipt({ hash: lastSignedHash }).catch(() => null);
-            if (receipt) return { resolvedHash: lastSignedHash };
-          }
-          // If the smart account already reached the required balance (e.g. our prior tx landed),
-          // never send a second ETH top-up.
-          const latestBal = await pc.getBalance({ address: smartAccountAddress }).catch(() => 0n);
-          if (latestBal >= minBalanceWei && lastSignedHash) {
-            return { resolvedHash: lastSignedHash };
-          }
-          // On `replacement_underpriced` another tx is still pending at that nonce: refuse to
-          // allocate a second nonce for a value transfer. On `nonce_too_low` where our hash did
-          // not land and balance is still below minBalanceWei, safe to retry once with fresh nonce.
-          return { canRetryWithFreshNonce: errorKind === "nonce_too_low" && latestBal < minBalanceWei };
-        },
-      },
-    );
-    log.info("cdp relayer gas sponsorship top-up", { smartAccountAddress, topUpWei: topUpWei.toString() });
-    await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 25_000 });
-    try {
-      const { db } = await import("@/db/client");
-      const { smartAccountGasTopups } = await import("@/db/schema");
-      await db().insert(smartAccountGasTopups).values({
-        userId,
-        smartAccountAddress: smartAccountAddress.toLowerCase(),
-        amountWei: topUpWei.toString(),
-        txHash: hash,
+    const { db } = await import("@/db/client");
+    const { smartAccountGasTopups: ledger } = await import("@/db/schema");
+    const { and, eq, like } = await import("drizzle-orm");
+    const address = smartAccountAddress.toLowerCase();
+    const plan: { raw?: Hex; marker?: string; nonce?: number } = {};
+    // Commit the nonce and hash before the first network write. An ambiguous operation
+    // remains counted against the caps and future calls can only check that exact hash.
+    const hash = await sendSerializedBaseRelayerTx(async ({ account: signer, walletClient, nonce, tx }) => {
+      const [pending] = await tx.select().from(ledger)
+        .where(and(eq(ledger.smartAccountAddress, address), like(ledger.txHash, "pending:%"))).limit(1);
+      if (pending?.txHash) {
+        plan.marker = pending.txHash;
+        return pending.txHash.split(":")[2] as Hex;
+      }
+      if (await publicClient.getBalance({ address: smartAccountAddress }) >= minBalanceWei) throw new Error("Already funded");
+      const req = await walletClient.prepareTransactionRequest({
+        account: signer, chain: base, to: smartAccountAddress, value: topUpWei, nonce,
       });
-    } catch (ledgerError) {
-      // The ETH already moved - the ledger write failing must not pretend the top-up never
-      // happened, so this logs loudly for the drift it creates in the caps.
-      log.error("cdp relayer gas top-up ledger write failed after confirmed transfer", {
-        smartAccountAddress,
-        error: ledgerError instanceof Error ? ledgerError.message.slice(0, 160) : String(ledgerError),
-      });
+      plan.raw = await signer.signTransaction(req as Parameters<typeof signer.signTransaction>[0]);
+      const expected = keccak256(plan.raw);
+      plan.nonce = nonce;
+      plan.marker = "pending:" + nonce + ":" + expected;
+      await tx.insert(ledger).values({ userId, smartAccountAddress: address, amountWei: topUpWei.toString(), txHash: plan.marker });
+      return expected;
+    }, { allowBlindNonceRetry: false });
+    const marker = plan.marker;
+    if (!marker) return false;
+    const match = and(eq(ledger.smartAccountAddress, address), eq(ledger.txHash, marker));
+    const rawTx = plan.raw;
+    if (rawTx) {
+      await sendSerializedBaseRelayerTx(async ({ walletClient, nonce, tx }) => {
+        if (nonce !== plan.nonce) {
+          // Another operation won the nonce between the two locks. Nothing was sent.
+          await tx.delete(ledger).where(match);
+          plan.marker = undefined;
+          return hash;
+        }
+        return broadcastTopUpOnce(rawTx, serializedTransaction => walletClient.sendRawTransaction({ serializedTransaction }));
+      }, { allowBlindNonceRetry: false });
     }
-    return true;
+    if (!plan.marker) return false;
+    const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 25_000 });
+    if (receipt.transactionHash.toLowerCase() !== hash) return false;
+    if (receipt.status === "reverted") {
+      await db().delete(ledger).where(match);
+      return false;
+    }
+    if (receipt.status !== "success") return false;
+    await db().update(ledger).set({ txHash: hash }).where(match);
+    return await publicClient.getBalance({ address: smartAccountAddress }) >= minBalanceWei;
   } catch (error) {
     log.warn("cdp relayer gas sponsorship failed", {
       smartAccountAddress,

@@ -1294,7 +1294,34 @@ export function AppLockGate({
     }
   }
 
+  const [recoveryMinutes, setRecoveryMinutes] = useState<number | null>(null);
+  useEffect(() => {
+    if (view !== "passkey-recovery" || !pkRecovery?.active) return;
+    const readyAt = Date.parse(pkRecovery.readyAt ?? "");
+    const refresh = () => {
+      if (document.visibilityState === "visible") void loadPasskeyRecoveryStatus();
+    };
+    const tick = () => {
+      if (document.hidden || !Number.isFinite(readyAt)) return;
+      const remaining = Math.max(0, Math.ceil((readyAt - Date.now()) / 60000));
+      setRecoveryMinutes(remaining);
+      if (!remaining && !pkRecovery.ready) { window.clearInterval(timer); refresh(); }
+    };
+    const timer = pkRecovery.ready ? undefined : window.setInterval(tick, 60000);
+    const start = window.setTimeout(tick, 0);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearTimeout(start);
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [view, pkRecovery?.active, pkRecovery?.ready, pkRecovery?.readyAt, loadPasskeyRecoveryStatus]);
+
   async function openPasskeyRecovery() {
+    setPkRecoveryStep("status");
+    setRecoveryMinutes(null);
     setView("passkey-recovery");
     setError(null);
     setPin("");
@@ -1303,7 +1330,11 @@ export function AppLockGate({
     setPkRecoveryNeedsFreshSignIn(false);
     setPkRecoveryOtpSent(false);
     const latest = await loadPasskeyRecoveryStatus();
-    if (latest?.active) {
+    if (!latest) {
+      setError("Could not check recovery. Try again.");
+      return;
+    }
+    if (latest.active) {
       setPkRecoveryStep("status");
       return;
     }
@@ -1358,7 +1389,12 @@ export function AppLockGate({
         setError("Could not cancel passkey recovery. Try again.");
         return;
       }
+      const result = await res.json();
       setPkRecovery({ active: false, ready: false, readyAt: null });
+      if (!result.cancelled) {
+        setError("Recovery is no longer active.");
+        return;
+      }
       setView("passkey");
     } catch {
       setError("Could not cancel passkey recovery. Check your connection.");
@@ -1413,6 +1449,11 @@ export function AppLockGate({
         return;
       }
       setPkRecovery({ active: false, ready: false, readyAt: null });
+      const result = await res.json();
+      if (result.recovered !== true || result.unlocked !== true) throw new Error("Recovery incomplete");
+      setPkRecoveryDraftPin("");
+      setPkRecoveryOtp("");
+      requestSessionRefresh();
       markUnlocked({ ...state.methods, passkey: false, pin: true });
     } catch {
       setError("Could not complete passkey recovery. Check your connection.");
@@ -1764,7 +1805,9 @@ export function AppLockGate({
                       {pkRecovery.ready
                         ? "48-hour waiting period complete. Set a new Payment PIN to revoke lost passkeys."
                         : pkRecovery.readyAt
-                          ? `Ready after ${new Date(pkRecovery.readyAt).toLocaleString()}.`
+                          ? recoveryMinutes === null
+                            ? `Ready after ${new Date(pkRecovery.readyAt).toLocaleString()}.`
+                            : `${Math.floor(recoveryMinutes / 60)}h ${recoveryMinutes % 60}m remaining`
                           : "48-hour waiting period active."}
                     </p>
                     {error ? (
@@ -1804,6 +1847,11 @@ export function AppLockGate({
                     >
                       Cancel recovery
                     </button>
+                  </div>
+                ) : pkRecoveryStep === "status" || (pkRecoveryStep !== "otp" && !pkRecovery?.active) ? (
+                  <div className="text-center">
+                    <p role="status">{error ?? "No active recovery"}</p>
+                    <button type="button" disabled={busy} onClick={() => void openPasskeyRecovery()} className="mt-3 font-semibold">Try again</button>
                   </div>
                 ) : pkRecoveryStep === "otp" ? (
                   <form
@@ -2016,7 +2064,11 @@ export function AppLockGate({
                     >
                       Forgot PIN?
                     </button>
-                  ) : null}
+                  ) : (
+                    <button type="button" disabled={busy} onClick={() => void openPasskeyRecovery()} className="hover:text-foreground cursor-pointer">
+                      {pkRecovery?.active ? "Passkey recovery active" : "Lost passkey?"}
+                    </button>
+                  )}
                   {hasAlternatives ? (
                     <button
                       type="button"

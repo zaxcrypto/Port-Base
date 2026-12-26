@@ -1,3 +1,4 @@
+import { verifyGatewayMintBroadcast } from "@/lib/gateway-reconcile";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { connection } from "next/server";
@@ -511,7 +512,9 @@ export async function POST(request: Request) {
       throw err;
     }
 
+    let durable = false;
     const markMintInitiationFailed = async (message: string) => {
+      if (durable) return;
       await db()
         .update(gatewayMints)
         .set({ status: "failed", errorMessage: message })
@@ -665,6 +668,7 @@ export async function POST(request: Request) {
       const persistedBundle = {
         __fazerBundleVersion: 2 as const,
         items: signedItems,
+        feeRecipientSolanaOwner: dstCfg.isSolana && hasTreasuryFee ? feeRecipient : null,
         enableForwarder: useForwarder,
         networkMode,
       };
@@ -676,19 +680,15 @@ export async function POST(request: Request) {
         })
         .where(eq(gatewayMints.id, mintRow.id));
 
+      durable = true;
       // 5. Submit to Circle Gateway API (/v1/transfer) for instant attestation
       emitStep(3);
       let transferRes;
       try {
         transferRes = await submitGatewayTransfer(signedItems, { enableForwarder: useForwarder, networkMode });
-      } catch (err) {
-        await releasePreMint();
-        const msg = err instanceof Error ? err.message : "Circle Gateway /transfer failed";
-        await db()
-          .update(gatewayMints)
-          .set({ status: "failed", errorMessage: msg })
-          .where(eq(gatewayMints.id, mintRow.id));
-        return { statusCode: 502, body: { error: { code: "INTERNAL", message: msg } } };
+      } catch {
+        // The provider may have accepted the transfer. Preserve both the bundle and spend.
+        return { statusCode: 200, body: { id: mintRow.id, status: "signed", warning: "Transfer awaiting reconciliation", quote } };
       }
 
       await db()
@@ -720,6 +720,11 @@ export async function POST(request: Request) {
 
       // 6. Execute GatewayMinter.gatewayMint via Fazer's relayer (user pays 0 native gas)
       try {
+        const onTxHash = async (mintTxHash: string) => {
+          await db().update(gatewayMints).set({ mintTxHash })
+            .where(and(eq(gatewayMints.id, mintRow.id), eq(gatewayMints.status, "attested")));
+          emitStep(4, { mintTxHash });
+        };
         const { txHash } = dstCfg.isSolana
           ? await relayGatewayMintOnSolana({
               recipientSolanaOwner: recipient,
@@ -727,24 +732,28 @@ export async function POST(request: Request) {
               attestation: transferRes.attestation,
               attestationSig: transferRes.signature,
               networkMode,
-              onTxHash: (mintTxHash) => emitStep(4, { mintTxHash }),
+              onTxHash,
             })
           : await relayGatewayMintOnDestination({
               destChain,
               attestation: transferRes.attestation,
               attestationSig: transferRes.signature,
               networkMode,
-              onTxHash: (mintTxHash) => emitStep(4, { mintTxHash }),
+              onTxHash,
             });
 
-        await db()
+        if (await verifyGatewayMintBroadcast({ destChain, txHash, mode: networkMode, recipient, receiveUnits, createdAt: mintRow.createdAt }) !== "confirmed") {
+          throw new Error("Mint confirmation pending");
+        }
+        const [won] = await db()
           .update(gatewayMints)
           .set({
             status: "finalized",
             mintTxHash: txHash,
             finalizedAt: new Date(),
           })
-          .where(eq(gatewayMints.id, mintRow.id));
+          .where(and(eq(gatewayMints.id, mintRow.id), eq(gatewayMints.status, "attested"), eq(gatewayMints.mintTxHash, txHash))).returning({id: gatewayMints.id});
+        if (!won) return { statusCode: 200, body: { id: mintRow.id, status: "attested", quote } };
         if (destGasResId) {
           await consumeRelayerGas(destGasResId).catch(() => {});
         }
@@ -777,9 +786,9 @@ export async function POST(request: Request) {
             quote,
           },
         };
-      } catch (err) {
+      } catch {
         // Leave as `attested` so /api/cron/gateway-sync or /admin retries cleanly, zero stuck funds
-        const msg = err instanceof Error ? err.message : "Relayer mint failed; queued for retry";
+        const msg = "Mint confirmation pending";
         await db()
           .update(gatewayMints)
           .set({ errorMessage: msg, retryCount: 1 })
@@ -809,7 +818,7 @@ export async function POST(request: Request) {
         return Response.json(res.body, { status: res.statusCode });
       } catch (err) {
         await markMintInitiationFailed(err instanceof Error ? err.message : "Gateway mint failed");
-        if (spend.reserved) {
+        if (!durable && spend.reserved) {
           await releaseReservedSpend(db(), user.id, amountUnits, spend.dayUtc, networkMode).catch(() => {});
         }
         throw err;
@@ -829,7 +838,7 @@ export async function POST(request: Request) {
             send({ step, ...(data ?? {}) });
           });
           if (res.statusCode >= 400) {
-            if (spend.reserved) {
+            if (!durable && spend.reserved) {
               await releaseReservedSpend(db(), user.id, amountUnits, spend.dayUtc, networkMode).catch(() => {});
             }
             const errMsg =
@@ -840,7 +849,7 @@ export async function POST(request: Request) {
           }
         } catch (err) {
           await markMintInitiationFailed(err instanceof Error ? err.message : "Gateway mint failed");
-          if (spend.reserved) {
+          if (!durable && spend.reserved) {
             await releaseReservedSpend(db(), user.id, amountUnits, spend.dayUtc, networkMode).catch(() => {});
           }
           const message = err instanceof Error ? err.message : "Gateway mint failed";

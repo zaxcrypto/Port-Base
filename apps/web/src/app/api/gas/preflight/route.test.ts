@@ -67,6 +67,14 @@ describe("#189 (F-13): POST /api/gas/preflight fail-closed behavior", () => {
     expect(body.canExecute).toBeUndefined();
   });
 
+  it("fails closed on portfolio RPC failure after wallet resolution", async () => {
+    mocks.resolveUserBaseAddress.mockResolvedValueOnce("0x1111111111111111111111111111111111111111");
+    mocks.computeLiveGasPreflight.mockRejectedValueOnce(new Error("RPC unavailable"));
+    const res = await POST(makeReq({ actionType: "send", spentToken: "USDC", amount: "100" }, "mainnet"));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({error:{code:"SERVICE_UNAVAILABLE"}});
+  });
+
   it("returns non-executable INSUFFICIENT_GAS when Base wallet is absent", async () => {
     mocks.resolveUserBaseAddress.mockResolvedValueOnce(null);
     const res = await POST(makeReq({ actionType: "send", spentToken: "USDC", amount: "1000" }, "mainnet"));
@@ -74,6 +82,7 @@ describe("#189 (F-13): POST /api/gas/preflight fail-closed behavior", () => {
     const body = (await res.json()) as { route: string; canExecute: boolean };
     expect(body.route).toBe("INSUFFICIENT_GAS");
     expect(body.canExecute).toBe(false);
+    expect(mocks.resolveUserBaseAddress).toHaveBeenCalledWith(expect.any(String), { readOnly: true });
     expect(mocks.computeLiveGasPreflight).not.toHaveBeenCalled();
   });
 

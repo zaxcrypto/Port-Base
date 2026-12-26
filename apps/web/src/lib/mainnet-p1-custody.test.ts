@@ -13,7 +13,17 @@ import {
 import {
   classifyRelayerNonceError,
   executeSerializedBaseRelayerOperation,
+  broadcastTopUpOnce,
 } from "./cdp";
+import { keccak256 } from "viem";
+
+it.each(["already known","nonce too low","replacement transaction underpriced","timeout"])("reconciles accepted top-up by signed hash on %s", async error => {
+  let pending = 9;
+  const send = vi.fn(async () => { pending++; throw Error(error); });
+  expect(await broadcastTopUpOnce("0x1234",send)).toBe(keccak256("0x1234"));
+  expect(pending).toBe(10);
+  expect(send).toHaveBeenCalledOnce();
+});
 import { passkeys, verifications, approvalPasswords, userMfaSettings, gatewayDeposits, gatewayMints } from "@/db/schema";
 
 vi.mock("@/lib/notifications", () => ({
@@ -48,7 +58,8 @@ describe("#178 (F-02): atomic passkey recovery", () => {
       select: () => ({
         from: (table: unknown) => ({
           where: () => ({
-            limit: async () => {
+            limit: () => {
+              if (table === passkeys) return { for: async () => draft.passkeys };
               if (table === verifications) {
                 return draft.verifications.filter((v) => v.identifier.startsWith("passkey-recovery:"));
               }
@@ -328,7 +339,7 @@ describe("#182 (F-06) & #183 (F-07): gateway reconciliation", () => {
 
     // Sweep 1: broadcast is still pending -> MUST NOT finalize, MUST NOT notify, MUST NOT re-relay.
     const r1 = await sweepPendingGatewayRows(fakeDb as never, "mainnet", {
-      verifyBroadcast: async () => broadcastState,
+      verifyBroadcast: async ({ txHash }) => txHash.endsWith("22") ? "confirmed" : broadcastState,
       relayEvm: relayEvm as never,
     });
     expect(r1.finalizedMints).toBe(0);
@@ -340,7 +351,7 @@ describe("#182 (F-06) & #183 (F-07): gateway reconciliation", () => {
     // Sweep 2: broadcast reverted -> clears stale hash, retries once, confirms, finalizes once.
     broadcastState = "failed";
     const r2 = await sweepPendingGatewayRows(fakeDb as never, "mainnet", {
-      verifyBroadcast: async () => broadcastState,
+      verifyBroadcast: async ({ txHash }) => txHash.endsWith("22") ? "confirmed" : broadcastState,
       relayEvm: relayEvm as never,
     });
     expect(r2.retriedMints).toBe(1);
@@ -351,16 +362,16 @@ describe("#182 (F-06) & #183 (F-07): gateway reconciliation", () => {
     expect(notifySafe).toHaveBeenCalledTimes(1);
   });
 
-  it("#183: replays complete multi-source + fee v2 bundle with exact enableForwarder flag and rejects legacy v1 rows", async () => {
+  it.each([true,false])("#183: replays ordered allocations and fee with enableForwarder=%s and rejects legacy rows", async enableForwarder => {
     const items = [
-      { burnIntent: { spec: "src-1" }, signature: "0x1111" as Hex },
-      { burnIntent: { spec: "src-2" }, signature: "0x2222" as Hex },
-      { burnIntent: { spec: "fee-1" }, signature: "0x3333" as Hex },
+      { burnIntent: { spec: "src-1" }, signature: `0x${"11".repeat(65)}` as Hex },
+      { burnIntent: { spec: "src-2" }, signature: `0x${"22".repeat(65)}` as Hex },
+      { burnIntent: { spec: "fee-1" }, signature: `0x${"33".repeat(65)}` as Hex },
     ];
     const v2Bundle = {
       __fazerBundleVersion: 2,
       items,
-      enableForwarder: true,
+      enableForwarder,
       networkMode: "mainnet",
     };
 
@@ -368,9 +379,11 @@ describe("#182 (F-06) & #183 (F-07): gateway reconciliation", () => {
     expect(extracted.ok).toBe(true);
     if (extracted.ok) {
       expect(extracted.bundle.items).toHaveLength(3);
-      expect(extracted.bundle.enableForwarder).toBe(true);
+      expect(extracted.bundle.enableForwarder).toBe(enableForwarder);
     }
 
+    expect(extractPersistedGatewayBundle({...v2Bundle,enableForwarder:"false"}).ok).toBe(false);
+    expect(extractPersistedGatewayBundle({...v2Bundle,networkMode:null}).ok).toBe(false);
     const legacy = extractPersistedGatewayBundle({ spec: "src-1" });
     expect(legacy.ok).toBe(false);
 
@@ -390,7 +403,7 @@ describe("#182 (F-06) & #183 (F-07): gateway reconciliation", () => {
         token: "USDC",
         receiveUnits: 5_000_000n,
         status: "signed",
-        useForwarder: true,
+        useForwarder: enableForwarder,
         retryCount: 0,
         burnIntentJson: v2Bundle,
         burnSignature: "0x1111",
@@ -401,9 +414,10 @@ describe("#182 (F-06) & #183 (F-07): gateway reconciliation", () => {
         createdAt: new Date(Date.now() - 5 * 60_000),
       },
     ]);
-    await sweepPendingGatewayRows(v2Db as never, "mainnet", { submitTransfer: submitTransfer as never });
+    await sweepPendingGatewayRows(v2Db as never, "mainnet", { submitTransfer: submitTransfer as never, relayEvm: vi.fn().mockRejectedValue(Error("offline")) });
+    await sweepPendingGatewayRows(v2Db as never, "mainnet", { submitTransfer: submitTransfer as never, relayEvm: vi.fn().mockRejectedValue(Error("offline")) });
     expect(submitTransfer).toHaveBeenCalledTimes(1);
-    expect(submitTransfer).toHaveBeenCalledWith(items, { enableForwarder: true, networkMode: "mainnet" });
+    expect(submitTransfer).toHaveBeenCalledWith(items, { enableForwarder, networkMode: "mainnet" });
     expect(v2Db.getMint().status).toBe("attested");
 
     // Crash recovery on legacy v1 row NEVER calls submitTransfer.

@@ -1,5 +1,6 @@
 "use client";
 
+import { useGasPreflight } from "@/lib/use-gas-preflight";
 import { BlurredHomeSkeleton } from "@/components/mfa-lock-gate";
 import { BaseSubmission, pendingBase, rememberBase, useBaseSubmission } from "@/components/base-submission";
 import { isConfirming } from "@/lib/submission";
@@ -152,13 +153,6 @@ function SwapSession({ active = true, onClose, onStepChange }: { active?: boolea
   const [step, setStep] = useState<Step>("entry");
   const [swapPhase, setSwapPhase] = useState<"verifying" | "executing" | "leg2">("verifying");
   const [executeError, setExecuteError] = useState<string | null>(null);
-  const [preflight, setPreflight] = useState<{
-    route: "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH" | "INSUFFICIENT_GAS";
-    canExecute: boolean;
-    displayFee: string;
-    message: string | null;
-    forQuoteToken: string;
-  } | null>(null);
   const [receiveOpen, setReceiveOpen] = useState(false);
   const renderReceive = useLazyMount(receiveOpen);
   const onAnotherSite = useOnAnotherSite();
@@ -260,7 +254,8 @@ function SwapSession({ active = true, onClose, onStepChange }: { active?: boolea
   const sellAsset = assets.find((asset) => asset.symbol === sellSymbol) ?? null;
   const buyAsset = assets.find((asset) => asset.symbol === buySymbol) ?? null;
   const numericAmount = Number(amount) || 0;
-  const activePreflight = preflight && quote && preflight.forQuoteToken === quote.quoteToken ? preflight : null;
+  const activePreflight = useGasPreflight("swap", quote?.sellToken ?? "", quote?.sellAmount ?? "",
+    step === "review" && !!quote, `${quote?.quoteToken}:${preflightNonce}`);
   const isStockToStockSwap = Boolean(sellSymbol && buySymbol && sellSymbol !== "USDC" && buySymbol !== "USDC");
   const reviewRouteDisplay = quote
     ? isStockToStockSwap && quote.provider === "0x"
@@ -354,39 +349,6 @@ function SwapSession({ active = true, onClose, onStepChange }: { active?: boolea
     }
   }, [amount, belowMinSwap, buySymbol, effectiveSlippageBps, networkMode, numericAmount, sellSymbol]);
 
-  useEffect(() => {
-    if (step !== "review" || !quote) return;
-    let cancelled = false;
-    void fetch("/api/gas/preflight", {
-      method: "POST",
-      credentials: "include",
-      cache: "no-store",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ actionType: "swap", spentToken: quote.sellToken, amount: quote.sellAmount }),
-    })
-      .then(async (res) => {
-        if (!res.ok) return;
-        const body = (await res.json().catch(() => null)) as {
-          route?: "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH" | "INSUFFICIENT_GAS";
-          canExecute?: boolean;
-          displayFee?: string;
-          message?: string | null;
-        } | null;
-        if (!cancelled && body?.route) {
-          setPreflight({
-            route: body.route,
-            canExecute: body.canExecute !== false,
-            displayFee: body.displayFee ?? "Base network gas",
-            message: body.message ?? null,
-            forQuoteToken: quote.quoteToken,
-          });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [step, quote, preflightNonce]);
 
   // Any real gesture (tap, click, keypress anywhere) proves the user is still present and resets
   // the inactivity counter; the 15s countdown itself never counts as activity.
@@ -819,7 +781,9 @@ function SwapSession({ active = true, onClose, onStepChange }: { active?: boolea
         {activePreflight?.route === "INSUFFICIENT_GAS" && activePreflight.message ? (
           <p className="mt-3 text-center text-[13px] font-medium text-destructive">
             {activePreflight.message}
-            <button type="button" onClick={() => setReceiveOpen(true)} className="underline font-semibold ml-1 cursor-pointer">Receive ETH</button>
+            {activePreflight.displayFee === "Unavailable"
+                  ? <button type="button" onClick={() => setPreflightNonce((n) => n + 1)} className="underline font-semibold ml-1 cursor-pointer">Retry</button>
+                  : <button type="button" onClick={() => setReceiveOpen(true)} className="underline font-semibold ml-1 cursor-pointer">Receive ETH</button>}
           </p>
         ) : executeError ? (
           <p className="mt-3 text-center text-[13px] font-medium text-destructive">{executeError}</p>

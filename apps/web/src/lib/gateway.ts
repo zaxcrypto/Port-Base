@@ -325,8 +325,7 @@ export async function submitGatewayTransfer(
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Circle Gateway /transfer failed (${res.status}): ${text || res.statusText}`);
+    throw new Error(`Circle Gateway /transfer failed (${res.status})`);
   }
 
   return (await res.json()) as GatewayTransferResponse;
@@ -921,7 +920,7 @@ export async function relayGatewayMintOnSolana(params: {
     skipPreflight: false,
     preflightCommitment: "confirmed",
   });
-  params.onTxHash?.(txHash);
+  await params.onTxHash?.(txHash);
 
   const confirmation = await conn.confirmTransaction(
     {

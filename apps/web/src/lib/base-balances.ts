@@ -316,7 +316,7 @@ export async function detectBaseTokenHoldings(
  * The address the user's Base Mainnet assets live at: the stored wallet row when one exists,
  * otherwise (when CDP is configured) their deterministic CDP Smart Account.
  */
-export async function resolveUserBaseAddress(userId: string): Promise<Address | null> {
+export async function resolveUserBaseAddress(userId: string, options?: { readOnly: boolean }): Promise<Address | null> {
   const database = db();
   if (database) {
     const rows = await database
@@ -324,10 +324,14 @@ export async function resolveUserBaseAddress(userId: string): Promise<Address | 
       .from(wallets)
       .where(and(eq(wallets.userId, userId), eq(wallets.networkMode, "mainnet")))
       .limit(1)
-      .catch(() => []);
+      .catch((error) => {
+        if (options?.readOnly) throw error;
+        return [];
+      });
     const stored = rows[0]?.address;
     if (stored) return stored as Address;
   }
+  if (options?.readOnly) return null;
   if (isCdpConfigured()) {
     const { smartAccountAddress } = await getOrCreateCdpSmartAccount(userId);
     return smartAccountAddress;

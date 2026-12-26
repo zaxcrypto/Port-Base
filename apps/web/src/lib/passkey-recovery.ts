@@ -129,13 +129,14 @@ export async function startPasskeyRecovery(
   if (!otpValid) return { ok: false, reason: "invalid_otp" };
 
   // Idempotent: if a timer is already active, do not restart the 48h clock.
-  const existing = await getPasskeyRecoveryStatus(db, p.userId, now);
-  if (existing.active) return { ok: true, status: existing };
-
   const readyAt = new Date(now.getTime() + PASSKEY_RECOVERY_WAIT_MS);
   const identifier = recoveryIdentifier(p.userId);
   const payload = JSON.stringify({ startedAt: now.toISOString(), readyAt: readyAt.toISOString() });
-  await db.transaction(async (tx) => {
+  const previous = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${recoveryLockKey(p.userId)}))`);
+    if (!(await userHasPasskey(tx, p.userId))) return "no_passkey";
+    const existing = await getPasskeyRecoveryStatus(tx, p.userId, now);
+    if (existing.active) return existing;
     await tx.delete(verifications).where(eq(verifications.identifier, identifier));
     await tx.insert(verifications).values({
       id: randomBytes(16).toString("hex"),
@@ -146,6 +147,8 @@ export async function startPasskeyRecovery(
       updatedAt: now,
     });
   });
+  if (previous === "no_passkey") return { ok: false, reason: "no_passkey" };
+  if (previous) return { ok: true, status: previous };
 
   await notifySafe(db, {
     userId: p.userId,
@@ -206,16 +209,20 @@ export async function completePasskeyRecovery(
 
   // Hash PIN outside the DB transaction so we never hold the advisory lock during scrypt CPU work.
   const pinHash = await hashPin(p.newPin);
-  const outboundCooldownUntil = new Date(now.getTime() + PIN_RESET_COOLDOWN_MS);
   const identifier = recoveryIdentifier(p.userId);
 
   type TxOutcome =
     | { ok: true }
-    | { ok: false; reason: "not_started" | "cooldown_active"; message: string; readyAt?: string | null };
+    | { ok: false; reason: "not_started" | "cooldown_active" | "fresh_sign_in_required"; message: string; readyAt?: string | null };
 
   const outcome = await db.transaction(async (tx): Promise<TxOutcome> => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${recoveryLockKey(p.userId)}))`);
 
+    const now = p.now ?? new Date();
+    if (now.getTime() - p.signedInAt.getTime() > RESET_SIGN_IN_MS) {
+      return { ok: false, reason: "fresh_sign_in_required", message: "Sign in again to complete passkey recovery." };
+    }
+    const outboundCooldownUntil = new Date(now.getTime() + PIN_RESET_COOLDOWN_MS);
     const [row] = await tx
       .select({ id: verifications.id, value: verifications.value, expiresAt: verifications.expiresAt })
       .from(verifications)
@@ -247,6 +254,9 @@ export async function completePasskeyRecovery(
         readyAt: readyAtStr,
       };
     }
+
+    const [eligible] = await tx.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.userId, p.userId)).limit(1).for("update");
+    if (!eligible) return { ok: false, reason: "not_started", message: "No enrolled passkey remains." };
 
     // Consume recovery record atomically with passkey revocation, PIN replacement, and enrollment
     // restriction. Any write error rolls back the entire transaction so credentials are never torn.
