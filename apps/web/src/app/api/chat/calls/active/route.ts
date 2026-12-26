@@ -1,11 +1,13 @@
 import { connection } from "next/server";
 import { db } from "@/db/client";
+import { isAdminUser } from "@/lib/admin";
 import type { ChatCallActiveResponse } from "@/lib/api/contract";
 import { getActiveCall } from "@/lib/chat-calls";
 import { getOrDefaultChatSettings, hydrateChatPeers } from "@/lib/chat-server";
 import { apiError, guarded } from "@/lib/http";
 import { respondWithEtag } from "@/lib/etag";
 import { clientIp, limitRequest } from "@/lib/rate-limit";
+import { getRuntimeConfig, isCallAccessAllowed } from "@/lib/runtime-config";
 import { coalesceInFlight } from "@/lib/server-coalesce";
 import { requireUser } from "@/lib/session";
 import { callDto, callsUnavailableInMock } from "../shared";
@@ -25,6 +27,12 @@ async function handleGet(request: Request) {
   if (user instanceof Response) {
     const unauthLimited = await limitRequest(`chat-call-read:unauth:ip:${ip}`, 60);
     return unauthLimited ?? user;
+  }
+  // When voice calls are paused for this user under runtime config, short-circuit immediately
+  // without spending DB reads or rate-limit writes on an empty call ledger.
+  const runtimeConfig = await getRuntimeConfig(db());
+  if (!isCallAccessAllowed(runtimeConfig, isAdminUser(user))) {
+    return respondWithEtag(request, { call: null, peer: null } satisfies ChatCallActiveResponse);
   }
   // Check verified session user bucket first so one abusive account cannot starve shared-NAT peers.
   const userLimited = await limitRequest(`chat-call-read:u:${user.id}`, 60);

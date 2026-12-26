@@ -182,49 +182,46 @@ export async function DELETE(request: Request) {
         return "Cannot delete account while payments are pending or held";
       }
 
-      const [[inFlightBridge], [inFlightGatewayDep], [inFlightGatewayMint], [pendingFazer], [pendingCrypto]] =
-        await Promise.all([
-          tx
-            .select({ id: bridgeTransfers.id })
-            .from(bridgeTransfers)
-            .where(and(eq(bridgeTransfers.userId, user.id), eq(bridgeTransfers.status, "burned")))
-            .limit(1),
-          tx
-            .select({ id: gatewayDeposits.id })
-            .from(gatewayDeposits)
-            .where(
-              and(
-                eq(gatewayDeposits.userId, user.id),
-                inArray(gatewayDeposits.status, ["submitted", "indexing"]),
-              ),
-            )
-            .limit(1),
-          tx
-            .select({ id: gatewayMints.id })
-            .from(gatewayMints)
-            .where(
-              and(
-                eq(gatewayMints.userId, user.id),
-                inArray(gatewayMints.status, ["signed", "attested", "minting"]),
-              ),
-            )
-            .limit(1),
-          tx
-            .select({ id: fazerTransfers.id })
-            .from(fazerTransfers)
-            .where(
-              and(
-                or(eq(fazerTransfers.senderUserId, user.id), eq(fazerTransfers.recipientUserId, user.id)),
-                eq(fazerTransfers.status, "pending"),
-              ),
-            )
-            .limit(1),
-          tx
-            .select({ id: cryptoTransfers.id })
-            .from(cryptoTransfers)
-            .where(and(eq(cryptoTransfers.userId, user.id), eq(cryptoTransfers.status, "pending")))
-            .limit(1),
-        ]);
+      const [inFlightBridge] = await tx
+        .select({ id: bridgeTransfers.id })
+        .from(bridgeTransfers)
+        .where(and(eq(bridgeTransfers.userId, user.id), eq(bridgeTransfers.status, "burned")))
+        .limit(1);
+      const [inFlightGatewayDep] = await tx
+        .select({ id: gatewayDeposits.id })
+        .from(gatewayDeposits)
+        .where(
+          and(
+            eq(gatewayDeposits.userId, user.id),
+            inArray(gatewayDeposits.status, ["submitted", "indexing"]),
+          ),
+        )
+        .limit(1);
+      const [inFlightGatewayMint] = await tx
+        .select({ id: gatewayMints.id })
+        .from(gatewayMints)
+        .where(
+          and(
+            eq(gatewayMints.userId, user.id),
+            inArray(gatewayMints.status, ["signed", "attested", "minting"]),
+          ),
+        )
+        .limit(1);
+      const [pendingFazer] = await tx
+        .select({ id: fazerTransfers.id })
+        .from(fazerTransfers)
+        .where(
+          and(
+            or(eq(fazerTransfers.senderUserId, user.id), eq(fazerTransfers.recipientUserId, user.id)),
+            eq(fazerTransfers.status, "pending"),
+          ),
+        )
+        .limit(1);
+      const [pendingCrypto] = await tx
+        .select({ id: cryptoTransfers.id })
+        .from(cryptoTransfers)
+        .where(and(eq(cryptoTransfers.userId, user.id), eq(cryptoTransfers.status, "pending")))
+        .limit(1);
 
       if (inFlightBridge || inFlightGatewayDep || inFlightGatewayMint || pendingFazer || pendingCrypto) {
         return "Cannot delete account while bridges, gateway transfers, or pending sends are in progress";
@@ -263,28 +260,26 @@ export async function DELETE(request: Request) {
       await tx.delete(identities).where(eq(identities.userId, user.id));
       // F-02: keep an immutable record of every deleted wallet AND chain wallet (including Solana
       // and Circle/CDP wallet IDs) so stranded on-chain funds can always be attributed & recovered.
-      const [deletedWallets, deletedChainWallets] = await Promise.all([
-        tx
-          .select({
-            userId: wallets.userId,
-            networkMode: wallets.networkMode,
-            blockchain: wallets.blockchain,
-            circleWalletId: wallets.circleWalletId,
-            address: wallets.address,
-          })
-          .from(wallets)
-          .where(eq(wallets.userId, user.id)),
-        tx
-          .select({
-            userId: chainWallets.userId,
-            networkMode: chainWallets.networkMode,
-            chain: chainWallets.chain,
-            circleWalletId: chainWallets.circleWalletId,
-            address: chainWallets.address,
-          })
-          .from(chainWallets)
-          .where(eq(chainWallets.userId, user.id)),
-      ]);
+      const deletedWallets = await tx
+        .select({
+          userId: wallets.userId,
+          networkMode: wallets.networkMode,
+          blockchain: wallets.blockchain,
+          circleWalletId: wallets.circleWalletId,
+          address: wallets.address,
+        })
+        .from(wallets)
+        .where(eq(wallets.userId, user.id));
+      const deletedChainWallets = await tx
+        .select({
+          userId: chainWallets.userId,
+          networkMode: chainWallets.networkMode,
+          chain: chainWallets.chain,
+          circleWalletId: chainWallets.circleWalletId,
+          address: chainWallets.address,
+        })
+        .from(chainWallets)
+        .where(eq(chainWallets.userId, user.id));
       const archiveRows = [
         ...deletedWallets.map((w) => ({
           userId: w.userId,

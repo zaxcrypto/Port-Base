@@ -11,8 +11,9 @@ import { parseNetworkMode } from "@/lib/network-mode";
 import { getOwnProfile } from "@/lib/profiles";
 import { requireAuthSessionAllowUnverifiedMfa, toMeResponse } from "@/lib/session";
 import { limitRequest } from "@/lib/rate-limit";
+import { isAdminUser } from "@/lib/admin";
 import { mainnetBetaGateRequired } from "@/lib/beta-access";
-import { resolveRuntimeDefaultNetworkMode } from "@/lib/runtime-config";
+import { getRuntimeConfig, isCallAccessAllowed, resolveRuntimeDefaultNetworkMode } from "@/lib/runtime-config";
 import { getTwoStepStatus } from "@/lib/two-step";
 
 export const maxDuration = 10;
@@ -102,7 +103,7 @@ export async function GET() {
     );
   }
 
-  const [betaRequired, approvals, profile, mfaRows, twoStep, modeRows] = await Promise.all([
+  const [betaRequired, approvals, profile, mfaRows, twoStep, modeRows, runtimeConfig] = await Promise.all([
     mainnetBetaGateRequired(db(), user),
     approvalStatus(db(), user.id),
     getOwnProfile(db(), user.id),
@@ -131,13 +132,13 @@ export async function GET() {
       .where(eq(settings.userId, user.id))
       .limit(1)
       .catch(() => null),
+    getRuntimeConfig(db()).catch(() => null),
   ]);
-  // The runtime default only matters when the user never stored a mode, so the extra
-  // settings DB read is skipped for everyone who has.
   const runtimeDefaultMode =
     modeRows !== null && !modeRows[0]?.selectedNetworkMode
       ? await resolveRuntimeDefaultNetworkMode(db()).catch(() => null)
       : null;
+  const callsEnabled = runtimeConfig ? isCallAccessAllowed(runtimeConfig, isAdminUser(user)) : false;
   const mfaStatus =
     mfaRows === null
       ? null
@@ -146,6 +147,7 @@ export async function GET() {
   return Response.json(
     {
       ...body,
+      callsEnabled,
       ...(betaRequired ? { betaRequired: true } : {}),
       ...(modeRows !== null
         ? {

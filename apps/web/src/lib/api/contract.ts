@@ -196,6 +196,8 @@ export const meResponse = z.object({
   selectedNetworkMode: z.enum(["mainnet", "testnet"]).optional(),
   /** True while the private beta gate holds this user: the shell mounts the invite-code gate everywhere. */
   betaRequired: z.boolean().optional(),
+  /** Whether voice calls are enabled for this user under the active runtime toggles. */
+  callsEnabled: z.boolean().optional(),
 });
 export type MeResponse = z.infer<typeof meResponse>;
 

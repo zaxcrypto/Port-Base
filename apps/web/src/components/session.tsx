@@ -13,6 +13,7 @@ import { meResponse } from "@/lib/api/contract";
 import { dedupedJsonMeta, invalidateSharedFetch } from "@/lib/api/shared-fetch";
 import { writeApiCache } from "@/lib/api/use-api";
 import { clearChatCaches } from "@/features/chat/inbox-cache";
+import { setCallsEnabledInternal } from "@/lib/active-user";
 import {
   ACTIVE_USER_STORAGE_KEY,
   clearAllUserClientState,
@@ -182,7 +183,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // it instead of asking the server for the same session a second time.
       if (status === 200 && data) {
         const parsedMe = meResponse.safeParse(data);
-        if (parsedMe.success) writeApiCache("/api/me", parsedMe.data);
+        if (parsedMe.success) {
+          writeApiCache("/api/me", parsedMe.data);
+          if (typeof parsedMe.data.callsEnabled === "boolean") {
+            setCallsEnabledInternal(parsedMe.data.callsEnabled);
+          }
+        }
       }
     } catch {
       next = { status: "unavailable" };
@@ -211,6 +217,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           // browser/WebView (interrupted logout, direct OAuth switch, crashed tab), wipe it now.
           if (guardActiveUserSession(next.user.id).switched) setAccountEpoch((epoch) => epoch + 1);
         } else if (next.status === "signed-out") {
+          setCallsEnabledInternal(false);
           tripAuthLatch();
           let hadStoredUser = false;
           try {

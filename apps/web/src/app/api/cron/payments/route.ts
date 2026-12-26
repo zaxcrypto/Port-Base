@@ -170,7 +170,28 @@ async function handleGet(request: Request) {
     }
     if (!r.balance.ok) {
       const b = r.balance;
-      alertList.push({ key: `escrow-balance:${mode}`, text: `${mode} escrow holds ${b.onChain} units; the database expects ${b.held} to ${b.held + b.pending}` });
+      const usdcAddr = usdcAddressForMode(mode as NetworkMode).toLowerCase();
+      const usdcAsset = r.assets?.find((a) => a.token === usdcAddr);
+      if (usdcAsset?.error) {
+        // Mirror non-USDC handling: an RPC read error on an empty bucket (0 held, 0 pending) is
+        // logged as a warning rather than emitting a misleading "holds 0; expects 0 to 0" alert.
+        if (b.held + b.pending > 0n) {
+          alertList.push({
+            key: `escrow-balance:${mode}`,
+            text: `${mode} escrow USDC cannot be read on-chain (${usdcAsset.error.slice(0, 120)}); the database expects ${b.held} held + ${b.pending} pending`,
+          });
+        } else {
+          log.warn("escrow USDC balance read failed on empty bucket", {
+            mode,
+            error: usdcAsset.error.slice(0, 160),
+          });
+        }
+      } else {
+        alertList.push({
+          key: `escrow-balance:${mode}`,
+          text: `${mode} escrow holds ${b.onChain} units; the database expects ${b.held} to ${b.held + b.pending}`,
+        });
+      }
     }
     for (const a of r.assets ?? []) {
       if (a.token === usdcAddressForMode(mode as NetworkMode).toLowerCase()) continue;
