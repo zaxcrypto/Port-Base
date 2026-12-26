@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { extensionFetch } from "@/lib/extension-bridge";
+import { networkModeHeaders, useNetworkMode } from "@/lib/network-mode-client";
 
 export type GasRouteValue = "PAYMASTER_TOKEN_DEDUCT" | "USER_NATIVE_ETH" | "INSUFFICIENT_GAS";
 
@@ -26,7 +27,8 @@ export function useGasPreflight(
   active: boolean,
   refreshKey = 0,
 ): GasPreflightSnapshot | null {
-  const key = active && amount && Number(amount) > 0 ? `${actionType}:${spentToken}:${amount}` : null;
+  const [networkMode] = useNetworkMode();
+  const key = active && amount && Number(amount) > 0 ? `${networkMode}:${actionType}:${spentToken}:${amount}` : null;
   const [state, setState] = useState<GasPreflightSnapshot | null>(null);
   useEffect(() => {
     if (!key) return;
@@ -36,18 +38,30 @@ export function useGasPreflight(
       credentials: "include",
       cache: "no-store",
       signal: controller.signal,
-      headers: { "content-type": "application/json" },
+      headers: networkModeHeaders({ "content-type": "application/json" }),
       body: JSON.stringify({ actionType, spentToken, amount }),
     })
       .then(async (res) => {
-        if (!res.ok || controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
         const body = (await res.json().catch(() => null)) as {
           route?: GasRouteValue;
           canExecute?: boolean;
           message?: string | null;
           displayFee?: string | null;
+          error?: { message?: string };
         } | null;
-        if (!body || controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
+        if (!res.ok) {
+          setState({
+            key,
+            route: "INSUFFICIENT_GAS",
+            canExecute: false,
+            message: body?.error?.message ?? "Could not check gas right now. Please retry.",
+            displayFee: "Unavailable",
+          });
+          return;
+        }
+        if (!body) return;
         setState({
           key,
           route: body.route ?? "INSUFFICIENT_GAS",
@@ -56,8 +70,17 @@ export function useGasPreflight(
           displayFee: body.displayFee ?? null,
         });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setState({
+          key,
+          route: "INSUFFICIENT_GAS",
+          canExecute: false,
+          message: "Could not check gas right now. Please retry.",
+          displayFee: "Unavailable",
+        });
+      });
     return () => controller.abort();
-  }, [key, actionType, spentToken, amount, refreshKey]);
+  }, [key, networkMode, actionType, spentToken, amount, refreshKey]);
   return key && state?.key === key ? state : null;
 }

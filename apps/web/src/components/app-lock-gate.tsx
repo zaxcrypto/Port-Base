@@ -76,7 +76,7 @@ type LockState =
   | { kind: "unlocked"; methods: AppLockMethods }
   | { kind: "locked"; methods: AppLockMethods };
 
-type GateView = "checking" | "choose" | "create-pin" | "migrate-pin" | "forgot-pin" | AppLockView;
+type GateView = "checking" | "choose" | "create-pin" | "migrate-pin" | "forgot-pin" | "passkey-recovery" | AppLockView;
 
 /**
  * The one lock-view selection rule. "create-pin" is reserved for methodless accounts (nothing to
@@ -200,6 +200,12 @@ export function AppLockGate({
   const [resetDraftPin, setResetDraftPin] = useState("");
   const [resetNeedsFreshSignIn, setResetNeedsFreshSignIn] = useState(false);
   const [resetOtpSent, setResetOtpSent] = useState(false);
+  const [pkRecovery, setPkRecovery] = useState<{ active: boolean; ready: boolean; readyAt: string | null } | null>(null);
+  const [pkRecoveryStep, setPkRecoveryStep] = useState<"status" | "otp" | "enter" | "confirm">("status");
+  const [pkRecoveryOtp, setPkRecoveryOtp] = useState("");
+  const [pkRecoveryDraftPin, setPkRecoveryDraftPin] = useState("");
+  const [pkRecoveryNeedsFreshSignIn, setPkRecoveryNeedsFreshSignIn] = useState(false);
+  const [pkRecoveryOtpSent, setPkRecoveryOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1210,6 +1216,212 @@ export function AppLockGate({
     }
   }
 
+  const loadPasskeyRecoveryStatus = useCallback(async () => {
+    try {
+      const res = await extensionFetch("/api/passkey/recovery", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const body = (await res.json().catch(() => null)) as {
+        active?: boolean;
+        ready?: boolean;
+        readyAt?: string | null;
+      } | null;
+      if (!body || typeof body.active !== "boolean") return null;
+      const next = { active: body.active, ready: Boolean(body.ready), readyAt: body.readyAt ?? null };
+      setPkRecovery(next);
+      return next;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const lockedWithPasskey = state.kind === "locked" && state.methods.passkey;
+  useEffect(() => {
+    if (!lockedWithPasskey) return;
+    let active = true;
+    void extensionFetch("/api/passkey/recovery", {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok || !active) return;
+        const body = (await res.json().catch(() => null)) as {
+          active?: boolean;
+          ready?: boolean;
+          readyAt?: string | null;
+        } | null;
+        if (!body || typeof body.active !== "boolean" || !active) return;
+        setPkRecovery({ active: body.active, ready: Boolean(body.ready), readyAt: body.readyAt ?? null });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [lockedWithPasskey]);
+
+  async function sendPasskeyRecoveryOtp() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setPkRecoveryNeedsFreshSignIn(false);
+    try {
+      const res = await extensionFetch("/api/passkey/recovery", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "send-otp" }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+        if (body?.error?.code === "FRESH_SIGN_IN_REQUIRED") {
+          setPkRecoveryNeedsFreshSignIn(true);
+          setError(body.error.message ?? "Sign in again to start passkey recovery.");
+          return;
+        }
+        setError(body?.error?.message ?? "Could not send verification code.");
+        return;
+      }
+      setPkRecoveryOtpSent(true);
+    } catch {
+      setError("Could not send verification code. Check your connection.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openPasskeyRecovery() {
+    setView("passkey-recovery");
+    setError(null);
+    setPin("");
+    setPkRecoveryOtp("");
+    setPkRecoveryDraftPin("");
+    setPkRecoveryNeedsFreshSignIn(false);
+    setPkRecoveryOtpSent(false);
+    const latest = await loadPasskeyRecoveryStatus();
+    if (latest?.active) {
+      setPkRecoveryStep("status");
+      return;
+    }
+    setPkRecoveryStep("otp");
+    await sendPasskeyRecoveryOtp();
+  }
+
+  async function startPasskeyRecoveryWithOtp() {
+    if (busy || pkRecoveryOtp.length !== 6) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await extensionFetch("/api/passkey/recovery", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "start", otp: pkRecoveryOtp.trim() }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+        if (body?.error?.code === "FRESH_SIGN_IN_REQUIRED") {
+          setPkRecoveryNeedsFreshSignIn(true);
+          setError(body.error.message ?? "Sign in again to start passkey recovery.");
+          return;
+        }
+        setError(body?.error?.message ?? "Invalid or expired verification code.");
+        return;
+      }
+      const status = (await res.json().catch(() => null)) as { active?: boolean; ready?: boolean; readyAt?: string | null } | null;
+      setPkRecovery({ active: true, ready: Boolean(status?.ready), readyAt: status?.readyAt ?? null });
+      setPkRecoveryStep("status");
+      setPkRecoveryOtp("");
+    } catch {
+      setError("Could not start passkey recovery. Check your connection.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelActivePasskeyRecovery() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await extensionFetch("/api/passkey/recovery", {
+        method: "DELETE",
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        setError("Could not cancel passkey recovery. Try again.");
+        return;
+      }
+      setPkRecovery({ active: false, ready: false, readyAt: null });
+      setView("passkey");
+    } catch {
+      setError("Could not cancel passkey recovery. Check your connection.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePasskeyRecoveryPinEntry(entered: string) {
+    if (state.kind !== "locked" || busy) return;
+    if (pkRecoveryStep === "enter") {
+      const problem = pinProblem(entered);
+      if (problem) {
+        setError(problem);
+        setPin("");
+        setShakeKey((k) => k + 1);
+        return;
+      }
+      setPkRecoveryDraftPin(entered);
+      setPkRecoveryStep("confirm");
+      setPin("");
+      setError(null);
+      return;
+    }
+    if (entered !== pkRecoveryDraftPin) {
+      setError("PINs do not match.");
+      setPin("");
+      setShakeKey((k) => k + 1);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await extensionFetch("/api/passkey/recovery", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "complete", newPin: entered }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+        if (body?.error?.code === "FRESH_SIGN_IN_REQUIRED") {
+          setPkRecoveryNeedsFreshSignIn(true);
+          setError(body.error.message ?? "Sign in again to complete passkey recovery.");
+          return;
+        }
+        setError(body?.error?.message ?? "Could not complete passkey recovery.");
+        setPin("");
+        setPkRecoveryStep("status");
+        setShakeKey((k) => k + 1);
+        return;
+      }
+      setPkRecovery({ active: false, ready: false, readyAt: null });
+      markUnlocked({ ...state.methods, passkey: false, pin: true });
+    } catch {
+      setError("Could not complete passkey recovery. Check your connection.");
+      setPin("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSignOut() {
     if (signingOut) return;
     setSigningOut(true);
@@ -1271,13 +1483,27 @@ export function AppLockGate({
   const backTarget: GateView | null =
     effectiveView === "forgot-pin"
       ? "pin"
-      : effectiveView !== "choose" && effectiveView !== "create-pin" && hasAlternatives
-        ? "choose"
-        : null;
+      : effectiveView === "passkey-recovery"
+        ? "passkey"
+        : effectiveView !== "choose" && effectiveView !== "create-pin" && hasAlternatives
+          ? "choose"
+          : null;
 
   // The per-state prompt is the sheet's primary heading - there is no separate title line.
   const heading =
-    effectiveView === "forgot-pin"
+    effectiveView === "passkey-recovery"
+      ? pkRecoveryNeedsFreshSignIn
+        ? "Sign in again for recovery"
+        : pkRecoveryStep === "status"
+          ? pkRecovery?.ready
+            ? "Passkey recovery ready"
+            : "Passkey recovery in progress"
+          : pkRecoveryStep === "otp"
+            ? "Verify email to recover account"
+            : pkRecoveryStep === "confirm"
+              ? "Confirm your new Payment PIN"
+              : "Create your new Payment PIN"
+      : effectiveView === "forgot-pin"
       ? resetNeedsFreshSignIn
         ? "Sign in again to reset PIN"
         : resetStep === "otp"
@@ -1299,7 +1525,7 @@ export function AppLockGate({
             ? "Enter your 6-digit authenticator code"
             : null;
 
-  if (isCompactLockSurface && effectiveView !== "forgot-pin") {
+  if (isCompactLockSurface && effectiveView !== "forgot-pin" && effectiveView !== "passkey-recovery") {
     return (
       <div data-testid="app-lock-gate">
         <MobileExtensionFullScreenLock
@@ -1335,6 +1561,8 @@ export function AppLockGate({
             setError(null);
           }}
           onForgotPin={!methods.passkey ? () => void startForgotPin(false) : undefined}
+          onPasskeyRecovery={methods.passkey ? () => void openPasskeyRecovery() : undefined}
+          passkeyRecoveryActive={Boolean(pkRecovery?.active)}
           onSignOut={() => void handleSignOut()}
         />
       </div>
@@ -1511,6 +1739,153 @@ export function AppLockGate({
                     </button>
                   </div>
                 ) : null}
+              </div>
+            ) : effectiveView === "passkey-recovery" ? (
+              <div className="p-5 sm:p-6 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4 overflow-y-auto">
+                {pkRecoveryNeedsFreshSignIn ? (
+                  <div className="space-y-3">
+                    {error ? (
+                      <p role="alert" className="text-center text-[13px] font-medium text-destructive">
+                        {error}
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={signingOut}
+                      onClick={() => void handleSignOut()}
+                      className="h-11 w-full rounded-full bg-theme-btn text-white text-[14px] font-semibold tracking-tight shadow-sm hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-45"
+                    >
+                      {signingOut ? "Signing out..." : "Sign in again"}
+                    </button>
+                  </div>
+                ) : pkRecoveryStep === "status" && pkRecovery?.active ? (
+                  <div className="space-y-3 text-center">
+                    <p className="text-[13px] text-muted-foreground">
+                      {pkRecovery.ready
+                        ? "48-hour waiting period complete. Set a new Payment PIN to revoke lost passkeys."
+                        : pkRecovery.readyAt
+                          ? `Ready after ${new Date(pkRecovery.readyAt).toLocaleString()}.`
+                          : "48-hour waiting period active."}
+                    </p>
+                    {error ? (
+                      <p role="alert" className="text-[13px] font-medium text-destructive">
+                        {error}
+                      </p>
+                    ) : null}
+                    {pkRecovery.ready ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setPin("");
+                          setPkRecoveryDraftPin("");
+                          setPkRecoveryStep("enter");
+                          setError(null);
+                        }}
+                        className="h-11 w-full rounded-full bg-theme-btn text-white text-[14px] font-semibold tracking-tight shadow-sm hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-45"
+                      >
+                        Complete recovery
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void loadPasskeyRecoveryStatus()}
+                        className="h-11 w-full rounded-full bg-white text-neutral-900 border border-black/10 hover:bg-neutral-50 dark:bg-[#12151c] dark:text-white dark:border-white/15 dark:hover:bg-[#1a1e27] text-[14px] font-semibold transition-all active:scale-[0.98] cursor-pointer disabled:opacity-45"
+                      >
+                        Refresh status
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void cancelActivePasskeyRecovery()}
+                      className="text-[13px] font-medium text-destructive hover:opacity-80 transition-opacity cursor-pointer disabled:opacity-45"
+                    >
+                      Cancel recovery
+                    </button>
+                  </div>
+                ) : pkRecoveryStep === "otp" ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void startPasskeyRecoveryWithOtp();
+                    }}
+                    className="space-y-3.5"
+                  >
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      autoFocus
+                      maxLength={6}
+                      placeholder="000000"
+                      value={pkRecoveryOtp}
+                      disabled={busy}
+                      onChange={(e) => {
+                        setPkRecoveryOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
+                        setError(null);
+                      }}
+                      aria-label="6-digit recovery code"
+                      className="h-12 w-full rounded-2xl border border-input bg-muted/40 px-4 text-center font-mono text-[20px] font-semibold tracking-[0.35em] text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                    {error ? (
+                      <p role="alert" className="text-center text-[13px] font-medium text-destructive">
+                        {error}
+                      </p>
+                    ) : null}
+                    <button
+                      type="submit"
+                      disabled={busy || pkRecoveryOtp.length !== 6}
+                      className="h-11 w-full rounded-full bg-theme-btn text-white text-[14px] font-semibold tracking-tight shadow-sm hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-45"
+                    >
+                      {busy ? "Starting..." : "Start 48h recovery"}
+                    </button>
+                    <div className="flex justify-center pt-0.5 text-[13px] font-medium text-muted-foreground">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void sendPasskeyRecoveryOtp()}
+                        className="hover:text-foreground transition-colors cursor-pointer disabled:opacity-45"
+                      >
+                        {pkRecoveryOtpSent ? "Resend code" : "Send code"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-3">
+                    <div key={shakeKey}>
+                      <PinPad
+                        value={pin}
+                        onChange={(val) => {
+                          setPin(val);
+                          if (val.length > 0) setError(null);
+                        }}
+                        onComplete={(entered) => void handlePasskeyRecoveryPinEntry(entered)}
+                        error={error}
+                        disabled={busy}
+                        compact
+                      />
+                    </div>
+                    {pkRecoveryStep === "confirm" ? (
+                      <div className="flex justify-center pt-1 text-[13px] font-medium text-muted-foreground">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setPkRecoveryStep("enter");
+                            setPkRecoveryDraftPin("");
+                            setPin("");
+                            setError(null);
+                          }}
+                          className="hover:text-foreground transition-colors cursor-pointer"
+                        >
+                          Start over
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                )}
               </div>
             ) : effectiveView === "forgot-pin" ? (
               <div className="p-5 sm:p-6 pb-[max(24px,env(safe-area-inset-bottom))] space-y-4 overflow-y-auto">
@@ -1708,6 +2083,16 @@ export function AppLockGate({
                 </button>
 
                 <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[13px] font-medium text-muted-foreground">
+                  {effectiveView === "passkey" && methods.passkey ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void openPasskeyRecovery()}
+                      className="hover:text-foreground transition-colors cursor-pointer"
+                    >
+                      {pkRecovery?.active ? "Passkey recovery active" : "Lost passkey?"}
+                    </button>
+                  ) : null}
                   {hasAlternatives ? (
                     <button
                       type="button"

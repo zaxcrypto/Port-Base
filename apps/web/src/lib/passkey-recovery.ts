@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import type { Database } from "@/db/client";
 import { passkeys, verifications } from "@/db/schema";
 import {
-  markPinResetEnrollmentRestriction,
+  hashPin,
+  markPinResetEnrollmentRestrictionInTx,
   PIN_RESET_COOLDOWN_MS,
   RESET_SIGN_IN_MS,
-  storePin,
+  storePinInTx,
   verifyAndConsumePinResetOtp,
 } from "./approval-password";
 import { log } from "./log";
@@ -22,6 +23,10 @@ const DEFAULT_FROM = "Fazer <security@fazer.pro>";
 
 function recoveryIdentifier(userId: string): string {
   return `passkey-recovery:${userId}`;
+}
+
+function recoveryLockKey(userId: string): string {
+  return `fazer:passkey-recovery:${userId}`;
 }
 
 export interface PasskeyRecoveryStatus {
@@ -157,20 +162,37 @@ export async function startPasskeyRecovery(
   };
 }
 
-export async function cancelPasskeyRecovery(db: Database, userId: string): Promise<void> {
-  await db.delete(verifications).where(eq(verifications.identifier, recoveryIdentifier(userId)));
-  await notifySafe(db, {
-    userId,
-    type: "security",
-    title: "Passkey Recovery Cancelled",
-    body: "The pending lost-passkey recovery request was cancelled. Your passkeys remain unchanged.",
-    dedupeKey: `security:passkey-recovery-cancelled:${userId}:${Date.now()}`,
+export async function cancelPasskeyRecovery(db: Database, userId: string): Promise<{ cancelled: boolean }> {
+  const cancelled = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${recoveryLockKey(userId)}))`);
+    const deleted = await tx
+      .delete(verifications)
+      .where(eq(verifications.identifier, recoveryIdentifier(userId)))
+      .returning({ id: verifications.id });
+    return deleted.length > 0;
   });
+  if (cancelled) {
+    await notifySafe(db, {
+      userId,
+      type: "security",
+      title: "Passkey Recovery Cancelled",
+      body: "The pending lost-passkey recovery request was cancelled. Your passkeys remain unchanged.",
+      dedupeKey: `security:passkey-recovery-cancelled:${userId}:${Date.now()}`,
+    });
+  }
+  return { cancelled };
 }
 
 export async function completePasskeyRecovery(
   db: Database,
-  p: { userId: string; signedInAt: Date; newPin: string; now?: Date },
+  p: {
+    userId: string;
+    signedInAt: Date;
+    newPin: string;
+    now?: Date;
+    /** Optional test seam injected inside the atomic DB transaction after passkey deletion. */
+    onBeforePinWriteInTx?: () => Promise<void> | void;
+  },
 ): Promise<
   | { ok: true }
   | { ok: false; reason: "fresh_sign_in_required" | "not_started" | "cooldown_active" | "weak_pin"; message: string; readyAt?: string | null }
@@ -182,24 +204,68 @@ export async function completePasskeyRecovery(
   const problem = pinProblem(p.newPin);
   if (problem) return { ok: false, reason: "weak_pin", message: problem };
 
-  const status = await getPasskeyRecoveryStatus(db, p.userId, now);
-  if (!status.active) {
-    return { ok: false, reason: "not_started", message: "No active passkey recovery request was found." };
-  }
-  if (!status.ready) {
-    return {
-      ok: false,
-      reason: "cooldown_active",
-      message: "The 48-hour security waiting period has not completed yet.",
-      readyAt: status.readyAt,
-    };
-  }
-
+  // Hash PIN outside the DB transaction so we never hold the advisory lock during scrypt CPU work.
+  const pinHash = await hashPin(p.newPin);
   const outboundCooldownUntil = new Date(now.getTime() + PIN_RESET_COOLDOWN_MS);
-  await db.delete(passkeys).where(eq(passkeys.userId, p.userId));
-  await storePin(db, { userId: p.userId, pin: p.newPin, now, outboundCooldownUntil });
-  await markPinResetEnrollmentRestriction(db, p.userId, now);
-  await db.delete(verifications).where(eq(verifications.identifier, recoveryIdentifier(p.userId)));
+  const identifier = recoveryIdentifier(p.userId);
+
+  type TxOutcome =
+    | { ok: true }
+    | { ok: false; reason: "not_started" | "cooldown_active"; message: string; readyAt?: string | null };
+
+  const outcome = await db.transaction(async (tx): Promise<TxOutcome> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${recoveryLockKey(p.userId)}))`);
+
+    const [row] = await tx
+      .select({ id: verifications.id, value: verifications.value, expiresAt: verifications.expiresAt })
+      .from(verifications)
+      .where(and(eq(verifications.identifier, identifier), gt(verifications.expiresAt, now)))
+      .limit(1);
+
+    if (!row) {
+      return { ok: false, reason: "not_started", message: "No active passkey recovery request was found." };
+    }
+
+    let readyAtMs = Number.NaN;
+    let readyAtStr: string | null = null;
+    try {
+      const parsed = JSON.parse(row.value) as { readyAt?: string };
+      readyAtStr = parsed.readyAt ?? null;
+      readyAtMs = readyAtStr ? Date.parse(readyAtStr) : Number.NaN;
+    } catch {
+      return { ok: false, reason: "not_started", message: "No active passkey recovery request was found." };
+    }
+
+    if (!Number.isFinite(readyAtMs)) {
+      return { ok: false, reason: "not_started", message: "No active passkey recovery request was found." };
+    }
+    if (readyAtMs > now.getTime()) {
+      return {
+        ok: false,
+        reason: "cooldown_active",
+        message: "The 48-hour security waiting period has not completed yet.",
+        readyAt: readyAtStr,
+      };
+    }
+
+    // Consume recovery record atomically with passkey revocation, PIN replacement, and enrollment
+    // restriction. Any write error rolls back the entire transaction so credentials are never torn.
+    const consumed = await tx
+      .delete(verifications)
+      .where(eq(verifications.id, row.id))
+      .returning({ id: verifications.id });
+    if (consumed.length === 0) {
+      return { ok: false, reason: "not_started", message: "No active passkey recovery request was found." };
+    }
+
+    await tx.delete(passkeys).where(eq(passkeys.userId, p.userId));
+    if (p.onBeforePinWriteInTx) await p.onBeforePinWriteInTx();
+    await storePinInTx(tx, { userId: p.userId, pinHash, now, outboundCooldownUntil });
+    await markPinResetEnrollmentRestrictionInTx(tx, p.userId, now);
+    return { ok: true };
+  });
+
+  if (!outcome.ok) return outcome;
 
   await notifySafe(db, {
     userId: p.userId,

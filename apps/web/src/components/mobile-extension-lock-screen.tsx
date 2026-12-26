@@ -85,6 +85,8 @@ export function MobileExtensionFullScreenLock({
   handleCreatePin,
   resetCreatePin,
   onForgotPin,
+  onPasskeyRecovery,
+  passkeyRecoveryActive,
   onSignOut,
   palette,
   extensionSurface,
@@ -116,6 +118,8 @@ export function MobileExtensionFullScreenLock({
   handleCreatePin: (code: string) => void;
   resetCreatePin: () => void;
   onForgotPin?: () => void;
+  onPasskeyRecovery?: () => void;
+  passkeyRecoveryActive?: boolean;
   onSignOut: () => void;
   migratePassword: string;
   setMigratePassword: (value: string) => void;
@@ -188,7 +192,7 @@ export function MobileExtensionFullScreenLock({
                 {busy ? "Verifying..." : passkeyAttempted ? "Try Passkey again" : "Verify with Passkey"}
               </button>
               {error ? <p role="alert" className="mt-3 text-center text-[12px] font-medium text-destructive">{error}</p> : null}
-              {methods.pin || methods.totp || (methods.legacyPassword === true && !methods.pin) ? (
+              {methods.pin || methods.totp || (methods.legacyPassword === true && !methods.pin) || onPasskeyRecovery ? (
                 <div className="mt-4 flex flex-col items-center gap-2 text-[12px] font-medium text-muted-foreground">
                   {methods.legacyPassword === true && !methods.pin ? <button type="button" onClick={() => { setError(null); setView("migrate-pin"); }} className="cursor-pointer hover:text-foreground">Use Security Password</button> : null}
                   {methods.pin && !methods.totp ? <button type="button" onClick={secondaryPin} className="cursor-pointer hover:text-foreground">Use 6-Digit PIN</button> : null}
@@ -199,6 +203,11 @@ export function MobileExtensionFullScreenLock({
                       <button type="button" onClick={secondaryPin} className="cursor-pointer hover:text-foreground">6-Digit PIN</button>
                       <button type="button" onClick={secondaryTotp} className="cursor-pointer hover:text-foreground">Authenticator App</button>
                     </div>
+                  ) : null}
+                  {onPasskeyRecovery ? (
+                    <button type="button" onClick={onPasskeyRecovery} className="cursor-pointer hover:text-foreground">
+                      {passkeyRecoveryActive ? "Passkey recovery active" : "Lost passkey?"}
+                    </button>
                   ) : null}
                 </div>
               ) : null}

@@ -585,11 +585,9 @@ export async function POST(request: Request) {
       // 3. Build & sign EIP-712 BurnIntent(s) across all allocated source domains
       emitStep(2);
       const signedItems: GatewayTransferSignedItem[] = [];
-      let storedIntent: Record<string, unknown> = {};
       let storedSig: Hex = "0x";
 
       if (burnIntent && burnSignature) {
-        storedIntent = burnIntent;
         storedSig = burnSignature as Hex;
         signedItems.push({ burnIntent, signature: storedSig });
       } else {
@@ -634,7 +632,6 @@ export async function POST(request: Request) {
           });
           const userSig = normalizeEcdsaSignature65(rawUserSig);
           if (idx === 0) {
-            storedIntent = userTypedData.message;
             storedSig = userSig;
           }
           signedItems.push({ burnIntent: userTypedData.message, signature: userSig });
@@ -662,10 +659,21 @@ export async function POST(request: Request) {
         }
       }
 
-      // 4. Persist the exact signed intent BEFORE calling Circle /transfer so nothing can ever be lost
+      // 4. Persist the COMPLETE ordered signed bundle (all source allocations + fee intent +
+      // forwarding mode + networkMode) BEFORE calling Circle /transfer so crash recovery replays
+      // the exact immutable original request (never a partial single-item submission).
+      const persistedBundle = {
+        __fazerBundleVersion: 2 as const,
+        items: signedItems,
+        enableForwarder: useForwarder,
+        networkMode,
+      };
       await db()
         .update(gatewayMints)
-        .set({ burnIntentJson: storedIntent, burnSignature: storedSig })
+        .set({
+          burnIntentJson: persistedBundle as unknown as Record<string, unknown>,
+          burnSignature: storedSig,
+        })
         .where(eq(gatewayMints.id, mintRow.id));
 
       // 5. Submit to Circle Gateway API (/v1/transfer) for instant attestation

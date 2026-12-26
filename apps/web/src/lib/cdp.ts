@@ -1,6 +1,6 @@
 import type { CdpClient } from "@coinbase/cdp-sdk";
 import { createHash } from "node:crypto";
-import { createWalletClient, encodeFunctionData, erc20Abi, http, type Address, type Hex, type PublicClient } from "viem";
+import { createWalletClient, encodeFunctionData, erc20Abi, http, keccak256, type Address, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 import { baseBuilderCodeSuffix } from "./builder-code";
@@ -115,10 +115,81 @@ export async function isRelayerGasTopUpEligible(params: {
   }
 }
 
+export type RelayerNonceErrorKind = "already_known" | "nonce_too_low" | "replacement_underpriced";
+
+export function classifyRelayerNonceError(err: unknown): RelayerNonceErrorKind | null {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if (msg.includes("already known")) return "already_known";
+  if (msg.includes("nonce too low")) return "nonce_too_low";
+  if (msg.includes("replacement transaction underpriced")) return "replacement_underpriced";
+  return null;
+}
+
+/**
+ * Pure, testable execution helper for Base relayer transactions that distinguishes the 3 nonce
+ * error classes so a plain ETH value transfer can NEVER be duplicated on ambiguous RPC retries:
+ * - `already_known`: the exact signed tx is already in the mempool -> return its precomputed hash,
+ *   never allocate a new nonce.
+ * - `replacement_underpriced`: another tx occupies `attemptedNonce` -> reconcile first; never
+ *   blindly allocate `nonce + 1` for a value transfer (which would double-send ETH).
+ * - `nonce_too_low`: `attemptedNonce` was already mined -> reconcile first (check if our tx or
+ *   value transfer already landed); only retry with a fresh pending nonce if reconciliation proves
+ *   our transfer did NOT land.
+ */
+export async function executeSerializedBaseRelayerOperation(p: {
+  getPendingNonce: () => Promise<number>;
+  submitWithNonce: (nonce: number) => Promise<{ txHash: Hex; expectedHash?: Hex }>;
+  /**
+   * Called on `nonce_too_low` / `replacement_underpriced` / lost-response errors BEFORE any retry.
+   * Return `{ resolvedHash }` if the operation already landed or is safely in-flight; return
+   * `{ canRetryWithFreshNonce: true }` ONLY when proven safe to allocate a new nonce.
+   */
+  reconcileAmbiguous?: (ctx: {
+    attemptedNonce: number;
+    expectedHash?: Hex;
+    errorKind: RelayerNonceErrorKind;
+  }) => Promise<{ resolvedHash: Hex } | { canRetryWithFreshNonce: boolean }>;
+  /** Contract calls (idempotent claim/refund) may retry on nonce collision; value transfers must reconcile first. */
+  allowBlindNonceRetry?: boolean;
+}): Promise<Hex> {
+  const attemptedNonce = await p.getPendingNonce();
+  let expectedHash: Hex | undefined;
+  try {
+    const first = await p.submitWithNonce(attemptedNonce);
+    expectedHash = first.expectedHash ?? first.txHash;
+    return first.txHash;
+  } catch (err) {
+    const kind = classifyRelayerNonceError(err);
+    if (!kind) throw err;
+
+    if (kind === "already_known") {
+      if (expectedHash) return expectedHash;
+      if (p.reconcileAmbiguous) {
+        const rec = await p.reconcileAmbiguous({ attemptedNonce, expectedHash, errorKind: kind });
+        if ("resolvedHash" in rec) return rec.resolvedHash;
+      }
+      throw err;
+    }
+
+    if (p.reconcileAmbiguous) {
+      const rec = await p.reconcileAmbiguous({ attemptedNonce, expectedHash, errorKind: kind });
+      if ("resolvedHash" in rec) return rec.resolvedHash;
+      if (!rec.canRetryWithFreshNonce) throw err;
+    } else if (!p.allowBlindNonceRetry) {
+      throw err;
+    }
+
+    const freshNonce = await p.getPendingNonce();
+    const retry = await p.submitWithNonce(freshNonce);
+    return retry.txHash;
+  }
+}
+
 /**
  * Serializes all Base Mainnet EOA transactions signed by `RELAYER_PRIVATE_KEY` (escrow claims,
  * escrow refunds, and smart-account gas top-ups) under a Postgres transaction advisory lock with
- * an explicit `pending` nonce read and 1-retry nonce backoff so concurrent relays never collide.
+ * an explicit `pending` nonce read. Contract calls (`claim`/`refund`) are idempotent on-chain;
+ * value transfers (`sponsorSmartAccountGasFromRelayer`) pass `reconcileAmbiguous` and never blind-retry.
  */
 export async function sendSerializedBaseRelayerTx(
   run: (ctx: {
@@ -127,6 +198,16 @@ export async function sendSerializedBaseRelayerTx(
     walletClient: ReturnType<typeof createWalletClient>;
     nonce: number;
   }) => Promise<Hex>,
+  opts?: {
+    allowBlindNonceRetry?: boolean;
+    reconcileAmbiguous?: (ctx: {
+      account: ReturnType<typeof privateKeyToAccount>;
+      publicClient: PublicClient;
+      attemptedNonce: number;
+      expectedHash?: Hex;
+      errorKind: RelayerNonceErrorKind;
+    }) => Promise<{ resolvedHash: Hex } | { canRetryWithFreshNonce: boolean }>;
+  },
 ): Promise<Hex> {
   const raw = envValue("RELAYER_PRIVATE_KEY")?.trim();
   if (!raw) throw new Error("RELAYER_PRIVATE_KEY is not configured");
@@ -140,23 +221,17 @@ export async function sendSerializedBaseRelayerTx(
   const { sql } = await import("drizzle-orm");
   return db().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
-    const submitOnce = async () => {
-      const nonce = await publicClient.getTransactionCount({ address: account.address, blockTag: "pending" });
-      return run({ account, publicClient, walletClient, nonce });
-    };
-    try {
-      return await submitOnce();
-    } catch (err) {
-      const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-      if (msg.includes("nonce too low") || msg.includes("replacement transaction underpriced") || msg.includes("already known")) {
-        log.warn("base relayer nonce collision, retrying with fresh pending nonce", {
-          relayer: account.address,
-          error: msg.slice(0, 140),
-        });
-        return submitOnce();
-      }
-      throw err;
-    }
+    return executeSerializedBaseRelayerOperation({
+      getPendingNonce: () => publicClient.getTransactionCount({ address: account.address, blockTag: "pending" }),
+      submitWithNonce: async (nonce) => {
+        const txHash = await run({ account, publicClient, walletClient, nonce });
+        return { txHash };
+      },
+      allowBlindNonceRetry: opts?.allowBlindNonceRetry ?? true,
+      reconcileAmbiguous: opts?.reconcileAmbiguous
+        ? (ctx) => opts.reconcileAmbiguous!({ ...ctx, account, publicClient })
+        : undefined,
+    });
   });
 }
 
@@ -231,14 +306,45 @@ export async function sponsorSmartAccountGasFromRelayer(params: {
       log.warn("cdp relayer gas sponsorship skipped: relayer below reserve floor", { smartAccountAddress });
       return false;
     }
-    const hash = await sendSerializedBaseRelayerTx(({ account: relayerAccount, walletClient, nonce }) =>
-      walletClient.sendTransaction({
-        account: relayerAccount,
-        chain: base,
-        to: smartAccountAddress,
-        value: topUpWei,
-        nonce,
-      }),
+    let lastSignedHash: Hex | undefined;
+    const hash = await sendSerializedBaseRelayerTx(
+      async ({ account: relayerAccount, walletClient, nonce }) => {
+        // Pre-sign locally so we know the exact deterministic txHash before broadcast. If the RPC
+        // replies `already known` or drops the response, we reconcile against `lastSignedHash`
+        // instead of blindly allocating a new nonce and duplicating the ETH transfer.
+        const req = await walletClient.prepareTransactionRequest({
+          account: relayerAccount,
+          chain: base,
+          to: smartAccountAddress,
+          value: topUpWei,
+          nonce,
+        });
+        const signedRaw = await relayerAccount.signTransaction(req as Parameters<typeof relayerAccount.signTransaction>[0]);
+        lastSignedHash = keccak256(signedRaw);
+        return walletClient.sendRawTransaction({ serializedTransaction: signedRaw });
+      },
+      {
+        allowBlindNonceRetry: false,
+        reconcileAmbiguous: async ({ publicClient: pc, errorKind }) => {
+          if (errorKind === "already_known" && lastSignedHash) {
+            return { resolvedHash: lastSignedHash };
+          }
+          if (lastSignedHash) {
+            const receipt = await pc.getTransactionReceipt({ hash: lastSignedHash }).catch(() => null);
+            if (receipt) return { resolvedHash: lastSignedHash };
+          }
+          // If the smart account already reached the required balance (e.g. our prior tx landed),
+          // never send a second ETH top-up.
+          const latestBal = await pc.getBalance({ address: smartAccountAddress }).catch(() => 0n);
+          if (latestBal >= minBalanceWei && lastSignedHash) {
+            return { resolvedHash: lastSignedHash };
+          }
+          // On `replacement_underpriced` another tx is still pending at that nonce: refuse to
+          // allocate a second nonce for a value transfer. On `nonce_too_low` where our hash did
+          // not land and balance is still below minBalanceWei, safe to retry once with fresh nonce.
+          return { canRetryWithFreshNonce: errorKind === "nonce_too_low" && latestBal < minBalanceWei };
+        },
+      },
     );
     log.info("cdp relayer gas sponsorship top-up", { smartAccountAddress, topUpWei: topUpWei.toString() });
     await publicClient.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 25_000 });

@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import { and, asc, eq, gte, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, like, lt, lte, notLike, or, sql } from "drizzle-orm";
 import { hexToBytes, type Address, type Hex } from "viem";
 import { db } from "@/db/client";
 import { bridgeTransfers } from "@/db/schema";
@@ -33,6 +33,11 @@ import { emitWalletBalanceEvent } from "@/lib/wallet-events";
 
 const inFlightBurns = new Set<string>();
 
+/** Retry deferral for unresolved/pending Iris attestations so delayed rows never starve newer ready rows. */
+export const UNRESOLVED_RETRY_DELAY_MS = 60_000;
+/** Abandoned `pending:` burn placeholders older than 15 minutes are cleaned up separately. */
+export const ABANDONED_PENDING_PLACEHOLDER_MS = 15 * 60_000;
+
 /**
  * Sweeps pending auto-mint `bridge_transfers` (`status = 'burned'`, `isManualClaim = false`),
  * polls Circle Iris attestation, and automatically relays destination mints on the backend.
@@ -50,6 +55,25 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
   const mode = parseNetworkMode(inputMode);
   const chains = cctpChainsForMode(mode);
   const now = new Date();
+
+  // Recover abandoned `pending:` burn placeholders separately so they never consume the sweep
+  // window or linger indefinitely after a mid-burn crash.
+  const abandonedCutoff = new Date(now.getTime() - ABANDONED_PENDING_PLACEHOLDER_MS);
+  await db()
+    .update(bridgeTransfers)
+    .set({ status: "failed", errorMessage: "Bridge burn did not complete before timeout" })
+    .where(
+      and(
+        eq(bridgeTransfers.networkMode, mode),
+        eq(bridgeTransfers.status, "burned"),
+        like(bridgeTransfers.burnTxHash, "pending:%"),
+        lt(bridgeTransfers.createdAt, abandonedCutoff),
+      ),
+    )
+    .catch(() => {});
+
+  // Exclude `pending:` placeholders BEFORE `.limit(10)` and order by effective readiness time
+  // (`COALESCE(next_attempt_at, created_at)`) so deferred rows rotate behind newer ready mints.
   const rows = await db()
     .select()
     .from(bridgeTransfers)
@@ -58,10 +82,11 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
         eq(bridgeTransfers.networkMode, mode),
         eq(bridgeTransfers.status, "burned"),
         eq(bridgeTransfers.isManualClaim, false),
+        notLike(bridgeTransfers.burnTxHash, "pending:%"),
         or(isNull(bridgeTransfers.nextAttemptAt), lte(bridgeTransfers.nextAttemptAt, now)),
       ),
     )
-    .orderBy(asc(bridgeTransfers.createdAt))
+    .orderBy(asc(sql`COALESCE(${bridgeTransfers.nextAttemptAt}, ${bridgeTransfers.createdAt})`))
     .limit(10);
 
   let minted = 0;
@@ -114,10 +139,12 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
           msg?.status === "complete" &&
           Date.now() - transfer.createdAt.getTime() > 30 * 60_000;
         if (!forwardFailed && !forwardTimedOut) {
+          await deferMintAttempt(transfer.burnTxHash, UNRESOLVED_RETRY_DELAY_MS, mode);
           pending += 1;
           continue;
         }
         if (!msg || msg.status !== "complete" || !msg.message || !msg.attestation) {
+          await deferMintAttempt(transfer.burnTxHash, UNRESOLVED_RETRY_DELAY_MS, mode);
           pending += 1;
           continue;
         }
@@ -137,6 +164,7 @@ export async function sweepPendingBridgeMints(inputMode: NetworkMode = "mainnet"
         ).catch(() => {});
         // Fall through to the normal relayer mint below (destinationCaller is bytes32(0)).
       } else if (!msg || msg.status !== "complete" || !msg.message || !msg.attestation) {
+        await deferMintAttempt(transfer.burnTxHash, UNRESOLVED_RETRY_DELAY_MS, mode);
         pending += 1;
         continue;
       }
