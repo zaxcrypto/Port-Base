@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BlockedUserBadge } from "@/components/blocked-user-badge";
 import { DrawerPortal } from "@/components/drawer-shell";
 import { toast } from "@/components/dynamic-island-toast";
@@ -22,9 +22,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { afterFee } from "@/lib/amount";
 import { paymentResponse, paymentsResponse, type Payment } from "@/lib/api/contract";
 import { apiRequest } from "@/lib/api/client";
-import { notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
+import { ASSET_ACTIVITY_CHANGED_EVENT, notifyAssetActivityChanged } from "@/lib/asset-activity-refresh";
 import { errorMessage } from "@/lib/api/messages";
-import { useApi } from "@/lib/api/use-api";
+import { invalidateApiCache, useApi } from "@/lib/api/use-api";
 import { chainInfo, explorerName, txUrl } from "@/lib/explorer";
 import { primaryChainIdForMode } from "@/lib/chain";
 import { useNetworkMode } from "@/lib/network-mode-client";
@@ -603,7 +603,41 @@ function PaymentPage({
   page: number;
   goToPage: (next: number) => void;
 }) {
-  const { remote, reload } = useApi(path, paymentsResponse);
+  const { remote, reload } = useApi(path, paymentsResponse, {
+    ttlMs: 30_000,
+    staleWhileRevalidate: true,
+    timeoutMs: 12_000,
+    modeIsolated: true,
+  });
+  const [autoRetried, setAutoRetried] = useState(false);
+
+  // Automatically retry once on transient cold-start/network failures before showing the error card.
+  const isTransientFailure =
+    remote.status === "failed" &&
+    (remote.error.status === 0 || remote.error.status === 408 || remote.error.status === 502 || remote.error.status === 503 || remote.error.status === 504);
+
+  useEffect(() => {
+    if (!isTransientFailure || autoRetried) return;
+    const timer = window.setTimeout(() => {
+      setAutoRetried(true);
+      reload();
+    }, 1_200);
+    return () => window.clearTimeout(timer);
+  }, [isTransientFailure, autoRetried, reload]);
+
+  // Refresh activity quietly when a new send/swap/claim/refund settles.
+  useEffect(() => {
+    const refresh = () => {
+      invalidateApiCache("/api/payments");
+      reload();
+    };
+    window.addEventListener(ASSET_ACTIVITY_CHANGED_EVENT, refresh);
+    window.addEventListener("fazer:wallet-balance-updated", refresh);
+    return () => {
+      window.removeEventListener(ASSET_ACTIVITY_CHANGED_EVENT, refresh);
+      window.removeEventListener("fazer:wallet-balance-updated", refresh);
+    };
+  }, [reload]);
 
   const skeletonRows = (
     <ul aria-busy="true" className={cn("space-y-2", !inDrawer && "mt-2")}>
@@ -622,7 +656,7 @@ function PaymentPage({
     </ul>
   );
 
-  if (remote.status === "loading") return skeletonRows;
+  if (remote.status === "loading" || (isTransientFailure && !autoRetried)) return skeletonRows;
 
   if (remote.status === "failed") {
     return (
