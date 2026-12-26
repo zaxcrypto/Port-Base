@@ -88,7 +88,9 @@ it("does not submit or reserve when fee balance is unavailable", async () => {
 
 it("retains the pending transfer and reservation after an accepted operation times out", async () => {
   mocks.send.mockRejectedValueOnce(new BaseConfirmationPending("0x1234"));
-  expect((await executeBaseAssetSend(params)).status).toBe(409);
+  const response = await executeBaseAssetSend(params);
+  expect(response.status).toBe(202);
+  expect(await response.json()).toEqual({ pending: true, status: "pending_confirmation", userOpHash: "0x1234", txHash: null });
   expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ trackAssetConfirmation: true }));
   expect(mocks.fail).not.toHaveBeenCalled();
   expect(mocks.release).not.toHaveBeenCalled();

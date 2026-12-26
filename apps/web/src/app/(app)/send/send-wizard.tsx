@@ -1,5 +1,6 @@
 "use client";
 
+import { isConfirming } from "@/lib/submission";
 import { createContext, useState, useMemo, useEffect, useRef, Suspense, useCallback, useContext } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -1232,7 +1233,8 @@ export function SendWizard({
       const assetBound = postedToken !== "USDC";
       try {
         const json = await runWithTier2Verification<{
-          txHash?: string;
+          txHash?: string | null;
+          pending?: boolean;
           explorerUrl?: string;
           feeMode?: "sponsored" | "added_on_top" | "deducted_from_amount";
           walletDebitUsdc?: string;
@@ -1279,7 +1281,7 @@ export function SendWizard({
               stepUpOpts,
             );
             const body = (await res.json().catch(() => null)) as {
-              txHash?: string;
+              txHash?: string | null;
               explorerUrl?: string;
               feeMode?: "sponsored" | "added_on_top" | "deducted_from_amount";
               walletDebitUsdc?: string;
@@ -1298,10 +1300,10 @@ export function SendWizard({
                 body?.error?.message ?? "Transfer failed. Please try again.",
               );
             }
-            return body;
+            return { ...body, pending: isConfirming(res.status, body) };
           },
         );
-        if (!json?.txHash) {
+        if (!json?.pending && !json?.txHash) {
           toast.error("Transfer failed. Please try again.");
           return;
         }
@@ -1315,9 +1317,9 @@ export function SendWizard({
           sourceGasFeeUnits: json.sourceGasFeeUnits ?? sendQuote?.sourceGasFeeUnits,
           feeMode: json.feeMode ?? sendQuote?.feeMode ?? "sponsored",
         });
-        setMockTxHash(json.txHash);
-        setSentPaymentStatus("confirmed");
-        setCryptoExplorerUrl(json.explorerUrl ?? "");
+        setMockTxHash(json.pending ? "" : json.txHash ?? "");
+        setSentPaymentStatus(json.pending ? "pending" : "confirmed");
+        setCryptoExplorerUrl(json.pending ? "" : json.explorerUrl ?? "");
         spendSettings.reload();
         setStep("status");
       } catch (err) {
@@ -1340,7 +1342,8 @@ export function SendWizard({
       const assetBound = postedToken !== "USDC";
       try {
         const json = await runWithTier2Verification<{
-          txHash?: string;
+          txHash?: string | null;
+          pending?: boolean;
           explorerUrl?: string;
           feeMode?: "sponsored" | "added_on_top" | "deducted_from_amount";
           walletDebitUsdc?: string;
@@ -1387,7 +1390,7 @@ export function SendWizard({
               stepUpOpts,
             );
             const body = (await res.json().catch(() => null)) as {
-              txHash?: string;
+              txHash?: string | null;
               explorerUrl?: string;
               feeMode?: "sponsored" | "added_on_top" | "deducted_from_amount";
               walletDebitUsdc?: string;
@@ -1406,10 +1409,10 @@ export function SendWizard({
                 body?.error?.message ?? "Transfer failed. Please try again.",
               );
             }
-            return body;
+            return { ...body, pending: isConfirming(res.status, body) };
           },
         );
-        if (!json?.txHash) {
+        if (!json?.pending && !json?.txHash) {
           toast.error("Transfer failed. Please try again.");
           return;
         }
@@ -1423,9 +1426,9 @@ export function SendWizard({
           sourceGasFeeUnits: json.sourceGasFeeUnits ?? sendQuote?.sourceGasFeeUnits,
           feeMode: json.feeMode ?? sendQuote?.feeMode ?? "sponsored",
         });
-        setMockTxHash(json.txHash);
-        setSentPaymentStatus("confirmed");
-        setCryptoExplorerUrl(json.explorerUrl ?? "");
+        setMockTxHash(json.pending ? "" : json.txHash ?? "");
+        setSentPaymentStatus(json.pending ? "pending" : "confirmed");
+        setCryptoExplorerUrl(json.pending ? "" : json.explorerUrl ?? "");
         spendSettings.reload();
         setStep("status");
       } catch (err) {
@@ -3736,7 +3739,7 @@ export function SendWizard({
                     fazerFee={settledSummary ? fazerFeeDisplay(settledSummary, selectedToken).text : isMainnetSend ? "0.05%" : "Free · Sponsored"}
                     txHash={{ hash: mockTxHash, explorerUrl: mockTxHash ? cryptoExplorerUrl || txUrl(mockTxHash, primaryChain, networkMode) : null, pendingLabel: `Confirming on ${primaryChainName}...` }}
                     expandedRows={[
-                      { label: "Recipient Received", value: <>{settledSummary ? settledSummary.recipientReceiveUsdc : amount} {bareTickerOf(selectedToken)}</> },
+                      { label: "Recipient Amount", value: <>{settledSummary ? settledSummary.recipientReceiveUsdc : amount} {bareTickerOf(selectedToken)}</> },
                       { label: "Sent to", value: selectedMode === "social" ? socialRecipientDisplay : selectedMode === "fazer" ? (selectedFazerUser?.handle || "@user") : "Crypto address" },
                       { label: "Timestamp", value: new Date().toLocaleString() },
                       ...(sentPaymentId ? [{ label: "Reference ID", value: sentPaymentId, copyValue: sentPaymentId, mono: true }] : []),

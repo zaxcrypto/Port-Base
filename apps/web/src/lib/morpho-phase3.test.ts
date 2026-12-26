@@ -18,7 +18,10 @@ const readContractMock = vi.fn();
 const feedMock = vi.hoisted(() => ({ tokens: vi.fn(async () => [] as unknown[]) }));
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
-vi.mock("@/db/client", () => ({ db: () => ({}), ensureDbWarm: vi.fn(async () => {}) }));
+vi.mock("@/db/client", () => ({ db: () => ({
+  insert: () => ({ values: () => ({ onConflictDoNothing: () => ({ returning: async () => [{ id: "gate" }] }) }) }),
+  update: () => ({ set: () => ({ where: async () => {} }) }),
+}), ensureDbWarm: vi.fn(async () => {}) }));
 vi.mock("@/lib/session", () => ({ requireUser: vi.fn(async () => ({ id: "user-1" })) }));
 vi.mock("@/lib/rate-limit", () => ({ limitRequest: vi.fn(async () => null) }));
 vi.mock("@/lib/app-lock", () => ({ requireAppLockReadAccess: vi.fn(async () => null) }));

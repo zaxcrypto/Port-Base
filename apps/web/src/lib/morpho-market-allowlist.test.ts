@@ -9,14 +9,19 @@ import { decodeFunctionData, parseAbi, type Hex } from "viem";
  * before any approval, gas or transaction work, and the Morpho API is never consulted for execution.
  */
 
-const sendCallsMock = vi.fn(async (_p: { userId: string; calls: Array<{ to: string; data: Hex }> }) => ({ txHash: `0x${"ab".repeat(32)}` as Hex }));
+const sendCallsMock = vi.fn<(params: { onUserOpHash: (hash: Hex) => Promise<void>; userId: string; calls: Array<{ to: string; data: Hex }> }) => Promise<{ txHash: Hex }>>()
+  .mockResolvedValue({ txHash: `0x${"ab".repeat(32)}` });
 const authorizeMock = vi.fn();
 const multicallMock = vi.fn();
 const readContractMock = vi.fn();
 const fetchSpy = vi.spyOn(globalThis, "fetch");
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
-vi.mock("@/db/client", () => ({ db: () => ({}), ensureDbWarm: vi.fn(async () => {}) }));
+const setGate = vi.fn(() => ({ where: async () => {} }));
+vi.mock("@/db/client", () => ({ db: () => ({
+  insert: () => ({ values: () => ({ onConflictDoNothing: () => ({ returning: async () => [{ id: "gate" }] }) }) }),
+  update: () => ({ set: setGate }),
+}), ensureDbWarm: vi.fn(async () => {}) }));
 vi.mock("@/lib/session", () => ({ requireUser: vi.fn(async () => ({ id: "user-1" })) }));
 vi.mock("@/lib/rate-limit", () => ({ limitRequest: vi.fn(async () => null) }));
 vi.mock("@/lib/app-lock", () => ({ requireAppLockReadAccess: vi.fn(async () => null) }));
@@ -158,6 +163,24 @@ describe("Morpho market selection hardening (Batch 2A)", () => {
     expect(res.status).toBe(422);
     expect((await res.json()).error.code).toBe("MARKET_NOT_ALLOWED");
     expect(sendCallsMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["borrow", "repay", "collateralOnlyWithdraw"])("persists %s before the confirmation timeout", async (action) => {
+    const { POST } = await import("@/app/api/vaults/action/route");
+    const { BaseConfirmationPending } = await import("./base-confirmation");
+    const hash = `0x${"cd".repeat(32)}` as Hex;
+    if (action !== "borrow") readContractMock.mockResolvedValueOnce([0n, action === "repay" ? 100n : 0n, 100n]);
+    sendCallsMock.mockImplementationOnce(async ({ onUserOpHash }) => {
+      await onUserOpHash(hash);
+      expect(setGate).toHaveBeenCalledWith({ txHash: hash });
+      throw new BaseConfirmationPending(hash);
+    });
+    const response = await POST(post(action === "borrow" ? borrowBody(NVDA_MARKET_ID) : {
+      action: "repay", positionId: `${NVDA_MARKET_ID}:NVDA`, repayUsdc: 5,
+    }));
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ userOpHash: hash, pending: true, txHash: null });
+    expect(setGate).toHaveBeenLastCalledWith({ txHash: hash, requestFingerprint: expect.stringMatching(/:confirm:vault:/) });
   });
 
   it("executes an approved borrow with exactly the curated on-chain params, never an API pick", async () => {

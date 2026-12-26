@@ -136,12 +136,10 @@ describe("Mainnet Custody Batch 1 guarantees", () => {
       const cryptoSrc = readSrc("app/api/send/crypto/route.ts");
       expect(cryptoSrc).toContain("trackAssetConfirmation: true");
       expect(cryptoSrc).toContain("onUserOpHash");
-      expect(cryptoSrc).toContain("pending_confirmation");
 
       const fazerSrc = readSrc("app/api/send/fazer/route.ts");
       expect(fazerSrc).toContain("trackAssetConfirmation: true");
       expect(fazerSrc).toContain("onUserOpHash");
-      expect(fazerSrc).toContain("pending_confirmation");
 
       const swapSrc = readSrc("app/api/swap/execute/route.ts");
       expect(swapSrc).toContain("onUserOpHash");

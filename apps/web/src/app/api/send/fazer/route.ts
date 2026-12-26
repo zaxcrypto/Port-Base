@@ -1,3 +1,4 @@
+import { pendingSubmission } from "@/lib/submission";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { connection } from "next/server";
@@ -440,9 +441,7 @@ export async function POST(request: Request) {
         await consumeRelayerGas(gasRes.reservationId, { actualWei: estimatedRelayerWei }).catch(() => {});
         return Response.json(
           {
-            status: "pending_confirmation",
-            userOpHash: err.userOpHash,
-            txHash: err.userOpHash,
+            ...pendingSubmission(err.userOpHash),
             chain,
             amount,
             feeMode: quote.feeMode,

@@ -1,3 +1,4 @@
+import { extensionWallet } from "@/lib/extension-wallet";
 import { connection } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -116,16 +117,7 @@ export async function GET(request: Request) {
       const walletData = await walletResponseFor(db(), user.id, lazyCircleWalletProvider, usdcReader(effectiveMode), {
         networkMode: effectiveMode,
       });
-      const totalNumeric = Number(walletData.wallet.balance);
-      wallet = {
-        address: walletData.wallet.address,
-        blockchain: walletData.wallet.blockchain,
-        totalUsdc: walletData.wallet.balance,
-        defaultChain: "arc",
-        balancesByChain: {
-          arc: Number.isFinite(totalNumeric) ? totalNumeric : 0,
-        },
-      };
+      wallet = extensionWallet(effectiveMode, walletData.wallet);
     } catch {
       wallet = null;
     }

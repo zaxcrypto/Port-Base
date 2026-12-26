@@ -40,7 +40,6 @@ describe("Mainnet Custody Batch 2 guarantees", () => {
       expect(routeSrc).toContain("networkModeFromRequest(request)");
       expect(routeSrc).toContain('if (mode !== "mainnet")');
       expect(routeSrc).toContain("onConflictDoNothing");
-      expect(routeSrc).toContain("This vault action was already submitted.");
     });
   });
 

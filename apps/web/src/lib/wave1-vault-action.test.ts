@@ -14,10 +14,15 @@ const releaseMock = vi.fn(async () => {});
 const isListedMock = vi.fn(async (): Promise<"listed" | "unlisted" | "unavailable"> => "listed");
 const cooldownMock = vi.fn(async (): Promise<Date | null> => null);
 const stepUpMock = vi.fn(async () => ({ ok: true as const, verified: false }));
-const sendCallsMock = vi.fn(async () => ({ txHash: `0x${"ab".repeat(32)}` }));
+const sendCallsMock = vi.fn<(args: { onUserOpHash: (hash: string) => Promise<void> }) => Promise<{ txHash: string }>>();
 
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
-vi.mock("@/db/client", () => ({ db: () => ({}), ensureDbWarm: vi.fn(async () => {}) }));
+const insertGate = vi.fn();
+const setGate = vi.fn(() => ({ where: async () => {} }));
+const gateValues = vi.fn(() => ({ onConflictDoNothing: () => ({ returning: insertGate }) }));
+vi.mock("@/db/client", () => ({ db: () => ({
+  insert: () => ({ values: gateValues }), update: () => ({ set: setGate }),
+}), ensureDbWarm: vi.fn(async () => {}) }));
 vi.mock("@/lib/session", () => ({ requireUser: vi.fn(async () => ({ id: "user-1" })) }));
 vi.mock("@/lib/rate-limit", () => ({ limitRequest: vi.fn(async () => null) }));
 vi.mock("@/lib/app-lock", () => ({ requireAppLockReadAccess: vi.fn(async () => null) }));
@@ -47,6 +52,11 @@ vi.mock("@/lib/cdp", async (importActual) => {
     isCdpConfigured: () => true,
     getOrCreateCdpSmartAccount: async () => ({ smartAccountAddress: `0x${"22".repeat(20)}` }),
     sendCdpSponsoredCalls: sendCallsMock,
+    getBaseMainnetClient: () => ({
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "asset" ? "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" : 100_000_000n,
+      estimateContractGas: async () => 150000n,
+    }),
   };
 });
 vi.mock("@/lib/gas-preflight", async (importActual) => {
@@ -76,6 +86,42 @@ describe("POST /api/vaults/action approval enforcement (Wave 1 C-1)", () => {
     stepUpMock.mockResolvedValue({ ok: true, verified: false });
     cooldownMock.mockResolvedValue(null);
     authorizeMock.mockResolvedValue({ ok: false, reason: "approval_required" });
+  });
+
+  const key = "15a45180-5a50-4599-b756-53d80ac9c8e1";
+  const deposit = { action: "deposit", vaultId: LISTED_VAULT, vaultName: "x", apy: 4, amount: 10, idempotencyKey: key };
+  const reserved = { ok: true, reserved: true, dayUtc: "2026-12-26" };
+
+  it.each([409, 503])("releases spend and stops before broadcast for gate error %i", async (status) => {
+    const { POST } = await import("@/app/api/vaults/action/route");
+    authorizeMock.mockResolvedValue(reserved);
+    if (status === 409) insertGate.mockResolvedValueOnce([]);
+    else insertGate.mockRejectedValueOnce(new Error("db unavailable"));
+    const response = await POST(post(deposit));
+    expect(response.status).toBe(status);
+    expect(gateValues).toHaveBeenCalledWith(expect.objectContaining({
+      idempotencyKey: key, requestFingerprint: expect.stringMatching(/^vault:deposit:/),
+    }));
+    expect(releaseMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), "user-1", 10000000n, reserved.dayUtc, "mainnet");
+    expect(sendCallsMock).not.toHaveBeenCalled();
+  });
+
+  it.each([deposit, { action: "withdraw", vaultId: LISTED_VAULT, amount: 10, idempotencyKey: key }])("records $action before waiting and keeps the reservation on timeout", async (payload) => {
+    const { POST } = await import("@/app/api/vaults/action/route");
+    const { BaseConfirmationPending } = await import("./base-confirmation");
+    authorizeMock.mockResolvedValue(reserved);
+    insertGate.mockResolvedValueOnce([{ id: "gate" }]);
+    const hash = `0x${"ab".repeat(32)}` as const;
+    sendCallsMock.mockImplementationOnce(async ({ onUserOpHash }) => {
+      await onUserOpHash(hash);
+      expect(setGate).toHaveBeenCalledWith({ txHash: hash });
+      throw new BaseConfirmationPending(hash);
+    });
+    const response = await POST(post(payload));
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ pending: true, userOpHash: hash, txHash: null });
+    expect(setGate).toHaveBeenLastCalledWith({ txHash: hash, requestFingerprint: expect.stringMatching(/:confirm:vault:/) });
+    expect(releaseMock).not.toHaveBeenCalled();
   });
 
   it("rejects a deposit with no approval for a user without 2FA", async () => {

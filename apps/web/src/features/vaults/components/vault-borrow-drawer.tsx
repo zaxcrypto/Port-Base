@@ -1,5 +1,6 @@
 "use client";
 
+import { BaseSubmission, useBaseSubmission } from "@/components/base-submission";
 import Image from "next/image";
 import { useState, useSyncExternalStore } from "react";
 import { DrawerPortal } from "@/components/drawer-shell";
@@ -108,6 +109,8 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
     preflightNonce,
   );
 
+  const pendingKey = useBaseSubmission("vault");
+  if (mounted && isOpen && pendingKey) return <BaseSubmission kind="vault" idempotencyKey={pendingKey} onClose={onClose} />;
   if (!mounted || !market) return null;
 
   const inputError =
@@ -159,6 +162,10 @@ export function VaultBorrowDrawer({ market, isOpen, onClose }: VaultBorrowDrawer
     setStep("executing");
     try {
       const res = await borrow(market.id, collateralShares, borrowUsdc, gasPreflight?.route);
+      if (res.pending) {
+        setStep("input");
+        return;
+      }
       setTxResult({ txHash: res.txHash ?? "", explorerUrl: res.explorerUrl ?? null });
       notifyAssetActivityChanged();
       setStep("success");
