@@ -1,5 +1,6 @@
 "use client";
 
+import { BlurredHomeSkeleton } from "@/components/mfa-lock-gate";
 import { BaseSubmission, pendingBase, rememberBase, useBaseSubmission } from "@/components/base-submission";
 import { isConfirming } from "@/lib/submission";
 import { AnimatePresence, motion } from "motion/react";
@@ -123,6 +124,8 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 export function SwapView(props: { active?: boolean; onClose?: () => void; onStepChange?: (step: SwapStep) => void }) {
   const [mode] = useNetworkMode();
   const user = useSyncExternalStore(onActiveUserChange, getActiveUserId, () => null);
+  // Do not expose a guest picker that remounts under the first click during session hydration.
+  if (!user) return <BlurredHomeSkeleton />;
   return <SwapSession key={`${user}:${mode}`} {...props} />;
 }
 
